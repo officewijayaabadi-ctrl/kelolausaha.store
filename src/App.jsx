@@ -33,6 +33,7 @@ import {
   DealerCustomersPage,
   DealerSalesReportPage,
   DealerSalesTeamPage,
+  DealerSpkQueuePage,
   DealerTargetsPage,
 } from './DealerSalesPages.jsx';
 import {
@@ -1292,6 +1293,7 @@ function App() {
     unit: '',
     sales: '',
     salesUserId: '',
+    stockSelection: '',
     nik: '',
     customer: '',
     whatsapp: '',
@@ -1303,6 +1305,7 @@ function App() {
     engineNumber: '',
     year: '',
     unitId: '',
+    stockIntakeId: '',
     stnkName: '',
     receiptAmount: '',
     receiptCity: '',
@@ -2007,6 +2010,8 @@ function App() {
       date: getToday(),
       unit: '',
       unitId: '',
+      stockIntakeId: '',
+      stockSelection: '',
       sales: activeUser.role === 'SALES' ? activeUser.name : '',
       salesUserId: activeUser.role === 'SALES' ? activeUser.id : '',
       nik: '',
@@ -2040,8 +2045,10 @@ function App() {
     const number = getNextSpkNumber(dateCode, spks);
     const spkNumber = `SPK-WAM-${dateCode}-${number}`;
     const selectedUnit = dealerMotorUnits.find((unit) => unit.id === form.unitId);
-    if (status === 'SUBMITTED' && !selectedUnit) {
-      setNotice('Pilih unit motor yang tersedia dari stok sebelum submit SPK.');
+    const selectedIntake = dealerMotorIntakes.find((intake) => intake.id === form.stockIntakeId);
+    const selectedStock = selectedUnit || selectedIntake;
+    if (status === 'SUBMITTED' && !selectedStock) {
+      setNotice('Pilih unit tersedia atau stok yang menunggu inspeksi identitas sebelum submit SPK.');
       return;
     }
     const dateLabel = new Intl.DateTimeFormat('id-ID', {
@@ -2053,22 +2060,25 @@ function App() {
       id: spkNumber,
       spkNumber,
       customer: form.customer || 'Customer baru',
-      motor: [form.motor, form.type].filter(Boolean).join(' ') || 'Motor belum dipilih',
+      motor: [selectedStock?.brand, selectedStock?.model, selectedStock?.specification]
+        .filter(Boolean).join(' ') || [form.motor, form.type].filter(Boolean).join(' ') || 'Motor belum dipilih',
       sales: activeUser.role === 'SALES'
         ? activeUser.name
         : dealerSalespeople.find((person) => person.id === form.salesUserId)?.name
           || form.sales || 'Belum ditentukan',
       salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
-      amount: selectedUnit ? Number(selectedUnit.otrPrice) : Number(form.otr) || 0,
-      otrPrice: selectedUnit ? Number(selectedUnit.otrPrice) : Number(form.otr) || 0,
+      unitId: selectedUnit?.id || '',
+      stockIntakeId: selectedIntake?.id || '',
+      amount: selectedStock ? Number(selectedStock.otrPrice) : Number(form.otr) || 0,
+      otrPrice: selectedStock ? Number(selectedStock.otrPrice) : Number(form.otr) || 0,
       customerNik: form.nik,
       customerPhone: form.whatsapp,
       customerAddress: form.address,
-      brand: selectedUnit?.brand || '',
-      model: selectedUnit?.model || form.motor,
-      specification: selectedUnit?.specification || form.type,
-      color: selectedUnit?.color || form.color,
-      year: selectedUnit?.modelYear || form.year,
+      brand: selectedStock?.brand || '',
+      model: selectedStock?.model || form.motor,
+      specification: selectedStock?.specification || form.type,
+      color: selectedStock?.color || form.color,
+      year: selectedStock?.modelYear || form.year,
       frameNumber: selectedUnit?.frameNumber || form.frameNumber,
       engineNumber: selectedUnit?.engineNumber || form.engineNumber,
       details: {
@@ -2095,7 +2105,8 @@ function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            unitId: selectedUnit.id,
+            unitId: selectedUnit?.id || null,
+            stockIntakeId: selectedIntake?.id || null,
             customerName: form.customer,
             customerNik: form.nik,
             customerPhone: form.whatsapp,
@@ -2120,13 +2131,14 @@ function App() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'SPK tidak dapat disimpan.');
         if (!result.spk?.id || !result.spk?.spkNumber) throw new Error('Data SPK dari server tidak valid.');
-        if (!result.unitStatus?.stockStatus || !result.movement?.id) {
+        if (!result.unit?.id || !result.unitStatus?.stockStatus || !result.movement?.id) {
           throw new Error('Status stok motor dari server tidak valid.');
         }
         setSpks((current) => [result.spk, ...current]);
         const receipt = {
           receiptNumber: `KWB${dateCode.slice(2, 6)}.${String(motorReceipts.filter((entry) => entry.date === form.date).length + 1).padStart(5, '0')}`,
           spkNumber: result.spk.spkNumber,
+          unitId: result.spk.unitId,
           date: form.date,
           dateLabel,
           city: form.receiptCity,
@@ -2143,9 +2155,16 @@ function App() {
           note: form.receiptNote.trim() || `Pembayaran ${form.customer}`,
         };
         setMotorReceipts((current) => [receipt, ...current]);
-        setDealerMotorUnits((current) => current.map((unit) => (
-          unit.id === selectedUnit.id ? { ...unit, ...result.unitStatus } : unit
-        )));
+        setDealerMotorUnits((current) => current.some((unit) => unit.id === result.unit.id)
+          ? current.map((unit) => (
+            unit.id === result.unit.id ? { ...unit, ...result.unit } : unit
+          ))
+          : [result.unit, ...current]);
+        if (result.intake) {
+          setDealerMotorIntakes((current) => current.map((intake) => (
+            intake.id === result.intake.id ? { ...intake, ...result.intake } : intake
+          )));
+        }
         setDealerMotorMovements((current) => [result.movement, ...current]);
         openPage(activeUser.permissions.includes('spkViewAll') ? 'Semua SPK' : 'SPK Saya');
         setNotice(`${result.spk.spkNumber} berhasil disimpan dan menunggu verifikasi Admin.`);
@@ -2762,7 +2781,7 @@ function App() {
     { page: 'Cabang', label: 'Cabang & Lokasi', description: 'Kelola lokasi usaha', icon: '⌖' },
     { page: 'Aktivasi', label: 'Paket & Aktivasi', description: 'Status dan paket workspace', icon: '◷' },
   ].filter(({ page }) => menus.some(([label]) => label === page));
-  const heading = activePage === 'SPK Saya' || activePage === 'Pengajuan' ? 'Semua SPK' : activePage;
+  const heading = activePage;
   const visibleSpks = activePage === 'Approval'
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : spks;
@@ -4786,6 +4805,35 @@ function App() {
               setNotice('Identitas unit tercatat; unit kini tersedia untuk transaksi SPK.');
               return result.intake;
             }}
+            onCompleteUnitInspection={async (unitId, identifiers) => {
+              const response = await fetch(`/api/dealer-motor/units/${unitId}/inspection`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(identifiers),
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.message || 'Identitas unit tidak dapat disimpan.');
+              if (!result.unit?.id || !result.unit.frameNumber || !result.unit.engineNumber
+                || !result.movement?.id) {
+                throw new Error('Data inspeksi identitas dari server tidak valid.');
+              }
+              setDealerMotorUnits((current) => current.map((unit) => (
+                unit.id === result.unit.id ? { ...unit, ...result.unit } : unit
+              )));
+              setSpks((current) => current.map((spk) => (
+                spk.unitId === result.unit.id
+                  ? { ...spk, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
+                  : spk
+              )));
+              setMotorReceipts((current) => current.map((receipt) => (
+                receipt.unitId === result.unit.id
+                  ? { ...receipt, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
+                  : receipt
+              )));
+              setDealerMotorMovements((current) => [result.movement, ...current]);
+              setNotice('Nomor rangka dan mesin unit berhasil dicatat.');
+              return result.unit;
+            }}
             spks={spks}
             units={dealerMotorUnits}
           />
@@ -4815,21 +4863,47 @@ function App() {
                 <div className="form-grid four-columns">
                     <label className="field"><span>Nomor SPK</span><input aria-label="Nomor SPK" disabled value="Otomatis saat disimpan" /></label>
                   <label className="field"><span>Tanggal SPK <i>*</i></span><input name="date" onChange={updateForm} required type="date" value={form.date} /></label>
-                  <label className="field"><span>Unit motor dari stok <i>*</i></span><select name="unitId" onChange={(event) => {
-                    const selected = dealerMotorUnits.find((unit) => unit.id === event.target.value);
+                  <label className="field"><span>Unit motor dari stok <i>*</i></span><select
+                  aria-label="Unit motor dari stok"
+                  onChange={(event) => {
+                  const [stockType, stockId] = event.target.value.split(':');
+                  const selected = stockType === 'unit'
+                    ? dealerMotorUnits.find((unit) => unit.id === stockId)
+                    : dealerMotorIntakes.find((intake) => intake.id === stockId);
                     setForm((current) => ({
                       ...current,
-                      unitId: event.target.value,
-                      unit: selected?.branchName || '',
-                      motor: selected ? `${selected.brand} ${selected.model}` : '',
+                    stockSelection: event.target.value,
+                    unitId: stockType === 'unit' ? stockId : '',
+                    stockIntakeId: stockType === 'intake' ? stockId : '',
+                    unit: selected?.branchName || '',
+                    motor: selected ? `${selected.brand} ${selected.model}` : '',
                       type: selected?.specification || '',
                       color: selected?.color || '',
-                      frameNumber: selected?.frameNumber || '',
-                      engineNumber: selected?.engineNumber || '',
+                    frameNumber: selected?.frameNumber || '',
+                    engineNumber: selected?.engineNumber || '',
                       year: selected ? String(selected.modelYear) : '',
                       otr: selected ? String(selected.otrPrice) : '',
                     }));
-                  }} required value={form.unitId}><option value="">Pilih unit tersedia</option>{dealerMotorUnits.filter((unit) => unit.stockStatus === 'available').map((unit) => <option key={unit.id} value={unit.id}>{unit.branchName} · {unit.brand} {unit.model} {unit.specification} · {unit.color} · {unit.frameNumber}</option>)}</select></label>
+                  }}
+                  required
+                  value={form.stockSelection}
+                  >
+                  <option value="">Pilih unit atau stok yang menunggu inspeksi</option>
+                  <optgroup label="Unit terverifikasi">
+                    {dealerMotorUnits.filter((unit) => unit.stockStatus === 'available').map((unit) => (
+                      <option key={`unit-${unit.id}`} value={`unit:${unit.id}`}>
+                        {unit.branchName} · {unit.brand} {unit.model} {unit.specification} · {unit.color} · {unit.frameNumber}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Stok menunggu identitas">
+                    {dealerMotorIntakes.filter((intake) => Number(intake.quantityRemaining) > 0).map((intake) => (
+                      <option key={`intake-${intake.id}`} value={`intake:${intake.id}`}>
+                        {intake.branchName} · {intake.brand} {intake.model} {intake.specification} · {intake.color} · Sisa {intake.quantityRemaining}
+                      </option>
+                    ))}
+                  </optgroup>
+                  </select></label>
                   <label className="field"><span>Sales <i>*</i></span>{activeUser.role === 'SALES'
                     ? <input autoComplete="name" readOnly required value={activeUser.name} />
                     : !isAuthenticated || demoMode
@@ -5117,6 +5191,8 @@ function App() {
               <section className="target-card"><div><div><h3>Target penjualan</h3><p>Progress dealer bulan ini</p></div><strong>68%</strong></div><div className="progress-track"><span /></div><small>34 dari 50 unit terjual</small></section>
             </div>
           </section>
+        ) : ['Follow Up', 'Pengajuan'].includes(activePage) ? (
+          <DealerSpkQueuePage page={activePage} spks={spks} />
         ) : activePage === 'Target' && ['dealer_motor', 'dealer_vehicle'].includes(businessType) ? (
           <DealerTargetsPage
             branches={workspaceBranches}

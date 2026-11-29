@@ -491,6 +491,67 @@ export function DealerSalesTeamPage({ employees = [], isAuthenticated = false, s
   );
 }
 
+function followUpWhatsAppUrl(spk) {
+  const digits = String(spk.customerPhone || '').replace(/\D/g, '');
+  const phone = digits.startsWith('0') ? `62${digits.slice(1)}`
+    : digits.startsWith('8') ? `62${digits}` : digits;
+  if (phone.length < 10 || phone.length > 15) return '';
+  const message = `Halo ${spk.customer || 'Bapak/Ibu'}, saya menindaklanjuti SPK ${spk.spkNumber || spk.id} untuk ${spk.motor || 'kendaraan Anda'}. Status saat ini: ${spk.status || 'diproses'}. Apakah ada yang bisa kami bantu?`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+export function DealerSpkQueuePage({ page, spks = [] }) {
+  const isFollowUp = page === 'Follow Up';
+  const followUpStatuses = new Set(['DRAFT', 'SUBMITTED', 'VERIFIKASI ADMIN', 'APPROVAL SVP', 'DITOLAK']);
+  const applicationStatuses = new Set(['SUBMITTED', 'VERIFIKASI ADMIN', 'APPROVAL SVP']);
+  const rows = spks.filter((spk) => (isFollowUp
+    ? followUpStatuses.has(spk.status)
+    : applicationStatuses.has(spk.status)));
+  const title = isFollowUp ? 'Follow Up Pelanggan' : 'Pengajuan SPK';
+  const description = isFollowUp
+    ? 'Hubungi pelanggan untuk menindaklanjuti SPK yang masih berjalan atau perlu diperbaiki.'
+    : 'Pantau tahapan verifikasi dan persetujuan untuk pengajuan SPK Anda.';
+
+  return <section className="content dealer-sales-page">
+    <div className="page-heading">
+      <div><div className="eyebrow">PENJUALAN <span>/</span> {page.toUpperCase()}</div><h1>{title}</h1><p>{description}</p></div>
+    </div>
+    <div className="dealer-report-stats">
+      <article className="stat-card"><div className="stat-top"><span>{isFollowUp ? 'Perlu ditindaklanjuti' : 'Dalam proses'}</span></div><strong>{rows.length}</strong></article>
+      {isFollowUp
+        ? <article className="stat-card"><div className="stat-top"><span>Menunggu keputusan</span></div><strong>{rows.filter((spk) => ['SUBMITTED', 'VERIFIKASI ADMIN', 'APPROVAL SVP'].includes(spk.status)).length}</strong></article>
+        : <article className="stat-card"><div className="stat-top"><span>Menunggu approval SVP</span></div><strong>{rows.filter((spk) => spk.status === 'APPROVAL SVP').length}</strong></article>}
+      {isFollowUp && <article className="stat-card"><div className="stat-top"><span>Perlu perbaikan</span></div><strong>{rows.filter((spk) => spk.status === 'DITOLAK').length}</strong></article>}
+    </div>
+    <section className="table-card">
+      <div className="table-heading"><div><h2>{isFollowUp ? 'Daftar pelanggan untuk dihubungi' : 'Status pengajuan'}</h2><p>{rows.length} SPK</p></div></div>
+      <div className="table-scroll"><table><thead><tr>
+        <th>NOMOR SPK</th><th>TANGGAL</th><th>PELANGGAN</th><th>KENDARAAN</th><th>STATUS</th>
+        {isFollowUp && <th>KONTAK</th>}
+      </tr></thead><tbody>
+        {rows.map((spk) => {
+          const contactUrl = isFollowUp ? followUpWhatsAppUrl(spk) : '';
+          return <tr key={spk.id}>
+            <td><strong className="spk-id">{spk.spkNumber || spk.id}</strong></td>
+            <td>{spk.date || spk.createdDate || '—'}</td>
+            <td><strong>{spk.customer || spk.customerName || '—'}</strong>
+              {isFollowUp && <small>{spk.customerPhone || 'Nomor telepon belum tersedia'}</small>}
+            </td>
+            <td>{spk.motor || '—'}</td>
+            <td><span className="status-badge"><span />{spk.status}</span></td>
+            {isFollowUp && <td>{contactUrl
+              ? <a className="button button-quiet" href={contactUrl} rel="noreferrer" target="_blank">Hubungi via WhatsApp</a>
+              : <span className="document-share-unavailable">Nomor WhatsApp belum valid</span>}</td>}
+          </tr>;
+        })}
+        {!rows.length && <tr><td colSpan={isFollowUp ? 6 : 5}>
+          {isFollowUp ? 'Belum ada SPK yang perlu ditindaklanjuti.' : 'Belum ada pengajuan SPK dalam proses.'}
+        </td></tr>}
+      </tbody></table></div>
+    </section>
+  </section>;
+}
+
 function customerIdentity(customer) {
   const phone = String(customer.phone || customer.customerPhone || '').replace(/\D/g, '');
   if (phone) return `phone:${phone}`;

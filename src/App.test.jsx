@@ -1153,7 +1153,7 @@ test('creates and prints a motorcycle purchase receipt from submitted SPK data',
   });
   fireEvent.click(screen.getAllByRole('button', { name: /Buat SPK baru/ })[0]);
   await screen.findByRole('heading', { name: 'Input SPK' });
-  fireEvent.change(screen.getByLabelText(/Unit motor dari stok/), { target: { value: 'preview-unit-vario-160' } });
+  fireEvent.change(screen.getByLabelText(/Unit motor dari stok/), { target: { value: 'unit:preview-unit-vario-160' } });
   fireEvent.change(screen.getByLabelText(/Sales/), { target: { value: 'Rizky Pratama' } });
   fireEvent.change(screen.getByLabelText(/NIK/), { target: { value: '1234567890123456' } });
   fireEvent.change(screen.getByLabelText(/Nama lengkap/), { target: { value: 'Budi Santoso' } });

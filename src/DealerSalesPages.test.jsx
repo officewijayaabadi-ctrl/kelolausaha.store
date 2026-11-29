@@ -4,6 +4,7 @@ import {
   DealerCustomersPage,
   DealerSalesReportPage,
   DealerSalesTeamPage,
+  DealerSpkQueuePage,
   DealerTargetsPage,
 } from './DealerSalesPages.jsx';
 
@@ -54,6 +55,39 @@ test('shows sales performance aggregated from SPK statuses', () => {
   expect(screen.getByText('Sales A')).toBeDefined();
   expect(screen.getByText('Sales B')).toBeDefined();
   expect(screen.getByText(/20\.000\.000/, { selector: 'td' })).toBeDefined();
+});
+
+test('shows follow-up contacts and excludes completed SPKs', () => {
+  const { container } = render(<DealerSpkQueuePage page="Follow Up" spks={[
+    { id: 'pending', spkNumber: 'SPK-1', customer: 'Budi', customerPhone: '081234567890', motor: 'Honda Beat', status: 'SUBMITTED' },
+    { id: 'rejected', spkNumber: 'SPK-2', customer: 'Sari', customerPhone: '081234567891', motor: 'Honda Vario', status: 'DITOLAK' },
+    { id: 'completed', spkNumber: 'SPK-3', customer: 'Ani', customerPhone: '081234567892', status: 'SELESAI' },
+  ]} />);
+  const rows = [...container.querySelectorAll('tbody tr')];
+
+  expect(screen.getByRole('heading', { name: 'Follow Up Pelanggan' })).toBeDefined();
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain('Budi');
+  expect(rows[1].textContent).toContain('Sari');
+  expect(screen.queryByText('SPK-3')).toBeNull();
+  expect(screen.getAllByRole('link', { name: 'Hubungi via WhatsApp' })[0].href)
+    .toContain('https://wa.me/6281234567890');
+});
+
+test('shows only active SPKs in the application tracker', () => {
+  const { container } = render(<DealerSpkQueuePage page="Pengajuan" spks={[
+    { id: 'submitted', spkNumber: 'SPK-1', customer: 'Budi', status: 'SUBMITTED' },
+    { id: 'approval', spkNumber: 'SPK-2', customer: 'Sari', status: 'APPROVAL SVP' },
+    { id: 'rejected', spkNumber: 'SPK-3', customer: 'Ani', status: 'DITOLAK' },
+  ]} />);
+  const rows = [...container.querySelectorAll('tbody tr')];
+
+  expect(screen.getByRole('heading', { name: 'Pengajuan SPK' })).toBeDefined();
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain('SUBMITTED');
+  expect(rows[1].textContent).toContain('APPROVAL SVP');
+  expect(screen.queryByText('SPK-3')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Hubungi via WhatsApp' })).toBeNull();
 });
 
 test('creates an authenticated customer through the workspace API', async () => {

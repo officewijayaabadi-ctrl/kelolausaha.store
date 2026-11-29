@@ -126,7 +126,14 @@ test('starts a branch-scoped PDI and records the unit event', async () => {
       if (sql.includes('SELECT id, branch_id AS "branchId"')) {
         return {
           rowCount: 1,
-          rows: [{ id: '55555555-5555-4555-8555-555555555555', branchId, stockStatus: 'reserved', pdiStatus: 'pending' }],
+          rows: [{
+            id: '55555555-5555-4555-8555-555555555555',
+            branchId,
+            stockStatus: 'reserved',
+            pdiStatus: 'pending',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
+          }],
         };
       }
       if (sql.includes('UPDATE dealer_motor_units')) {
@@ -242,6 +249,117 @@ test('creates an SPK for an available unit while PDI is still pending', async ()
   expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO dealer_motor_spks'))).toBe(true);
 });
 
+test('creates an SPK from pending intake stock before identity inspection', async () => {
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const intakeId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const salesUserId = '88888888-8888-4888-8888-888888888888';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT i.id, i.branch_id AS "branchId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: intakeId,
+            branchId,
+            branchName: 'Cabang Utama',
+            brand: 'Honda',
+            model: 'Beat',
+            specification: 'Deluxe',
+            modelYear: 2026,
+            color: 'Hitam',
+            otrPrice: 20000000,
+            stockOrigin: 'incoming',
+            stockEntryDate: '2026-11-29',
+            vehicleCategory: 'motor',
+            quantityRemaining: 2,
+          }],
+        };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            brand: 'Honda',
+            model: 'Beat',
+            specification: 'Deluxe',
+            modelYear: 2026,
+            color: 'Hitam',
+            frameNumber: null,
+            engineNumber: null,
+            otrPrice: 20000000,
+            stockOrigin: 'incoming',
+            stockStatus: 'available',
+            inspectionStatus: 'pending',
+            stockIntakeId: intakeId,
+            stockEntryDate: '2026-11-29',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_stock_intakes')) {
+        return { rowCount: 1, rows: [{ quantityReceived: 2, quantityRemaining: 1, status: 'pending' }] };
+      }
+      if (sql.includes("role = 'SALES'")) {
+        return { rowCount: 1, rows: [{ id: salesUserId, name: 'Sales A', branchId }] };
+      }
+      if (sql.includes('MAX(substring(spk_number')) return { rows: [{ nextNumber: 1 }] };
+      if (sql.includes('INSERT INTO dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '99999999-9999-4999-8999-999999999999',
+            spkNumber: 'SPK-WAM-20261129-0001',
+            customerName: 'Pelanggan A',
+            customerPhone: '081234567890',
+            customerAddress: 'Bojonegoro',
+            salesUserId,
+            salesName: 'Sales A',
+            amount: 20000000,
+            status: 'SUBMITTED',
+            createdDate: '29 Nov 2026',
+            unitId,
+            branchId,
+            details: {},
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ stockStatus: 'reserved' }] };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_unit_events')) {
+        return { rowCount: 1, rows: [{ id: 'event-id', eventType: 'reserved_for_spk' }] };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkCreate'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      stockIntakeId: intakeId,
+      customerName: 'Pelanggan A',
+      customerNik: '1234567890123456',
+      customerPhone: '081234567890',
+      customerAddress: 'Bojonegoro',
+      salesUserId,
+      details: { date: '2026-11-29' },
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(result.spk.unitId).toBe(unitId);
+  expect(result.unit.frameNumber).toBeNull();
+  expect(result.unit.stockStatus).toBe('reserved');
+  expect(result.intake.quantityRemaining).toBe(1);
+});
+
 test('does not issue a waybill before PDI is complete', async () => {
   const client = {
     query: vi.fn(async (sql) => {
@@ -254,6 +372,8 @@ test('does not issue a waybill before PDI is complete', async () => {
             status: 'DISETUJUI',
             waybillNumber: null,
             pdiStatus: 'in_progress',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
           }],
         };
       }
@@ -288,6 +408,8 @@ test('creates a waybill for an approved SPK after PDI is complete', async () => 
             status: 'DISETUJUI',
             waybillNumber: null,
             pdiStatus: 'completed',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
           }],
         };
       }

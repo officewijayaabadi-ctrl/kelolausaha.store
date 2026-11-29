@@ -61,7 +61,8 @@ function StockSummary({ units, intakes }) {
   const cards = [
     ['Stok awal', count((unit) => unit.stockOrigin === 'opening') + intakeQuantity('opening')],
     ['Motor masuk', count((unit) => unit.stockOrigin === 'incoming') + intakeQuantity('incoming')],
-    ['Menunggu inspeksi', count((unit) => unit.stockStatus === 'in_inspection') + pendingIntakeQuantity],
+    ['Menunggu inspeksi', count((unit) => unit.stockStatus === 'in_inspection'
+      || !unit.frameNumber || !unit.engineNumber) + pendingIntakeQuantity],
     ['SPK diproses', count((unit) => unit.stockStatus === 'reserved')],
     ['Menunggu driver', count((unit) => unit.stockStatus === 'approved_for_delivery')],
     ['Dalam proses kirim', count((unit) => unit.stockStatus === 'in_delivery')],
@@ -88,6 +89,7 @@ export function DealerMotorWorkspace({
   notice,
   onCreate,
   onCompleteInspection,
+  onCompleteUnitInspection,
   onUpdatePdi,
 }) {
   const [draft, setDraft] = useState(emptyUnit);
@@ -101,6 +103,10 @@ export function DealerMotorWorkspace({
   const [inspectionDraft, setInspectionDraft] = useState({ frameNumber: '', engineNumber: '' });
   const [inspectionError, setInspectionError] = useState('');
   const [inspectionSaving, setInspectionSaving] = useState(false);
+  const [identityUnitId, setIdentityUnitId] = useState('');
+  const [identityDraft, setIdentityDraft] = useState({ frameNumber: '', engineNumber: '' });
+  const [identityError, setIdentityError] = useState('');
+  const [identitySaving, setIdentitySaving] = useState(false);
   const [pdiNotes, setPdiNotes] = useState({});
   const [pdiError, setPdiError] = useState('');
   const [pdiSavingId, setPdiSavingId] = useState('');
@@ -227,6 +233,20 @@ export function DealerMotorWorkspace({
       setInspectionSaving(false);
     }
   };
+  const completeUnitInspection = async (event, unit) => {
+    event.preventDefault();
+    setIdentitySaving(true);
+    setIdentityError('');
+    try {
+      await onCompleteUnitInspection(unit.id, identityDraft);
+      setIdentityUnitId('');
+      setIdentityDraft({ frameNumber: '', engineNumber: '' });
+    } catch (error) {
+      setIdentityError(error.message);
+    } finally {
+      setIdentitySaving(false);
+    }
+  };
   const selectedCatalogProduct = catalogProducts.find((product) => product.name === draft.model);
   const eligiblePdiStatuses = ['available', 'reserved', 'approved_for_delivery'];
   const pdiUnits = units.filter((unit) => eligiblePdiStatuses.includes(unit.stockStatus));
@@ -238,7 +258,8 @@ export function DealerMotorWorkspace({
         - Number(Boolean(leftSpk && left.pdiStatus !== 'completed'));
     })
     : units;
-  const unitColumnCount = (pdiOnly ? 10 : 12) + (canInspectPdi ? 1 : 0);
+  const unitColumnCount = (pdiOnly ? 10 : 12) + (canInspectPdi ? 1 : 0)
+    + (canManage && !pdiOnly ? 1 : 0);
 
   const updatePdiStatus = async (event, unit, action) => {
     event?.preventDefault();
@@ -261,7 +282,7 @@ export function DealerMotorWorkspace({
       <div><div className="eyebrow">{pdiOnly ? 'PERSIAPAN KENDARAAN' : 'INVENTARIS'} <span>/</span> {pdiOnly ? 'PDI' : 'UNIT MOTOR'}</div><h1>{pdiOnly ? 'Inspeksi unit (PDI)' : 'Stok unit motor'}</h1>
         <p>{pdiOnly
           ? 'Unit yang sudah masuk SPK diprioritaskan; Anda tetap dapat memilih unit stok lain untuk diperiksa.'
-          : 'Catat penerimaan dalam jumlah unit. Nomor rangka dan mesin dilengkapi saat inspeksi sebelum unit dapat dipilih untuk SPK.'}</p></div>
+          : 'Catat penerimaan dalam jumlah unit. Unit dapat dipesan melalui SPK sebelum inspeksi identitas; nomor rangka dan mesin harus dilengkapi sebelum PDI dan pengiriman.'}</p></div>
       {!pdiOnly && canManage && <button
         aria-controls="dealer-stock-entry-form"
         aria-expanded={stockFormOpen}
@@ -315,14 +336,14 @@ export function DealerMotorWorkspace({
     <section className="table-card full-table">
       <div className="table-heading"><div><h2>{pdiOnly ? 'Antrean inspeksi PDI' : 'Daftar unit'}</h2><p>{pdiOnly
         ? `${pdiUnits.length} unit stok tersedia untuk inspeksi; unit ber-SPK yang belum PDI berada di prioritas teratas.`
-        : `${units.length} unit dengan nomor rangka dan mesin; hanya unit terverifikasi yang dapat dipilih untuk SPK.`}</p></div></div>
+        : `${units.length} unit tercatat; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div></div>
       {pdiError && <p className="notice error-notice" role="alert">{pdiError}</p>}
-      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK</th><th>CABANG</th><th>JENIS</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}</tr></thead><tbody>
-        {prioritizedUnits.map((unit) => <tr key={unit.id}>
+      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK</th><th>CABANG</th><th>JENIS</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
+        {prioritizedUnits.map((unit) => <Fragment key={unit.id}><tr>
           <td>{unit.stockEntryDate}</td><td>{unit.branchName || '—'}</td>
           <td>{unit.vehicleCategory === 'mobil' ? 'Mobil' : 'Sepeda motor'}</td>
           <td>{unit.brand} {unit.model} {unit.specification}</td>
-          <td>{unit.modelYear} / {unit.color}</td><td>{unit.frameNumber}</td><td>{unit.engineNumber}</td>
+          <td>{unit.modelYear} / {unit.color}</td><td>{unit.frameNumber || 'Menunggu inspeksi'}</td><td>{unit.engineNumber || 'Menunggu inspeksi'}</td>
           <td>{unit.receivingInvoice || '—'}</td><td>{unit.supplierName || '—'}</td>
           <td className="amount">{rupiah(unit.otrPrice)}</td>
           {!pdiOnly && <><td>{unit.stockStatus === 'available' ? 'Tersedia'
@@ -336,7 +357,14 @@ export function DealerMotorWorkspace({
               && <span className="pdi-priority">Prioritas SPK {unit.spkNumber || spks.find((spk) => spk.unitId === unit.id)?.spkNumber}</span>}
             <strong>{unit.pdiStatus === 'completed' ? 'PDI selesai'
               : unit.pdiStatus === 'in_progress' ? 'PDI berjalan' : 'Menunggu PDI'}</strong>
-            {unit.pdiStatus === 'in_progress'
+            {!unit.frameNumber || !unit.engineNumber
+              ? <><small>Lengkapi nomor rangka dan mesin sebelum PDI.</small>
+                {canInspectPdi && <button className="button button-quiet" onClick={() => {
+                  setIdentityUnitId(unit.id);
+                  setIdentityError('');
+                }} type="button">Lengkapi identitas</button>}
+              </>
+              : unit.pdiStatus === 'in_progress'
               ? <form className="pdi-action" onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}>
                 <input
                   aria-label={`Catatan PDI ${unit.model}`}
@@ -356,15 +384,32 @@ export function DealerMotorWorkspace({
                 type="button"
               >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Mulai inspeksi'}</button>}
           </td>}
+          {canManage && !pdiOnly && <td>
+            {!unit.frameNumber || !unit.engineNumber
+              ? <button className="button button-quiet" onClick={() => {
+                setIdentityUnitId(unit.id);
+                setIdentityError('');
+              }} type="button">Lengkapi identitas</button>
+              : '—'}
+          </td>}
         </tr>
+        {identityUnitId === unit.id && (!unit.frameNumber || !unit.engineNumber) && <tr>
+          <td colSpan={unitColumnCount}><form className="form-grid four-columns" onSubmit={(event) => completeUnitInspection(event, unit)}>
+            <label className="field"><span>Nomor rangka <i>*</i></span><input autoComplete="off" maxLength="80" onChange={(event) => setIdentityDraft((current) => ({ ...current, frameNumber: event.target.value }))} required value={identityDraft.frameNumber} /></label>
+            <label className="field"><span>Nomor mesin <i>*</i></span><input autoComplete="off" maxLength="80" onChange={(event) => setIdentityDraft((current) => ({ ...current, engineNumber: event.target.value }))} required value={identityDraft.engineNumber} /></label>
+            <div className="form-actions"><button className="button button-primary" disabled={identitySaving} type="submit">{identitySaving ? 'Menyimpan…' : 'Simpan identitas unit'}</button><button className="button button-quiet" onClick={() => setIdentityUnitId('')} type="button">Batal</button></div>
+            {identityError && <p className="notice error-notice" role="alert">{identityError}</p>}
+          </form></td>
+        </tr>}
+        </Fragment>
         )}
         {!prioritizedUnits.length && <tr><td colSpan={unitColumnCount}>{pdiOnly
           ? 'Belum ada unit stok yang dapat diperiksa.'
           : 'Belum ada unit terverifikasi. Penerimaan dengan jumlah tercatat pada daftar inspeksi di bawah.'}</td></tr>}
       </tbody></table></div>
     </section>
-    {!pdiOnly && <section className="table-card full-table">
-      <div className="table-heading"><div><h2>Penerimaan menunggu inspeksi</h2><p>Lengkapi nomor rangka dan mesin per unit; stok masuk belum dapat dipakai untuk SPK.</p></div></div>
+    {(canManage || canInspectPdi) && <section className="table-card full-table">
+      <div className="table-heading"><div><h2>{pdiOnly ? 'Stok menunggu inspeksi identitas' : 'Penerimaan menunggu inspeksi'}</h2><p>Lengkapi nomor rangka dan mesin per unit. Stok yang belum teridentifikasi juga dapat dipesan melalui SPK.</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>CABANG</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>JUMLAH MASUK</th><th>TERSISA</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th><th>AKSI</th></tr></thead><tbody>
         {intakes.filter((intake) => intake.quantityRemaining > 0).map((intake) => <Fragment key={intake.id}>
           <tr>
@@ -373,7 +418,7 @@ export function DealerMotorWorkspace({
             <td>{intake.quantityReceived}</td><td>{intake.quantityRemaining}</td>
             <td>{intake.receivingInvoice || '—'}</td><td>{intake.supplierName || '—'}</td>
             <td className="amount">{rupiah(intake.otrPrice)}</td>
-            <td>{canManage && <button className="button button-quiet" onClick={() => { setInspectionUnitId(intake.id); setInspectionError(''); }} type="button">Inspeksi unit</button>}</td>
+            <td><button className="button button-quiet" onClick={() => { setInspectionUnitId(intake.id); setInspectionError(''); }} type="button">Inspeksi unit</button></td>
           </tr>
           {inspectionUnitId === intake.id && <tr><td colSpan="10"><form className="form-grid four-columns" onSubmit={(event) => completeInspection(event, intake)}>
             <label className="field"><span>Nomor rangka <i>*</i></span><input autoComplete="off" maxLength="80" onChange={(event) => setInspectionDraft((current) => ({ ...current, frameNumber: event.target.value }))} required value={inspectionDraft.frameNumber} /></label>

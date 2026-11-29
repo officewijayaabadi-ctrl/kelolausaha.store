@@ -445,7 +445,10 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
                  COUNT(*) FILTER (WHERE stock_status = 'approved_for_delivery')::int AS "readyDeliveryUnits",
                  COUNT(*) FILTER (WHERE stock_status = 'in_delivery')::int AS "inDeliveryUnits",
                  COUNT(*) FILTER (WHERE stock_status = 'delivered')::int AS "deliveredUnits",
-                 (COUNT(*) FILTER (WHERE stock_status IN ('waiting_receipt', 'in_inspection'))
+                 (COUNT(*) FILTER (
+                   WHERE stock_status IN ('waiting_receipt', 'in_inspection')
+                      OR frame_number IS NULL OR engine_number IS NULL
+                 )
                    + COALESCE((SELECT SUM(quantity_remaining)
                        FROM dealer_motor_stock_intakes
                        WHERE company_id = $1 AND ($2::uuid IS NULL OR branch_id = $2)), 0))::int AS "incomingUnits",

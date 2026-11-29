@@ -397,7 +397,8 @@ export function createDealerMotorRouter({
             || req.user.permissions.includes('branchManage');
           const current = await client.query(
             `SELECT id, branch_id AS "branchId", stock_status AS "stockStatus",
-                    pdi_status AS "pdiStatus"
+                    pdi_status AS "pdiStatus", frame_number AS "frameNumber",
+                    engine_number AS "engineNumber"
              FROM dealer_motor_units
              WHERE id = $1 AND company_id = $2 AND ($3::boolean OR branch_id = $4)
              FOR UPDATE`,
@@ -405,6 +406,9 @@ export function createDealerMotorRouter({
           );
           if (!current.rowCount) throw invalid('Unit tidak ditemukan atau di luar cabang Anda.', 404);
           const existing = current.rows[0];
+          if (!existing.frameNumber || !existing.engineNumber) {
+            throw invalid('Lengkapi nomor rangka dan nomor mesin sebelum memulai PDI.', 409);
+          }
           const allowedStockStatuses = ['available', 'reserved', 'approved_for_delivery'];
           if (!allowedStockStatuses.includes(existing.stockStatus)) {
             throw invalid('PDI hanya dapat dilakukan pada unit stok yang belum dikirim.', 409);
@@ -549,7 +553,7 @@ export function createDealerMotorRouter({
     });
 
   router.post('/intakes/:id/units', authenticate, requireTenant, requireActiveTenant,
-    requirePermission('unitManage'), async (req, res, next) => {
+    requirePermission('unitManage', 'pdiManage'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Penerimaan stok tidak valid.' });
       const frameNumber = typeof req.body.frameNumber === 'string'
         ? req.body.frameNumber.trim().toUpperCase() : '';
@@ -560,6 +564,8 @@ export function createDealerMotorRouter({
       }
       try {
         const result = await withTransaction(pool, async (client) => {
+          const canViewAllBranches = req.user.permissions.includes('unitManage')
+            || req.user.permissions.includes('branchManage');
           const intakeResult = await client.query(
             `SELECT id, branch_id AS "branchId", brand, model, specification,
                     model_year AS "modelYear", color, otr_price AS "otrPrice",
@@ -570,8 +576,9 @@ export function createDealerMotorRouter({
                     quantity_remaining AS "quantityRemaining"
              FROM dealer_motor_stock_intakes
              WHERE id = $1 AND company_id = $2 AND status = 'pending'
+               AND ($3::boolean OR branch_id = $4)
              FOR UPDATE`,
-            [req.params.id, req.user.company_id],
+            [req.params.id, req.user.company_id, canViewAllBranches, req.user.branch_id],
           );
           if (!intakeResult.rowCount || intakeResult.rows[0].quantityRemaining < 1) {
             throw invalid('Penerimaan ini tidak memiliki unit yang menunggu inspeksi.', 409);
@@ -630,6 +637,79 @@ export function createDealerMotorRouter({
           };
         });
         res.status(201).json(result);
+      } catch (error) {
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Nomor rangka atau nomor mesin sudah tercatat di workspace ini.' });
+        }
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/units/:id/inspection', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('unitManage', 'pdiManage'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Unit tidak valid.' });
+      const frameNumber = typeof req.body.frameNumber === 'string'
+        ? req.body.frameNumber.trim().toUpperCase() : '';
+      const engineNumber = typeof req.body.engineNumber === 'string'
+        ? req.body.engineNumber.trim().toUpperCase() : '';
+      if (!frameNumber || frameNumber.length > 80 || !engineNumber || engineNumber.length > 80) {
+        return res.status(400).json({ message: 'Nomor rangka dan nomor mesin wajib diisi.' });
+      }
+      try {
+        const result = await withTransaction(pool, async (client) => {
+          const canViewAllBranches = req.user.permissions.includes('unitManage')
+            || req.user.permissions.includes('branchManage');
+          const current = await client.query(
+            `SELECT u.id, u.branch_id AS "branchId", b.name AS "branchName",
+                    u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                    u.stock_status AS "stockStatus"
+             FROM dealer_motor_units u
+             JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
+             WHERE u.id = $1 AND u.company_id = $2
+               AND ($3::boolean OR u.branch_id = $4)
+             FOR UPDATE OF u`,
+            [req.params.id, req.user.company_id, canViewAllBranches, req.user.branch_id],
+          );
+          if (!current.rowCount) throw invalid('Unit tidak ditemukan atau di luar cabang Anda.', 404);
+          const unit = current.rows[0];
+          if (unit.frameNumber || unit.engineNumber) {
+            throw invalid('Identitas unit ini sudah tercatat.', 409);
+          }
+          if (!['available', 'reserved', 'approved_for_delivery'].includes(unit.stockStatus)) {
+            throw invalid('Identitas unit tidak dapat diubah pada status stok ini.', 409);
+          }
+          const updated = await client.query(
+            `UPDATE dealer_motor_units
+             SET frame_number = $1, engine_number = $2, inspection_status = 'inspected',
+                 status_updated_at = now(), updated_at = now()
+             WHERE id = $3 AND company_id = $4
+             RETURNING id, branch_id AS "branchId", frame_number AS "frameNumber",
+                       engine_number AS "engineNumber", inspection_status AS "inspectionStatus",
+                       stock_status AS "stockStatus", status_updated_at AS "statusUpdatedAt"`,
+            [frameNumber, engineNumber, req.params.id, req.user.company_id],
+          );
+          const event = await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note)
+             VALUES ($1, $2, $3, 'inspection_completed',
+                     'Nomor rangka dan mesin telah dicatat setelah SPK dibuat')
+             RETURNING id, event_type AS "eventType", note, created_at AS "createdAt"`,
+            [req.user.company_id, req.params.id, req.user.id],
+          );
+          return {
+            unit: { ...unit, ...updated.rows[0] },
+            movement: {
+              ...event.rows[0],
+              ...updated.rows[0],
+              branchName: unit.branchName,
+              createdByName: req.user.name,
+              quantity: 1,
+              spkNumber: null,
+            },
+          };
+        });
+        res.json(result);
       } catch (error) {
         if (error.code === '23505') {
           return res.status(409).json({ message: 'Nomor rangka atau nomor mesin sudah tercatat di workspace ini.' });
@@ -985,9 +1065,12 @@ export function createDealerMotorRouter({
   router.post('/spks', authenticate, requireTenant, requireActiveTenant,
     requirePermission('spkCreate'), async (req, res, next) => {
       const {
-        unitId, customerName, customerNik, customerPhone, customerAddress, salesUserId, details = {},
+        unitId, stockIntakeId, customerName, customerNik, customerPhone, customerAddress,
+        salesUserId, details = {},
       } = req.body;
-      if (!uuidPattern.test(String(unitId || ''))
+      const hasUnitId = uuidPattern.test(String(unitId || ''));
+      const hasStockIntakeId = uuidPattern.test(String(stockIntakeId || ''));
+      if (hasUnitId === hasStockIntakeId
         || typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 160
         || typeof customerNik !== 'string' || !/^\d{16}$/.test(customerNik)
         || typeof customerPhone !== 'string' || !customerPhone.trim() || customerPhone.trim().length > 30
@@ -999,22 +1082,85 @@ export function createDealerMotorRouter({
       }
       try {
         const result = await withTransaction(pool, async (client) => {
-          const unitResult = await client.query(
-            `SELECT u.id, u.branch_id AS "branchId", b.name AS "branchName",
-                    u.brand, u.model, u.specification, u.model_year AS "modelYear",
-                    u.color, u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
-                    u.otr_price AS "otrPrice", u.stock_status AS "stockStatus"
-             FROM dealer_motor_units u
-             JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
-             WHERE u.id = $1 AND u.company_id = $2
-               AND ($3::boolean OR u.branch_id = $4)
-             FOR UPDATE OF u`,
-            [unitId, req.user.company_id, req.user.permissions.includes('unitManage'), req.user.branch_id],
-          );
-          if (!unitResult.rowCount || unitResult.rows[0].stockStatus !== 'available') {
-            throw invalid('Unit motor tidak tersedia untuk SPK.', 409);
+          let unit;
+          let intake = null;
+          if (hasStockIntakeId) {
+            const intakeResult = await client.query(
+              `SELECT i.id, i.branch_id AS "branchId", b.name AS "branchName",
+                      i.brand, i.model, i.specification, i.model_year AS "modelYear",
+                      i.color, i.otr_price AS "otrPrice", i.stock_origin AS "stockOrigin",
+                      i.stock_entry_date AS "stockEntryDate",
+                      i.vehicle_category AS "vehicleCategory",
+                      i.receiving_invoice AS "receivingInvoice",
+                      i.supplier_name AS "supplierName",
+                      i.quantity_remaining AS "quantityRemaining"
+               FROM dealer_motor_stock_intakes i
+               JOIN business_branches b ON b.id = i.branch_id AND b.company_id = i.company_id
+               WHERE i.id = $1 AND i.company_id = $2 AND i.status = 'pending'
+                 AND i.quantity_remaining > 0
+                 AND ($3::boolean OR i.branch_id = $4)
+               FOR UPDATE OF i`,
+              [stockIntakeId, req.user.company_id,
+                req.user.permissions.includes('unitManage'), req.user.branch_id],
+            );
+            if (!intakeResult.rowCount) {
+              throw invalid('Penerimaan stok tidak memiliki unit yang dapat dipesan.', 409);
+            }
+            const stockIntake = intakeResult.rows[0];
+            const insertedUnit = await client.query(
+              `INSERT INTO dealer_motor_units
+                 (company_id, branch_id, created_by, brand, model, specification, model_year,
+                  color, frame_number, engine_number, otr_price, stock_origin, stock_entry_date,
+                  vehicle_category, receiving_invoice, supplier_name, stock_intake_id,
+                  stock_status, inspection_status)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, NULL, $9, $10, $11, $12, $13, $14, $15,
+                       'available', 'pending')
+               RETURNING id, branch_id AS "branchId", brand, model, specification,
+                         model_year AS "modelYear", color, frame_number AS "frameNumber",
+                         engine_number AS "engineNumber", otr_price AS "otrPrice",
+                         stock_origin AS "stockOrigin", stock_status AS "stockStatus",
+                         inspection_status AS "inspectionStatus",
+                         vehicle_category AS "vehicleCategory", stock_intake_id AS "stockIntakeId",
+                         receiving_invoice AS "receivingInvoice", supplier_name AS "supplierName",
+                         to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
+                         status_updated_at AS "statusUpdatedAt", created_at AS "createdAt"`,
+              [req.user.company_id, stockIntake.branchId, req.user.id, stockIntake.brand,
+                stockIntake.model, stockIntake.specification, stockIntake.modelYear,
+                stockIntake.color, stockIntake.otrPrice, stockIntake.stockOrigin,
+                stockIntake.stockEntryDate, stockIntake.vehicleCategory,
+                stockIntake.receivingInvoice, stockIntake.supplierName, stockIntake.id],
+            );
+            unit = { ...insertedUnit.rows[0], branchName: stockIntake.branchName };
+            const remaining = stockIntake.quantityRemaining - 1;
+            const updatedIntake = await client.query(
+              `UPDATE dealer_motor_stock_intakes
+               SET quantity_remaining = $1, status = $2, updated_at = now()
+               WHERE id = $3 AND company_id = $4
+               RETURNING id, quantity_received AS "quantityReceived",
+                         quantity_remaining AS "quantityRemaining", status`,
+              [remaining, remaining === 0 ? 'completed' : 'pending',
+                stockIntake.id, req.user.company_id],
+            );
+            intake = { id: stockIntake.id, ...updatedIntake.rows[0] };
+          } else {
+            const unitResult = await client.query(
+              `SELECT u.id, u.branch_id AS "branchId", b.name AS "branchName",
+                      u.brand, u.model, u.specification, u.model_year AS "modelYear",
+                      u.color, u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                      u.otr_price AS "otrPrice", u.stock_status AS "stockStatus"
+               FROM dealer_motor_units u
+               JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
+               WHERE u.id = $1 AND u.company_id = $2
+                 AND ($3::boolean OR u.branch_id = $4)
+               FOR UPDATE OF u`,
+              [unitId, req.user.company_id,
+                req.user.permissions.includes('unitManage'), req.user.branch_id],
+            );
+            if (!unitResult.rowCount || unitResult.rows[0].stockStatus !== 'available') {
+              throw invalid('Unit motor tidak tersedia untuk SPK.', 409);
+            }
+            unit = unitResult.rows[0];
           }
-          const unit = unitResult.rows[0];
           const selectedSalesId = req.user.role === 'SALES' ? req.user.id : salesUserId;
           const salesResult = await client.query(
             `SELECT id, name, branch_id AS "branchId"
@@ -1052,7 +1198,7 @@ export function createDealerMotorRouter({
             `UPDATE dealer_motor_units
              SET stock_status = 'reserved', status_updated_at = now(), updated_at = now()
              WHERE id = $1 AND company_id = $2 AND stock_status = 'available'
-             RETURNING stock_status AS "stockStatus", status_updated_at AS "statusUpdatedAt"`,
+             RETURNING id, stock_status AS "stockStatus", status_updated_at AS "statusUpdatedAt"`,
             [unit.id, req.user.company_id],
           );
           if (!reserved.rowCount) throw invalid('Unit motor sudah dipakai pada SPK lain.', 409);
@@ -1065,6 +1211,8 @@ export function createDealerMotorRouter({
           );
           return {
             spk: shapeSpk({ ...unit, ...inserted.rows[0], unitId: unit.id }),
+            unit: { ...unit, ...reserved.rows[0] },
+            intake,
             unitStatus: reserved.rows[0],
             movement: {
               ...movement.rows[0],
@@ -1241,6 +1389,7 @@ export function createDealerMotorRouter({
             || req.user.permissions.includes('branchManage');
           const current = await client.query(
             `SELECT s.id, s.spk_number AS "spkNumber", s.status, s.waybill_number AS "waybillNumber",
+                    u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
                     u.pdi_status AS "pdiStatus"
              FROM dealer_motor_spks s
              JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
@@ -1253,6 +1402,9 @@ export function createDealerMotorRouter({
           const row = current.rows[0];
           if (row.status !== 'DISETUJUI') {
             throw invalid('Surat jalan hanya dapat dibuat setelah SPK disetujui.', 409);
+          }
+          if (!row.frameNumber || !row.engineNumber) {
+            throw invalid('Lengkapi nomor rangka dan nomor mesin unit sebelum membuat surat jalan.', 409);
           }
           if (row.pdiStatus !== 'completed') {
             throw invalid('Selesaikan inspeksi PDI unit sebelum membuat surat jalan.', 409);

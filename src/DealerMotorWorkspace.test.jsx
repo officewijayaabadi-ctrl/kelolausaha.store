@@ -196,6 +196,8 @@ test('prioritizes SPK units in PDI while leaving other stock available for inspe
           model: 'Beat',
           specification: 'CBS',
           color: 'Hitam',
+          frameNumber: 'FRAME-BEAT',
+          engineNumber: 'ENGINE-BEAT',
         },
         {
           id: 'spk-stock',
@@ -207,6 +209,8 @@ test('prioritizes SPK units in PDI while leaving other stock available for inspe
           model: 'Vario',
           specification: 'CBS',
           color: 'Merah',
+          frameNumber: 'FRAME-VARIO',
+          engineNumber: 'ENGINE-VARIO',
         },
       ]}
     />,
@@ -221,6 +225,88 @@ test('prioritizes SPK units in PDI while leaving other stock available for inspe
   expect(screen.getByText('Unit yang sudah masuk SPK diprioritaskan; Anda tetap dapat memilih unit stok lain untuk diperiksa.')).toBeDefined();
   fireEvent.click(screen.getAllByRole('button', { name: 'Mulai inspeksi' })[0]);
   await waitFor(() => expect(onUpdatePdi).toHaveBeenCalledWith('spk-stock', 'start', ''));
+});
+
+test('shows uninspected stock intakes in the PDI queue', async () => {
+  const onCompleteInspection = vi.fn(async () => ({ quantityRemaining: 0 }));
+  render(
+    <DealerMotorWorkspace
+      branches={[]}
+      canInspectPdi
+      canManage={false}
+      intakes={[{
+        id: 'intake-pending',
+        stockEntryDate: '2026-11-29',
+        branchName: 'Cabang Utama',
+        brand: 'Honda',
+        model: 'Beat',
+        specification: 'CBS',
+        modelYear: 2026,
+        color: 'Hitam',
+        quantityReceived: 2,
+        quantityRemaining: 1,
+        otrPrice: 19000000,
+      }]}
+      movements={[]}
+      notice=""
+      onCompleteInspection={onCompleteInspection}
+      onCreate={vi.fn()}
+      pdiOnly
+      units={[]}
+    />,
+  );
+
+  expect(screen.getByRole('heading', { name: 'Stok menunggu inspeksi identitas' })).toBeDefined();
+  expect(screen.getByText('Honda Beat CBS')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Inspeksi unit' }));
+  fireEvent.change(screen.getByLabelText(/Nomor rangka/), { target: { value: 'FRAME-1' } });
+  fireEvent.change(screen.getByLabelText(/Nomor mesin/), { target: { value: 'ENGINE-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Selesaikan inspeksi 1 unit' }));
+
+  await waitFor(() => expect(onCompleteInspection).toHaveBeenCalledWith('intake-pending', {
+    frameNumber: 'FRAME-1',
+    engineNumber: 'ENGINE-1',
+  }));
+});
+
+test('lets PDI identify a reserved unit before starting PDI', async () => {
+  const onCompleteUnitInspection = vi.fn(async () => ({}));
+  render(
+    <DealerMotorWorkspace
+      branches={[]}
+      canInspectPdi
+      canManage={false}
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCompleteUnitInspection={onCompleteUnitInspection}
+      onCreate={vi.fn()}
+      pdiOnly
+      units={[{
+        id: 'reserved-pending-identity',
+        stockStatus: 'reserved',
+        pdiStatus: 'pending',
+        stockEntryDate: '2026-11-29',
+        brand: 'Honda',
+        model: 'Beat',
+        specification: 'CBS',
+        color: 'Hitam',
+        frameNumber: null,
+        engineNumber: null,
+      }]}
+    />,
+  );
+
+  expect(screen.queryByRole('button', { name: 'Mulai inspeksi' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Lengkapi identitas' }));
+  fireEvent.change(screen.getByLabelText(/Nomor rangka/), { target: { value: 'FRAME-2' } });
+  fireEvent.change(screen.getByLabelText(/Nomor mesin/), { target: { value: 'ENGINE-2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan identitas unit' }));
+
+  await waitFor(() => expect(onCompleteUnitInspection).toHaveBeenCalledWith('reserved-pending-identity', {
+    frameNumber: 'FRAME-2',
+    engineNumber: 'ENGINE-2',
+  }));
 });
 
 test('lets drivers print and share a waybill before claiming its delivery', async () => {
