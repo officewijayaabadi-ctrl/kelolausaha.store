@@ -49,7 +49,7 @@ const { Pool } = pg;
 const app = express();
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const PORT = Number(process.env.API_PORT) || 4000;
-const SESSION_DAYS = 30;
+const SESSION_HOURS = 5;
 const uploadDirectory = resolve(process.env.UPLOAD_DIR || 'uploads');
 const privateAttendanceDirectory = process.env.PRIVATE_ATTENDANCE_DIR
   ? resolve(process.env.PRIVATE_ATTENDANCE_DIR)
@@ -186,7 +186,7 @@ function constantTimeEqual(left, right) {
 function setSessionCookie(res, token) {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   const domain = process.env.NODE_ENV === 'production' ? sessionCookieDomain() : '';
-  res.setHeader('Set-Cookie', `ku_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}${domain}`);
+  res.setHeader('Set-Cookie', `ku_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_HOURS * 3600}${secure}${domain}`);
 }
 
 function clearSessionCookie(res) {
@@ -835,8 +835,8 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
     const sessionToken = randomBytes(32).toString('base64url');
     await client.query(
       `INSERT INTO sessions (token_hash, user_id, expires_at)
-       VALUES ($1, $2, now() + ($3 * interval '1 day'))`,
-      [hash(sessionToken), user.id, SESSION_DAYS],
+       VALUES ($1, $2, now() + ($3 * interval '1 hour'))`,
+      [hash(sessionToken), user.id, SESSION_HOURS],
     );
     await client.query('COMMIT');
     setSessionCookie(res, sessionToken);
