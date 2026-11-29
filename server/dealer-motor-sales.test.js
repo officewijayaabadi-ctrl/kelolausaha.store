@@ -95,7 +95,7 @@ test('returns report totals scoped to the signed-in branch', async () => {
       }
       if (sql.includes('SELECT to_char(s.created_at')) return { rows: [] };
       if (sql.includes('SELECT s.branch_id AS')) return { rows: [] };
-      if (sql.includes('SELECT s.sales_name AS')) return { rows: [] };
+      if (sql.includes('SELECT COALESCE(sales_user.name, s.sales_name) AS "salesName"')) return { rows: [] };
       if (sql.includes('SELECT s.id, s.spk_number')) return { rows: [] };
       throw new Error('Unexpected sales-report query.');
     }),
@@ -158,6 +158,88 @@ test('starts a branch-scoped PDI and records the unit event', async () => {
   expect(client.query.mock.calls.some(([sql, params]) => (
     sql.includes('INSERT INTO dealer_motor_unit_events') && params[3] === 'pdi_started'
   ))).toBe(true);
+});
+
+test('creates an SPK for an available unit while PDI is still pending', async () => {
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const salesUserId = '88888888-8888-4888-8888-888888888888';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT u.id, u.branch_id AS "branchId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            branchName: 'Cabang Utama',
+            stockStatus: 'available',
+            pdiStatus: 'pending',
+            brand: 'Honda',
+            model: 'Beat',
+            specification: 'Deluxe',
+            modelYear: 2026,
+            color: 'Hitam',
+            frameNumber: 'MH1TEST12345678901',
+            engineNumber: 'ENGTEST123456',
+            otrPrice: 20000000,
+          }],
+        };
+      }
+      if (sql.includes("role = 'SALES'")) {
+        return { rowCount: 1, rows: [{ id: salesUserId, name: 'Sales A', branchId }] };
+      }
+      if (sql.includes('MAX(substring(spk_number')) {
+        return { rows: [{ nextNumber: 1 }] };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '99999999-9999-4999-8999-999999999999',
+            spkNumber: 'SPK-WAM-20261129-0001',
+            customerName: 'Pelanggan A',
+            customerPhone: '081234567890',
+            customerAddress: 'Bojonegoro',
+            salesUserId,
+            salesName: 'Sales A',
+            amount: 20000000,
+            status: 'SUBMITTED',
+            createdDate: '29 Nov 2026',
+            unitId,
+            branchId,
+            details: {},
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ stockStatus: 'reserved' }] };
+      }
+      return { rowCount: 1, rows: [{ id: 'event-id', eventType: 'reserved_for_spk' }] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkCreate'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      unitId,
+      customerName: 'Pelanggan A',
+      customerNik: '1234567890123456',
+      customerPhone: '081234567890',
+      customerAddress: 'Bojonegoro',
+      salesUserId,
+      details: { date: '2026-11-29' },
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(result.spk.status).toBe('SUBMITTED');
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO dealer_motor_spks'))).toBe(true);
 });
 
 test('does not issue a waybill before PDI is complete', async () => {

@@ -695,6 +695,7 @@ function createPosReceiptSvg(transaction, businessName, receiptSettings = defaul
   const receiptAddress = String(receiptSettings.storeAddress || '').trim();
   const receiptPhone = String(receiptSettings.storePhone || '').trim();
   const receiptFooter = String(receiptSettings.footerNote || '').trim();
+  const cashierName = String(transaction.cashierName || '').trim();
   const receiptTitle = receiptSettings.mode === 'thermal'
     ? 'STRUK PEMBAYARAN'
     : receiptSettings.mode === 'mobile' ? 'NOTA DIGITAL' : 'NOTA PEMBAYARAN';
@@ -750,6 +751,7 @@ function createPosReceiptSvg(transaction, businessName, receiptSettings = defaul
     `<text x="56" y="${summaryY + 20}" fill="#758078" font-family="Arial,sans-serif" font-size="18">TOTAL PEMBAYARAN</text>`,
     `<text x="844" y="${summaryY + 26}" fill="${accentColor}" font-family="Arial,sans-serif" font-size="30" font-weight="700" text-anchor="end">${escapeSvgText(rupiah(transaction.total))}</text>`,
     `<text x="56" y="${summaryY + 68}" fill="#68736d" font-family="Arial,sans-serif" font-size="18">Pembayaran: ${escapeSvgText(`${transaction.paymentStatus} (${transaction.paymentMethod})`)}</text>`,
+    ...(cashierName ? [`<text x="56" y="${summaryY + 104}" fill="#68736d" font-family="Arial,sans-serif" font-size="18">${escapeSvgText(`Kasir: ${cashierName}`)}</text>`] : []),
     `<text x="450" y="${height - 50}" fill="#758078" font-family="Arial,sans-serif" font-size="17" text-anchor="middle">${escapeSvgText(receiptFooter || 'Terima kasih atas kepercayaan Anda.')}</text>`,
     '</svg>',
   );
@@ -1666,6 +1668,7 @@ function App() {
       amountPaid,
       paymentMethod: posPaymentMethod,
       paymentStatus: amountPaid >= cartTotal ? 'LUNAS' : 'BELUM LUNAS',
+      cashierName: activeUser.name,
       createdAt: new Date().toISOString(),
     };
     setPosTransactions((current) => [transaction, ...current]);
@@ -4722,6 +4725,7 @@ function App() {
               >
                 <div className="receipt-heading"><div><span className="receipt-status">{transaction.paymentStatus}</span><h2>{workspaceName}</h2>{receiptSettings.storeAddress && <p className="receipt-business-address">{receiptSettings.storeAddress}</p>}{receiptSettings.storePhone && <p>{receiptSettings.storePhone}</p>}<p>No. Nota: {transaction.receiptNumber}</p></div><span className="receipt-mark">{themeSettings.logoUrl ? <img alt="" src={themeSettings.logoUrl} /> : initialsFor(workspaceName)}</span></div>
                 <div className="receipt-customer"><span>Pelanggan</span><strong>{transaction.customer}</strong>{transaction.tableNumber && <small>Meja {transaction.tableNumber} · {transaction.paymentTiming}</small>}<small>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(transaction.createdAt))}</small></div>
+                {transaction.cashierName && <p className="receipt-cashier">Kasir: {transaction.cashierName}</p>}
                 <div className="receipt-lines">{transaction.items.map((item) => <div className="receipt-line" key={item.id}><span>{item.name}<small>{item.quantity} {item.unit} × {rupiah(item.price)}</small></span><strong>{rupiah(item.quantity * item.price)}</strong></div>)}</div>
                 <div className="receipt-total"><span>Total pembayaran</span><strong>{rupiah(transaction.total)}</strong></div>
                 {transaction.specialNotes && <p className="receipt-special-notes"><strong>Catatan:</strong> {transaction.specialNotes}</p>}

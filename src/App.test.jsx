@@ -348,6 +348,7 @@ test('allows an Owner to invite a Super Admin but limits Super Admin invites to 
   fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
   const inviteRole = screen.getByRole('combobox', { name: 'Peran karyawan' });
   expect(inviteRole.value).toBe('SUPER ADMIN');
+  expect(Array.from(inviteRole.options).map((option) => option.value)).toContain('PDI');
   fireEvent.click(screen.getByRole('button', { name: /buat link pendaftaran/i }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
@@ -1041,6 +1042,7 @@ test('creates a POS receipt and sends its original image through WhatsApp Web', 
   fireEvent.click(screen.getByRole('button', { name: /simpan transaksi & buat nota/i }));
 
   expect(screen.getByRole('heading', { name: 'Nota Digital' })).toBeDefined();
+  expect(screen.getByText('Kasir: Aditya Pratama')).toBeDefined();
   expect(screen.getAllByText(/POS-\d{8}-0001/).length).toBeGreaterThan(0);
   const nativeUrl = URL;
   class TestUrl extends nativeUrl {}
@@ -1097,6 +1099,7 @@ test('renders original POS receipt details into its shareable image', () => {
     total: 24000,
     paymentStatus: 'LUNAS',
     paymentMethod: 'Tunai',
+    cashierName: 'Arif Kasir',
   }, 'LONDRI BERKAH ABADI');
 
   expect(svg).toContain('LONDRI BERKAH ABADI');
@@ -1104,6 +1107,7 @@ test('renders original POS receipt details into its shareable image', () => {
   expect(svg).toContain('Cuci komplit express');
   expect(svg).toContain('24.000');
   expect(svg).toContain('LUNAS (Tunai)');
+  expect(svg).toContain('Kasir: Arif Kasir');
 });
 
 test('applies the workspace receipt settings to its shareable image', () => {

@@ -462,7 +462,8 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
              ), spk_metrics AS (
                SELECT
                  COUNT(*) FILTER (WHERE status NOT IN ('SELESAI', 'DITOLAK'))::int AS "activeSpks",
-                 COUNT(*) FILTER (WHERE status = 'APPROVAL SVP')::int AS "spksAwaitingApproval",
+                 COUNT(*) FILTER (WHERE status IN ('SUBMITTED', 'APPROVAL SVP'))::int
+                   AS "spksAwaitingApproval",
                  COUNT(*) FILTER (WHERE status = 'DISETUJUI')::int AS "approvedSpks",
                  COUNT(*) FILTER (WHERE created_at >= date_trunc('month', now())
                    AND status NOT IN ('DITOLAK'))::int AS "spksMonth",

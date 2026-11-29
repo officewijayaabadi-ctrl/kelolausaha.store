@@ -118,9 +118,9 @@ export default function IndustryDashboard({
         {isDealer && <section className="dealer-process-panel" aria-label="Monitoring proses kendaraan">
           <div className="section-heading"><div><h2>Monitoring proses kendaraan</h2><p>Pergerakan unit dari penerimaan sampai serah terima</p></div></div>
           <div className="dealer-process-grid">
-            <article><span className="dealer-process-icon">01</span><div><strong>SPK menunggu persetujuan</strong><small>Validasi Supervisor</small></div><b>{dealer.spksAwaitingApproval || 0}</b></article>
+            <article><span className="dealer-process-icon">01</span><div><strong>SPK menunggu persetujuan</strong><small>Verifikasi dan persetujuan</small></div><b>{dealer.spksAwaitingApproval || 0}</b></article>
             <article><span className="dealer-process-icon">02</span><div><strong>Unit menunggu alokasi</strong><small>Kendaraan tersedia</small></div><b>{dealer.availableUnits || 0}</b></article>
-            <article><span className="dealer-process-icon">03</span><div><strong>Menunggu gesek rangka</strong><small>Verifikasi identitas unit</small></div><b>{dealer.approvedSpks || 0}</b></article>
+            <article><span className="dealer-process-icon">03</span><div><strong>Menunggu gesek rangka</strong><small>Verifikasi identitas unit</small></div><b>{dealer.incomingUnits || 0}</b></article>
             <article><span className="dealer-process-icon">04</span><div><strong>Siap serah terima</strong><small>Surat jalan diterbitkan</small></div><b>{dealer.readyDeliveryUnits || 0}</b></article>
           </div>
         </section>}

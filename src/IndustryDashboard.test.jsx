@@ -40,11 +40,18 @@ test('shows dealer stock totals and keeps inventory actions out of the dashboard
       statuses: [],
       weeklySales: [],
       recentOrders: [],
-      dealerMetrics: { totalUnits: 12, availableUnits: 8, incomingThisMonth: 3 },
+      dealerMetrics: {
+        totalUnits: 12,
+        availableUnits: 8,
+        incomingThisMonth: 3,
+        incomingUnits: 4,
+        spksAwaitingApproval: 2,
+        approvedSpks: 9,
+        readyDeliveryUnits: 1,
+      },
     }),
   }));
-
-  render(
+  const { container } = render(
     <IndustryDashboard
       businessType="dealer_motor"
       workspaceName="Toko Rani"
@@ -56,5 +63,8 @@ test('shows dealer stock totals and keeps inventory actions out of the dashboard
   expect(screen.getByText('12')).toBeDefined();
   expect(screen.getByText('Stok masuk bulan ini')).toBeDefined();
   expect(screen.getByText('3')).toBeDefined();
+  const processCounts = Array.from(container.querySelectorAll('.dealer-process-grid article b'))
+    .map((element) => element.textContent);
+  expect(processCounts).toEqual(['2', '8', '4', '1']);
   expect(screen.queryByRole('button', { name: /Input stok tambahan/ })).toBeNull();
 });
