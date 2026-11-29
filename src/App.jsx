@@ -27,6 +27,7 @@ import DashboardThemeSettings from './DashboardThemeSettings.jsx';
 import IndustryDashboard from './IndustryDashboard.jsx';
 import { AttendanceWorkspace, BranchManagement } from './WorkspaceOperations.jsx';
 import { DealerMotorWorkspace, DriverDeliveryWorkspace } from './DealerMotorWorkspace.jsx';
+import UserManual from './UserManual.jsx';
 import { BusinessProfileSettings } from './BusinessProfileSettings.jsx';
 import {
   DealerCustomersPage,
@@ -154,6 +155,10 @@ const roleMenus = {
     ['Cabang', '⌂'],
     ['User Management', '♙'],
   ],
+  PDI: [
+    ['Dashboard', '▦'],
+    ['Absensi', '◷'],
+  ],
   SPV: [
     ['Dashboard', '▦'],
     ['Absensi', '◷'],
@@ -204,6 +209,7 @@ const rolePermissions = {
   'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   HRD: ['dashboard', 'userManage', 'attendanceView', 'attendanceManage', 'branchManage'],
+  PDI: ['dashboard', 'pdiManage', 'attendanceView'],
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
@@ -213,6 +219,24 @@ const rolePermissions = {
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
   PLATFORM_OWNER: ['platformBusinesses', 'platformBilling', 'supportManage'],
 };
+
+function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
+  const isDealerWorkspace = ['dealer_motor', 'dealer_vehicle'].includes(businessType);
+  const roles = [
+    ...(includeSuperAdmin ? ['SUPER ADMIN'] : []),
+    'HRD',
+    ...(isDealerWorkspace ? ['PDI'] : []),
+    'SVP',
+    'SPV',
+    'KEPALA TOKO',
+    'ADMIN',
+    'SALES',
+    'KASIR',
+    'DRIVER',
+  ];
+  if (currentRole === 'SUPER ADMIN' && !roles.includes('SUPER ADMIN')) roles.push('SUPER ADMIN');
+  return roles;
+}
 
 export const getDefaultRolePermissions = (role) => [...(rolePermissions[role] || [])];
 
@@ -338,6 +362,7 @@ const initialUsers = [
   { id: 'user-4', name: 'Siti Aminah', email: 'siti@wam.co.id', role: 'ADMIN', active: true },
   { id: 'user-5', name: 'Rizky Pratama', email: 'rizky@wam.co.id', role: 'SALES', active: true },
   { id: 'user-6', name: 'Budi Driver', email: 'driver@wam.co.id', role: 'DRIVER', active: true },
+  { id: 'user-7', name: 'Arif PDI', email: 'pdi@wam.co.id', role: 'PDI', active: true },
 ].map((user) => ({ ...user, permissions: getDefaultRolePermissions(user.role) }));
 initialUsers.push({
   id: 'platform-owner-demo',
@@ -1200,6 +1225,7 @@ function App() {
       : isTenantWorkspaceHost() ? 'login' : null
   ));
   const [spks, setSpks] = useState(initialSpks);
+  const [dealerSalespeople, setDealerSalespeople] = useState([]);
   const [businessCustomers, setBusinessCustomers] = useState([]);
   const [users, setUsers] = useState(initialUsers);
   const [workspaceName, setWorkspaceName] = useState('KelolaUsaha.store');
@@ -1263,6 +1289,7 @@ function App() {
     date: getToday(),
     unit: '',
     sales: '',
+    salesUserId: '',
     nik: '',
     customer: '',
     whatsapp: '',
@@ -1978,6 +2005,7 @@ function App() {
       unit: '',
       unitId: '',
       sales: activeUser.role === 'SALES' ? activeUser.name : '',
+      salesUserId: activeUser.role === 'SALES' ? activeUser.id : '',
       nik: '',
       customer: '',
       whatsapp: '',
@@ -2023,7 +2051,11 @@ function App() {
       spkNumber,
       customer: form.customer || 'Customer baru',
       motor: [form.motor, form.type].filter(Boolean).join(' ') || 'Motor belum dipilih',
-      sales: activeUser.role === 'SALES' ? activeUser.name : form.sales || 'Belum ditentukan',
+      sales: activeUser.role === 'SALES'
+        ? activeUser.name
+        : dealerSalespeople.find((person) => person.id === form.salesUserId)?.name
+          || form.sales || 'Belum ditentukan',
+      salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
       amount: selectedUnit ? Number(selectedUnit.otrPrice) : Number(form.otr) || 0,
       otrPrice: selectedUnit ? Number(selectedUnit.otrPrice) : Number(form.otr) || 0,
       customerNik: form.nik,
@@ -2065,7 +2097,7 @@ function App() {
             customerNik: form.nik,
             customerPhone: form.whatsapp,
             customerAddress: form.address,
-            salesName: form.sales,
+            salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
             details: {
               date: form.date,
               paymentType,
@@ -2706,7 +2738,7 @@ function App() {
     { title: 'UTAMA', labels: ['Dashboard'] },
     { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
-    { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
+    { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
     { title: 'LAPORAN', labels: ['Laporan Penjualan', 'Performance', 'Target'] },
     { title: 'PLATFORM', labels: ['Semua Usaha', 'Pusat Bantuan'] },
@@ -3081,6 +3113,34 @@ function App() {
       cancelled = true;
     };
   }, [activeUser.id, activeUser.role, businessType, isAuthenticated, demoMode, workspaceModules]);
+  useEffect(() => {
+    const canReadSalespeople = activeUser.permissions.includes('salesManage')
+      || activeUser.permissions.includes('spkCreate');
+    if (!isAuthenticated || demoMode || !['dealer_motor', 'dealer_vehicle'].includes(businessType)
+      || !canReadSalespeople) {
+      setDealerSalespeople([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadSalespeople = async () => {
+      try {
+        const response = await fetch('/api/dealer-motor/salespeople');
+        if (!response.ok) throw new Error(await getApiError(response, 'Data sales aktif tidak dapat dimuat.'));
+        const result = await response.json();
+        if (!Array.isArray(result.salespeople)
+          || result.salespeople.some((person) => !person.id || !person.name)) {
+          throw new Error('Data sales aktif dari server tidak valid.');
+        }
+        if (!cancelled) setDealerSalespeople(result.salespeople);
+      } catch (error) {
+        if (!cancelled) setNotice(error.message);
+      }
+    };
+    loadSalespeople();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUser.id, activeUser.permissions, businessType, isAuthenticated, demoMode]);
   useEffect(() => {
     if (!isAuthenticated || needsBusinessSetup) return undefined;
     let cancelled = false;
@@ -4098,6 +4158,11 @@ function App() {
                 ? pendingApprovalCount > 0 && <span className="notification-count">{pendingApprovalCount}</span>
                 : unreadBillingNotifications.length > 0 && <span className="notification-dot" />}
             </button>}
+            <UserManual
+                activePage={activePage}
+                isAuthenticated={isAuthenticated && !demoMode}
+                menus={menus}
+            />
             <div className="account-menu-shell">
               <button
                 aria-controls="account-menu"
@@ -4763,7 +4828,29 @@ function App() {
                   }} required value={form.unitId}><option value="">Pilih unit tersedia</option>{dealerMotorUnits.filter((unit) => unit.stockStatus === 'available').map((unit) => <option key={unit.id} value={unit.id}>{unit.branchName} · {unit.brand} {unit.model} {unit.specification} · {unit.color} · {unit.frameNumber}</option>)}</select></label>
                   <label className="field"><span>Sales <i>*</i></span>{activeUser.role === 'SALES'
                     ? <input autoComplete="name" readOnly required value={activeUser.name} />
-                    : <input autoComplete="name" maxLength="120" name="sales" onChange={updateForm} placeholder="Nama sales" required value={form.sales} />}</label>
+                    : !isAuthenticated || demoMode
+                      ? <input autoComplete="name" maxLength="120" name="sales" onChange={updateForm} placeholder="Nama sales" required value={form.sales} />
+                      : <select
+                        aria-label="Sales"
+                        onChange={(event) => {
+                          const salesperson = dealerSalespeople.find((person) => person.id === event.target.value);
+                          setForm((current) => ({
+                            ...current,
+                            sales: salesperson?.name || '',
+                            salesUserId: event.target.value,
+                          }));
+                        }}
+                        required
+                        value={form.salesUserId}
+                      >
+                        <option value="">Pilih sales aktif</option>
+                        {dealerSalespeople.map((person) => <option key={person.id} value={person.id}>
+                          {person.name}{person.branchName ? ` · ${person.branchName}` : ''}
+                        </option>)}
+                      </select>}</label>
+                  {isAuthenticated && !demoMode && activeUser.role !== 'SALES'
+                    && dealerSalespeople.length === 0
+                    && <p className="field-hint">Belum ada akun Sales aktif di cabang yang dapat Anda akses. Tambahkan atau aktifkan karyawan dengan peran SALES sebelum membuat SPK.</p>}
                 </div>
               </div>
 
@@ -4869,7 +4956,7 @@ function App() {
                         businessType,
                         workspaceModules,
                       ),
-                    }))} value={accessDraft.role}>{(activeUser.role === 'OWNER' ? ['SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'] : ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER', ...(accessDraft.role === 'SUPER ADMIN' ? ['SUPER ADMIN'] : [])]).map((item) => <option key={item}>{item}</option>)}</select></label>
+                    }))} value={accessDraft.role}>{getTeamRoleOptions(businessType, activeUser.role === 'OWNER', accessDraft.role).map((item) => <option key={item}>{item}</option>)}</select></label>
                     <label className="access-active-control"><span><strong>Akun aktif</strong><small>Pengguna dapat mengakses sistem</small></span><input checked={accessDraft.active} onChange={(event) => setAccessDraft((current) => ({ ...current, active: event.target.checked }))} type="checkbox" /><span className="switch-track" /></label>
                   </div>
                   <div className="permission-heading"><div><h3>Hak akses individual</h3><p>Hanya menampilkan hak akses yang sesuai dengan modul aktif pada usaha {businessTypes[businessType]?.label || 'ini'}.</p></div><button className="reset-permissions" onClick={() => setAccessDraft((current) => ({
@@ -4898,7 +4985,7 @@ function App() {
             {['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <section className="invite-card">
               <div><span className="invite-card-icon">＋</span><div><h2>{activeUser.role === 'OWNER' ? 'Undang Super Admin atau karyawan' : 'Undang karyawan'}</h2><p>{activeUser.role === 'OWNER' ? 'Pendaftaran melalui link peran diverifikasi dengan OTP dan menunggu persetujuan.' : 'Super Admin hanya dapat membuat undangan tim operasional.'}</p></div></div>
               <form className="invite-form" onSubmit={createEmployeeInvite}>
-                <label className="field"><span>Peran undangan</span><select aria-label="Peran karyawan" onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(activeUser.role === 'OWNER' ? ['SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'] : ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER']).map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="field"><span>Peran undangan</span><select aria-label="Peran karyawan" onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{getTeamRoleOptions(businessType, activeUser.role === 'OWNER').map((item) => <option key={item}>{item}</option>)}</select></label>
                 {inviteRole !== 'SUPER ADMIN' && <label className="field"><span>Peran khusus industri</span><select aria-label="Peran khusus industri" onChange={(event) => setIndustryRole(event.target.value)} value={industryRole}><option value="">Gunakan peran umum</option>{getIndustryRoles(businessType).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
                 <label className="field"><span>Cabang penempatan</span><select aria-label="Cabang karyawan" onChange={(event) => setInviteBranchId(event.target.value)} value={inviteBranchId}><option value="">Cabang utama otomatis</option>{workspaceBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
                 <button className="button button-primary" disabled={inviting} type="submit">{inviting ? 'Membuat link…' : 'Buat link pendaftaran'} <span>→</span></button>

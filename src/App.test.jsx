@@ -189,6 +189,26 @@ test('opens the PDI inspection queue from the notification bell', () => {
 
   expect(screen.getByRole('heading', { name: 'Inspeksi unit (PDI)' })).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Antrean inspeksi PDI' })).toBeDefined();
+});
+
+test('gives the dedicated PDI role inspection access without stock or sales permissions', () => {
+  const permissions = getDefaultRolePermissions('PDI');
+  const labels = getUserMenus({ role: 'PDI', permissions }).map(([label]) => label);
+
+  expect(permissions).toEqual(['dashboard', 'pdiManage', 'attendanceView']);
+  expect(labels).toContain('PDI');
+  expect(labels).not.toContain('Stok');
+  expect(labels).not.toContain('Input SPK');
+
+  render(<App />);
+  openOwnerPreview();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
+    target: { value: 'user-7' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'PDI' }));
+
+  expect(screen.getByRole('heading', { name: 'Inspeksi unit (PDI)' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Antrean inspeksi PDI' })).toBeDefined();
   expect(screen.getByRole('button', { name: 'Mulai inspeksi' })).toBeDefined();
 });
 

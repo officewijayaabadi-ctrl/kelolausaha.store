@@ -68,6 +68,7 @@ const permissionSets = {
   'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   HRD: ['dashboard', 'userManage', 'attendanceView', 'attendanceManage'],
+  PDI: ['dashboard', 'pdiManage', 'attendanceView'],
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
@@ -78,7 +79,7 @@ const permissionSets = {
   PLATFORM_OWNER: ['dashboard', 'platformBusinesses', 'platformBilling'],
   'Customer': ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView']
 };
-const operationalTeamRoles = ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
+const operationalTeamRoles = ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
 const platformPermissionIds = new Set(['platformBusinesses', 'platformBilling', 'supportManage']);
 const superAdminRestrictedPermissions = new Set([
   'reportsView', 'targetManage', 'financeView', 'financeManage', 'activationManage',
@@ -285,7 +286,7 @@ function requireTenant(req, res, next) {
 }
 
 function requireActiveTenant(req, res, next) {
-  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'SALES', 'KASIR', 'DRIVER'].includes(req.user.role)) {
+  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'PDI', 'SALES', 'KASIR', 'DRIVER'].includes(req.user.role)) {
     return res.status(403).json({ message: 'Hanya pengelola workspace yang dapat melanjutkan.' });
   }
   const status = subscriptionStatus({
@@ -960,8 +961,8 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   const industryRole = String(req.body.industryRole || '').trim();
   const industryRoles = getIndustryRoles(req.user.business_type);
   const legacyRoles = req.user.role === 'OWNER'
-    ? ['SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER']
-    : ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
+    ? ['SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER']
+    : ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
   const allowedRoles = [...new Set([...legacyRoles, ...industryRoles])];
   const industryPermissions = industryRole
     ? flattenRolePermissions(req.user.business_type, industryRole)
@@ -973,7 +974,9 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
     return res.status(400).json({ message: 'Peran operasional wajib dipilih.' });
   }
   let branchId = req.body.branchId ? String(req.body.branchId) : null;
-  if (!allowedRoles.includes(role) || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
+  if (!allowedRoles.includes(role)
+    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Peran undangan tidak valid.' });
   }
   try {
@@ -1054,6 +1057,7 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
   const allowedRoles = ['SUPER ADMIN', ...operationalTeamRoles];
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)
     || !allowedRoles.includes(role)
+    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || !Array.isArray(permissions)
     || permissions.length > editablePermissionIds.size
     || permissions.some((permission) => typeof permission !== 'string' || !editablePermissionIds.has(permission))

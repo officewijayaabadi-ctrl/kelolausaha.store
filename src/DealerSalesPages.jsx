@@ -407,21 +407,37 @@ export function DealerSalesReportPage({
   );
 }
 
-export function DealerSalesTeamPage({ spks = [] }) {
+export function DealerSalesTeamPage({ employees = [], isAuthenticated = false, spks = [] }) {
   const [query, setQuery] = useState('');
   const salespeople = useMemo(() => {
     const groups = new Map();
+    const emptyPerformance = (name, branchName = '') => ({
+      name,
+      branchNames: new Set(branchName ? [branchName] : []),
+      spkCount: 0,
+      approvedCount: 0,
+      pendingCount: 0,
+      rejectedCount: 0,
+      revenue: 0,
+    });
+    const employeesByName = new Map();
+    for (const employee of employees) {
+      const key = String(employee.name || '').trim().toLowerCase();
+      if (key) employeesByName.set(key, [...(employeesByName.get(key) || []), employee]);
+      groups.set(employee.id, {
+        ...emptyPerformance(employee.name, employee.branchName),
+        id: employee.id,
+      });
+    }
     for (const spk of spks) {
       const name = String(spk.sales || spk.salesName || '').trim() || 'Belum ditentukan';
-      const person = groups.get(name) || {
-        name,
-        branchNames: new Set(),
-        spkCount: 0,
-        approvedCount: 0,
-        pendingCount: 0,
-        rejectedCount: 0,
-        revenue: 0,
-      };
+      const sameNameEmployees = employeesByName.get(name.toLowerCase()) || [];
+      const key = spk.salesUserId || (sameNameEmployees.length === 1
+        ? sameNameEmployees[0].id : `legacy:${name.toLowerCase()}`);
+      const person = groups.get(key) || emptyPerformance(name);
+      person.name = spk.salesUserId
+        ? employees.find((employee) => employee.id === spk.salesUserId)?.name || name
+        : sameNameEmployees.length === 1 ? sameNameEmployees[0].name : name;
       person.spkCount += 1;
       if (approvedStatuses.has(spk.status)) {
         person.approvedCount += 1;
@@ -432,13 +448,13 @@ export function DealerSalesTeamPage({ spks = [] }) {
         person.rejectedCount += 1;
       }
       if (spk.branchName) person.branchNames.add(spk.branchName);
-      groups.set(name, person);
+      groups.set(key, person);
     }
     return [...groups.values()].map((person) => ({
       ...person,
       branchNames: [...person.branchNames],
     })).sort((left, right) => right.approvedCount - left.approvedCount || left.name.localeCompare(right.name));
-  }, [spks]);
+  }, [employees, spks]);
   const visibleSalespeople = salespeople.filter((person) => (
     `${person.name} ${person.branchNames.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase())
   ));
@@ -452,7 +468,7 @@ export function DealerSalesTeamPage({ spks = [] }) {
         <div><div className="eyebrow">ORGANISASI <span>/</span> SALES</div><h1>Tim Sales</h1><p>Pantau pengajuan SPK, penjualan yang disetujui, dan omzet per sales.</p></div>
       </div>
       <div className="dealer-report-stats">
-        <article className="stat-card"><div className="stat-top"><span>Sales aktif</span><span className="stat-icon blue">♙</span></div><strong>{salespeople.length}</strong><div className="stat-foot"><span>Memiliki data SPK</span></div></article>
+        <article className="stat-card"><div className="stat-top"><span>Sales aktif</span><span className="stat-icon blue">♙</span></div><strong>{isAuthenticated ? employees.length : salespeople.length}</strong><div className="stat-foot"><span>{isAuthenticated ? 'Berasal dari data karyawan' : 'Memiliki data SPK'}</span></div></article>
         <article className="stat-card"><div className="stat-top"><span>Total SPK</span><span className="stat-icon purple">▤</span></div><strong>{spks.length}</strong><div className="stat-foot"><span>Semua status</span></div></article>
         <article className="stat-card"><div className="stat-top"><span>Disetujui</span><span className="stat-icon green">✓</span></div><strong>{approvedCount}</strong><div className="stat-foot"><span>{pendingCount} menunggu proses</span></div></article>
         <article className="stat-card"><div className="stat-top"><span>Omzet disetujui</span><span className="stat-icon orange">Rp</span></div><strong>{formatRupiah(revenue)}</strong><div className="stat-foot"><span>SPK disetujui, dikirim, atau selesai</span></div></article>

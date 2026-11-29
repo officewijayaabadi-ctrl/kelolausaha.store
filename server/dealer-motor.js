@@ -184,6 +184,7 @@ function shapeSpk(row) {
     spkNumber: row.spkNumber,
     customer: row.customerName,
     sales: row.salesName,
+    salesUserId: row.salesUserId,
     amount: Number(row.amount),
     status: row.status,
     date: row.createdDate,
@@ -661,7 +662,8 @@ export function createDealerMotorRouter({
         `SELECT s.id, s.spk_number AS "spkNumber", s.customer_name AS "customerName",
                 s.customer_nik AS "customerNik",
                 s.customer_phone AS "customerPhone", s.customer_address AS "customerAddress",
-                s.sales_name AS "salesName", s.amount, s.status,
+                COALESCE(sales_user.name, s.sales_name) AS "salesName",
+                s.sales_user_id AS "salesUserId", s.amount, s.status,
                 to_char(s.created_at, 'DD Mon YYYY') AS "createdDate",
                 s.unit_id AS "unitId", s.branch_id AS "branchId", b.name AS "branchName", s.details,
                 s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
@@ -688,6 +690,8 @@ export function createDealerMotorRouter({
          FROM dealer_motor_spks s
          JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
          JOIN business_branches b ON b.id = s.branch_id AND b.company_id = s.company_id
+         LEFT JOIN users sales_user
+           ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
          LEFT JOIN users driver ON driver.id = s.driver_id AND driver.company_id = s.company_id
          WHERE s.company_id = $1 AND ${scopeClause}
          ORDER BY s.created_at DESC LIMIT 1000`,
@@ -698,6 +702,26 @@ export function createDealerMotorRouter({
       next(error);
     }
   });
+
+  router.get('/salespeople', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('salesManage', 'spkCreate'), async (req, res, next) => {
+      try {
+        const canViewAllBranches = req.user.permissions.includes('branchManage');
+        const result = await pool.query(
+          `SELECT u.id, u.name, u.branch_id AS "branchId", b.name AS "branchName"
+           FROM users u
+           LEFT JOIN business_branches b
+             ON b.id = u.branch_id AND b.company_id = u.company_id
+           WHERE u.company_id = $1 AND u.role = 'SALES' AND u.active = true
+             AND ($2::boolean OR u.branch_id = $3)
+           ORDER BY lower(u.name), u.id`,
+          [req.user.company_id, canViewAllBranches, req.user.branch_id],
+        );
+        res.json({ salespeople: result.rows });
+      } catch (error) {
+        next(error);
+      }
+    });
 
   router.get('/sales-targets', authenticate, requireTenant, requireActiveTenant,
     requirePermission('targetManage'), async (req, res, next) => {
@@ -722,6 +746,8 @@ export function createDealerMotorRouter({
              LEFT JOIN LATERAL (
                SELECT COUNT(*)::int AS unit_count, COALESCE(SUM(s.amount), 0) AS revenue
                FROM dealer_motor_spks s
+               LEFT JOIN users sales_user
+                 ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
                WHERE s.company_id = t.company_id
                  AND s.status IN ('DISETUJUI', 'DALAM PENGIRIMAN', 'SELESAI')
                  AND s.created_at >= (t.period_start::timestamp AT TIME ZONE 'Asia/Jakarta')
@@ -729,7 +755,8 @@ export function createDealerMotorRouter({
                                      AT TIME ZONE 'Asia/Jakarta')
                  AND (t.branch_id IS NULL OR s.branch_id = t.branch_id)
                  AND ($3::boolean OR s.branch_id = $4)
-                 AND (t.sales_name IS NULL OR lower(btrim(s.sales_name)) = lower(btrim(t.sales_name)))
+                 AND (t.sales_name IS NULL OR lower(btrim(COALESCE(sales_user.name, s.sales_name)))
+                   = lower(btrim(t.sales_name)))
              ) actual ON true
              WHERE t.company_id = $1 AND t.period_start = $2::date
                AND ($3::boolean OR t.branch_id IS NULL OR t.branch_id = $4)
@@ -737,10 +764,17 @@ export function createDealerMotorRouter({
             [req.user.company_id, periodStart, canViewAllBranches, req.user.branch_id],
           ),
           pool.query(
-            `SELECT DISTINCT s.sales_name AS name
+            `SELECT u.name
+             FROM users u
+             WHERE u.company_id = $1 AND u.role = 'SALES' AND u.active = true
+               AND ($2::boolean OR u.branch_id = $3)
+             UNION
+             SELECT DISTINCT COALESCE(sales_user.name, s.sales_name) AS name
              FROM dealer_motor_spks s
+             LEFT JOIN users sales_user
+               ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
              WHERE s.company_id = $1 AND ($2::boolean OR s.branch_id = $3)
-             ORDER BY s.sales_name`,
+             ORDER BY name`,
             [req.user.company_id, canViewAllBranches, req.user.branch_id],
           ),
         ]);
@@ -899,7 +933,8 @@ export function createDealerMotorRouter({
             params,
           ),
           pool.query(
-            `SELECT s.sales_name AS "salesName", s.branch_id AS "branchId", b.name AS "branchName",
+            `SELECT COALESCE(sales_user.name, s.sales_name) AS "salesName",
+                    s.branch_id AS "branchId", b.name AS "branchName",
                     COUNT(*)::int AS "spkCount",
                     COUNT(*) FILTER (WHERE s.status IN ('DISETUJUI', 'DALAM PENGIRIMAN', 'SELESAI'))::int
                       AS "salesCount",
@@ -907,20 +942,26 @@ export function createDealerMotorRouter({
                       WHERE s.status IN ('DISETUJUI', 'DALAM PENGIRIMAN', 'SELESAI')), 0)::text AS revenue
              FROM dealer_motor_spks s
              JOIN business_branches b ON b.id = s.branch_id AND b.company_id = s.company_id
+             LEFT JOIN users sales_user
+               ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
              WHERE s.company_id = $1 AND ${dateBounds}
-             GROUP BY s.sales_name, s.branch_id, b.name
+             GROUP BY COALESCE(sales_user.name, s.sales_name), s.branch_id, b.name
              ORDER BY COALESCE(SUM(s.amount) FILTER (
-               WHERE s.status IN ('DISETUJUI', 'DALAM PENGIRIMAN', 'SELESAI')), 0) DESC, s.sales_name`,
+               WHERE s.status IN ('DISETUJUI', 'DALAM PENGIRIMAN', 'SELESAI')), 0) DESC,
+               COALESCE(sales_user.name, s.sales_name)`,
             params,
           ),
           pool.query(
             `SELECT s.id, s.spk_number AS "spkNumber", s.customer_name AS "customerName",
-                    s.sales_name AS "salesName", s.status, s.amount,
+                    COALESCE(sales_user.name, s.sales_name) AS "salesName",
+                    s.sales_user_id AS "salesUserId", s.status, s.amount,
                     to_char(s.created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
                     b.name AS "branchName", u.brand, u.model, u.specification
              FROM dealer_motor_spks s
              JOIN business_branches b ON b.id = s.branch_id AND b.company_id = s.company_id
              JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
+             LEFT JOIN users sales_user
+               ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
              WHERE s.company_id = $1 AND ${dateBounds}
              ORDER BY s.created_at DESC, s.id DESC LIMIT 1000`,
             params,
@@ -943,12 +984,15 @@ export function createDealerMotorRouter({
 
   router.post('/spks', authenticate, requireTenant, requireActiveTenant,
     requirePermission('spkCreate'), async (req, res, next) => {
-      const { unitId, customerName, customerNik, customerPhone, customerAddress, details = {} } = req.body;
+      const {
+        unitId, customerName, customerNik, customerPhone, customerAddress, salesUserId, details = {},
+      } = req.body;
       if (!uuidPattern.test(String(unitId || ''))
         || typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 160
         || typeof customerNik !== 'string' || !/^\d{16}$/.test(customerNik)
         || typeof customerPhone !== 'string' || !customerPhone.trim() || customerPhone.trim().length > 30
         || typeof customerAddress !== 'string' || !customerAddress.trim() || customerAddress.trim().length > 500
+        || (req.user.role !== 'SALES' && !uuidPattern.test(String(salesUserId || '')))
         || !details || typeof details !== 'object' || Array.isArray(details)
         || !validDate(details.date)) {
         return res.status(400).json({ message: 'Data SPK tidak valid.' });
@@ -971,26 +1015,36 @@ export function createDealerMotorRouter({
             throw invalid('Unit motor tidak tersedia untuk SPK.', 409);
           }
           const unit = unitResult.rows[0];
-          const salesName = req.user.role === 'SALES'
-            ? req.user.name
-            : typeof req.body.salesName === 'string' && req.body.salesName.trim()
-              ? req.body.salesName.trim().slice(0, 120)
-              : req.user.name;
+          const selectedSalesId = req.user.role === 'SALES' ? req.user.id : salesUserId;
+          const salesResult = await client.query(
+            `SELECT id, name, branch_id AS "branchId"
+             FROM users
+             WHERE id = $1 AND company_id = $2 AND role = 'SALES' AND active = true
+             FOR SHARE`,
+            [selectedSalesId, req.user.company_id],
+          );
+          if (!salesResult.rowCount) throw invalid('Pilih akun sales aktif dari data karyawan.', 400);
+          const salesperson = salesResult.rows[0];
+          if (!req.user.permissions.includes('branchManage')
+            && salesperson.branchId !== unit.branchId) {
+            throw invalid('Sales yang dipilih harus ditempatkan pada cabang unit SPK.', 400);
+          }
           const spkNumber = await allocateSpkNumber(client, req.user.company_id, details.date);
           const inserted = await client.query(
             `INSERT INTO dealer_motor_spks
-               (company_id, branch_id, unit_id, spk_number, submitted_by, sales_name,
+               (company_id, branch_id, unit_id, spk_number, submitted_by, sales_user_id, sales_name,
                 customer_name, customer_nik, customer_phone, customer_address, amount, details)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
              RETURNING id, spk_number AS "spkNumber", customer_name AS "customerName",
                        customer_phone AS "customerPhone", customer_address AS "customerAddress",
-                       sales_name AS "salesName", amount, status,
+                       sales_user_id AS "salesUserId", sales_name AS "salesName", amount, status,
                        to_char(created_at, 'DD Mon YYYY') AS "createdDate",
                        unit_id AS "unitId", branch_id AS "branchId", details,
                        delivery_status AS "deliveryStatus", driver_id AS "driverId",
                        delivery_latitude AS "deliveryLatitude",
                        delivery_longitude AS "deliveryLongitude", delivered_at AS "deliveredAt"`,
-            [req.user.company_id, unit.branchId, unit.id, spkNumber, req.user.id, salesName,
+            [req.user.company_id, unit.branchId, unit.id, spkNumber, req.user.id,
+              salesperson.id, salesperson.name,
               customerName.trim(), customerNik, customerPhone.trim(), customerAddress.trim(),
               unit.otrPrice, JSON.stringify(details)],
           );
