@@ -279,6 +279,7 @@ test('previews CSV stock and imports units using an exact Honda catalog match', 
   fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
 
   await waitFor(() => expect(screen.getByText(/0 baris perlu diperbaiki/)).toBeDefined());
+  await waitFor(() => expect(screen.queryByText(/Model katalog \(opsional\)/)).toBeNull());
   expect(screen.getByText('2026 / 10')).toBeDefined();
   expect(screen.getByText('Honda Beat')).toBeDefined();
   expect(screen.getByText(/19\.000\.000/)).toBeDefined();
@@ -346,6 +347,132 @@ test('imports matching CSV stock with an empty OTR price', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Impor 1 unit' }));
   await waitFor(() => expect(onCreateBulk).toHaveBeenCalledWith([
     expect.objectContaining({ frameNumber: 'FRAME-2', engineNumber: 'ENGINE-2', otrPrice: null }),
+  ]));
+  vi.unstubAllGlobals();
+});
+
+test('automatically maps 141 stock rows with Honda model variants to catalog families', async () => {
+  const onCreateBulk = vi.fn(async () => {});
+  const products = [
+    { slug: 'adv160', name: 'ADV160', category: 'Matic', price: 0 },
+    { slug: 'beat', name: 'BeAT', category: 'Matic', price: 0 },
+    { slug: 'beat-street', name: 'BeAT Street', category: 'Matic', price: 0 },
+    { slug: 'genio', name: 'Genio', category: 'Matic', price: 0 },
+    { slug: 'scoopy', name: 'Scoopy', category: 'Matic', price: 0 },
+    { slug: 'vario-125', name: 'Vario 125', category: 'Matic', price: 0 },
+    { slug: 'vario-125-street', name: 'Vario 125 Street', category: 'Matic', price: 0 },
+    { slug: 'vario-evo-160', name: 'Vario Evo 160', category: 'Matic', price: 0 },
+    { slug: 'pcx160', name: 'PCX160', category: 'Matic', price: 0 },
+    { slug: 'cb150r-streetfire', name: 'CB150R Streetfire', category: 'Sport', price: 0 },
+    { slug: 'supra-x-125-fi', name: 'Supra X 125 FI', category: 'Bebek', price: 0 },
+    { slug: 'icon-e', name: 'ICON e:', category: 'Electric', price: 0 },
+  ];
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ products }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Dealer Wijaya Abadi Mulia' }]}
+      canManage
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onCreateBulk={onCreateBulk}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Impor stok CSV' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+
+  const modelVariants = [
+    ['ADV160 ABS', 2],
+    ['ADV160 CBS', 4],
+    ['BEAT SPORTY CBS ISS', 10],
+    ['BEAT SPORTY CBS', 16],
+    ['BEAT SPORTY DLX SMART KEY', 11],
+    ['BEAT STREET', 12],
+    ['CB150R STREETFIRE SP', 1],
+    ['GENIO CBS-ISS', 1],
+    ['ICON E:', 3],
+    ['PCX 160 ABS', 5],
+    ['PCX160 ABS', 5],
+    ['PCX160 CBS', 5],
+    ['PCX160 HONDA ROADSYNC', 1],
+    ['PCX160 RoadSync', 1],
+    ['SCOOPY FASHION', 3],
+    ['SCOOPY PRESTIGE', 6],
+    ['SCOOPY STYLISH', 10],
+    ['SUPRA X 125 CW', 1],
+    ['VARIO 125 CBS ISS', 21],
+    ['VARIO 125 CBS', 6],
+    ['VARIO 125 STREET', 7],
+    ['VARIO EVO 160 ABS', 2],
+    ['VARIO EVO 160 CBS NITRO', 2],
+    ['VARIO EVO 160 CBS', 6],
+  ];
+  let unitNumber = 0;
+  const csvRows = modelVariants.flatMap(([model, count]) => (
+    Array.from({ length: count }, () => {
+      unitNumber += 1;
+      return `ENGINE-${unitNumber},FRAME-${unitNumber},2026,1,CODE,${model},BK,BLACK,Dealer,,`;
+    })
+  ));
+  const csv = [
+    'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR',
+    ...csvRows,
+  ].join('\r\n');
+  const file = new File([csv], 'stok-141-unit.csv', { type: 'text/csv' });
+  if (!file.text) Object.defineProperty(file, 'text', { value: async () => csv });
+  fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
+
+  await waitFor(() => expect(screen.getByText(/141 baris dibaca; 0 baris perlu diperbaiki/)).toBeDefined());
+  await waitFor(() => expect(screen.queryByText(/Model katalog \(opsional\)/)).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'Impor 141 unit' }));
+  await waitFor(() => expect(onCreateBulk).toHaveBeenCalled());
+  const importedUnits = onCreateBulk.mock.calls[0][0];
+  expect(importedUnits).toHaveLength(141);
+  expect(importedUnits.find((unit) => unit.model === 'SUPRA X 125 CW')).toEqual(
+    expect.objectContaining({ model: 'SUPRA X 125 CW', specification: 'Bebek' }),
+  );
+  vi.unstubAllGlobals();
+});
+
+test('allows importing a model without selecting a catalog mapping', async () => {
+  const onCreateBulk = vi.fn(async () => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      products: [{ slug: 'beat', name: 'BeAT', category: 'Matic', price: 0 }],
+    }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Dealer Wijaya Abadi Mulia' }]}
+      canManage
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onCreateBulk={onCreateBulk}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Impor stok CSV' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const csv = [
+    'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR',
+    'ENGINE-UNKNOWN,FRAME-UNKNOWN,2026,1,CUSTOM,MODEL VARIAN BARU,BK,BLACK,Dealer,,',
+  ].join('\r\n');
+  const file = new File([csv], 'model-custom.csv', { type: 'text/csv' });
+  if (!file.text) Object.defineProperty(file, 'text', { value: async () => csv });
+  fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
+
+  await waitFor(() => expect(screen.getByText(/1 baris dibaca; 0 baris perlu diperbaiki/)).toBeDefined());
+  fireEvent.click(screen.getByRole('button', { name: 'Impor 1 unit' }));
+  await waitFor(() => expect(onCreateBulk).toHaveBeenCalledWith([
+    expect.objectContaining({ model: 'MODEL VARIAN BARU', specification: 'MODEL VARIAN BARU' }),
   ]));
   vi.unstubAllGlobals();
 });

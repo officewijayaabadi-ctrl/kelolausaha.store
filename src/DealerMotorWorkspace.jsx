@@ -142,6 +142,23 @@ const parseStockCsv = (text) => {
   });
 };
 const catalogMatchKey = (value) => normalizeHeader(value).replace(/^honda/, '');
+const catalogProductForModel = (model, products) => {
+  const modelKey = catalogMatchKey(model);
+  const exactMatches = products.filter((product) => catalogMatchKey(product.name) === modelKey);
+  if (exactMatches.length === 1) return exactMatches[0];
+  if (modelKey === 'suprax125cw') {
+    return products.find((product) => catalogMatchKey(product.name) === 'suprax125fi') || null;
+  }
+
+  const prefixMatches = products
+    .map((product) => ({ product, key: catalogMatchKey(product.name) }))
+    .filter(({ key }) => key && modelKey.startsWith(key))
+    .sort((left, right) => right.key.length - left.key.length);
+  const longestMatch = prefixMatches[0];
+  if (!longestMatch) return null;
+  const equallySpecificMatches = prefixMatches.filter(({ key }) => key.length === longestMatch.key.length);
+  return equallySpecificMatches.length === 1 ? longestMatch.product : null;
+};
 const stockCsvTemplate = 'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR';
 const emptyUnit = () => ({
   branchId: '',
@@ -310,8 +327,8 @@ export function DealerMotorWorkspace({
       [...new Set(importRows.map((row) => row.sourceModel))].forEach((model) => {
         const key = catalogMatchKey(model);
         if (next[key]) return;
-        const matches = catalogProducts.filter((product) => catalogMatchKey(product.name) === key);
-        if (matches.length === 1) next[key] = matches[0].slug;
+        const product = catalogProductForModel(model, catalogProducts);
+        if (product) next[key] = product.slug;
       });
       return next;
     });
@@ -455,8 +472,8 @@ export function DealerMotorWorkspace({
       const mappings = {};
       [...new Set(rows.map((row) => row.sourceModel))].forEach((model) => {
         const key = catalogMatchKey(model);
-        const matches = catalogProducts.filter((product) => catalogMatchKey(product.name) === key);
-        if (matches.length === 1) mappings[key] = matches[0].slug;
+        const product = catalogProductForModel(model, catalogProducts);
+        if (product) mappings[key] = product.slug;
       });
       setImportRows(rows);
       setImportMappings(mappings);
@@ -464,13 +481,15 @@ export function DealerMotorWorkspace({
       setImportError(error.message);
     }
   };
-  const importModelNames = [...new Set(importRows.map((row) => row.sourceModel))];
+  const importModelNames = [...new Map(importRows.map((row) => [
+    catalogMatchKey(row.sourceModel),
+    row.sourceModel,
+  ])).values()];
   const importRowsWithProducts = importRows.map((row) => {
     const key = catalogMatchKey(row.sourceModel);
     const product = catalogProducts.find((item) => item.slug === importMappings[key]);
     const price = row.otrPrice || Number(product?.price || 0);
     const rowErrors = [...row.errors];
-    if (!product) rowErrors.push('Pilih model katalog Honda yang sesuai sebelum mengimpor.');
     return {
       ...row,
       errors: rowErrors,
@@ -631,7 +650,7 @@ export function DealerMotorWorkspace({
       : <StockSummary intakes={intakes} units={units} />}
     {!pdiOnly && canManage && stockImportOpen && <section className="table-card full-table" id="dealer-stock-import-form">
       <div className="table-heading"><div><h2>Impor stok per unit dari CSV</h2>
-        <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Harga OTR opsional dan boleh dikosongkan.</p></div></div>
+        <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Pemetaan model ke katalog opsional; nama dari CSV tetap disimpan. Harga OTR opsional dan boleh dikosongkan.</p></div></div>
       <div className="form-grid four-columns">
         <label className="field"><span>Cabang tujuan <i>*</i></span>
           <select onChange={(event) => setImportBranchId(event.target.value)} required value={importBranchId}>
@@ -655,9 +674,9 @@ export function DealerMotorWorkspace({
             return !catalogProducts.some((product) => product.slug === importMappings[key]);
           }).map((name) => {
             const key = catalogMatchKey(name);
-            return <label className="field" key={key}><span>Model katalog · {name} <i>*</i></span>
+            return <label className="field" key={key}><span>Model katalog (opsional) · {name}</span>
               <select onChange={(event) => setImportMappings((current) => ({ ...current, [key]: event.target.value }))} value={importMappings[key] || ''}>
-                <option value="">Pilih model Honda yang tepat</option>
+                <option value="">Gunakan nama model dari CSV</option>
                 {catalogProducts.map((product) => <option key={product.slug} value={product.slug}>{product.name} · {rupiah(product.price)}</option>)}
               </select>
             </label>;
