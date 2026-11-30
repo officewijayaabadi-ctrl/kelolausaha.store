@@ -23,6 +23,124 @@ const dateFromAge = (days) => {
   date.setDate(date.getDate() - age);
   return localDate(date);
 };
+const normalizeHeader = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]/g, '');
+const splitCsv = (text) => {
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length
+    ? ';'
+    : ',';
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"' && quoted && text[index + 1] === '"') {
+      cell += '"';
+      index += 1;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (character === delimiter && !quoted) {
+      row.push(cell);
+      cell = '';
+    } else if ((character === '\n' || character === '\r') && !quoted) {
+      if (character === '\r' && text[index + 1] === '\n') index += 1;
+      row.push(cell);
+      if (row.some((value) => value.trim())) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += character;
+    }
+  }
+  row.push(cell);
+  if (row.some((value) => value.trim())) rows.push(row);
+  if (quoted) throw new Error('CSV tidak valid: ada teks bertanda kutip yang belum ditutup.');
+  return rows;
+};
+const parseStockCsv = (text) => {
+  const rows = splitCsv(text.replace(/^\uFEFF/, ''));
+  if (rows.length < 2) throw new Error('File CSV tidak memiliki baris stok.');
+  const headers = rows[0].map(normalizeHeader);
+  const findColumn = (...aliases) => headers.findIndex((header) => aliases.includes(header));
+  const columns = {
+    engineNumber: findColumn('nomesin', 'enginenumber', 'engine'),
+    frameNumber: findColumn('norangka', 'framenumber', 'frame'),
+    modelYear: findColumn('tahun', 'tn', 'modelyear', 'year'),
+    stockAgeDays: findColumn('day', 'usiastok', 'stockagedays'),
+    stockEntryDate: findColumn('tanggalmasuk', 'stockentrydate', 'entrydate'),
+    modelCode: findColumn('kodemotor', 'modelcode'),
+    model: findColumn('namamotor', 'model', 'namamodel'),
+    colorCode: findColumn('kodewarna', 'colorcode'),
+    color: findColumn('namawarna', 'warna', 'color'),
+    supplierName: findColumn('supplier', 'suppliermaindealer'),
+    stockNote: findColumn('keterangan', 'note', 'stocknote'),
+    otrPrice: findColumn('hargaotr', 'otrprice', 'price'),
+  };
+  if (columns.engineNumber < 0 || columns.frameNumber < 0 || columns.modelYear < 0
+    || columns.model < 0 || columns.color < 0
+    || (columns.stockAgeDays < 0 && columns.stockEntryDate < 0)) {
+    throw new Error('Kolom wajib tidak ditemukan. Gunakan template CSV: No Mesin, No Rangka, Tahun, DAY, Kode Motor, Nama Motor, Kode Warna, Nama Warna, Supplier, Keterangan, Harga OTR.');
+  }
+  if (rows.length - 1 > 200) throw new Error('Impor dibatasi maksimal 200 unit per file.');
+  const frameNumbers = new Set();
+  const engineNumbers = new Set();
+  return rows.slice(1).map((cells, index) => {
+    const value = (column) => column < 0 ? '' : String(cells[column] || '').trim();
+    const engineNumber = value(columns.engineNumber).toUpperCase();
+    const frameNumber = value(columns.frameNumber).toUpperCase();
+    const model = value(columns.model);
+    const rawAge = value(columns.stockAgeDays);
+    const rawDate = value(columns.stockEntryDate);
+    const ageDays = rawAge === '' ? '' : Number(rawAge);
+    const modelYear = Number(value(columns.modelYear));
+    const rawPrice = value(columns.otrPrice);
+    const otrPrice = rawPrice ? Number(rawPrice.replace(/[^\d]/g, '')) : 0;
+    const errors = [];
+    if (!engineNumber || !frameNumber) errors.push('Nomor mesin dan rangka wajib diisi.');
+    if (engineNumber && engineNumbers.has(engineNumber)) errors.push('Nomor mesin duplikat di file.');
+    if (frameNumber && frameNumbers.has(frameNumber)) errors.push('Nomor rangka duplikat di file.');
+    if (engineNumber) engineNumbers.add(engineNumber);
+    if (frameNumber) frameNumbers.add(frameNumber);
+    if (!model || model.length > 120) errors.push('Nama motor tidak valid.');
+    if (!Number.isInteger(modelYear) || modelYear < 1980 || modelYear > 2100) errors.push('Tahun motor tidak valid.');
+    if (rawAge !== '' && (!Number.isInteger(ageDays) || ageDays < 0 || ageDays > 36500)) {
+      errors.push('DAY harus berupa bilangan bulat 0 sampai 36.500.');
+    }
+    if (rawAge === '' && (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      || localDate(new Date(`${rawDate}T00:00:00`)) !== rawDate)) {
+      errors.push('DAY atau tanggal masuk wajib diisi dengan tanggal yang valid.');
+    }
+    if (!value(columns.color)) errors.push('Nama warna wajib diisi.');
+    if (value(columns.modelCode).length > 80 || value(columns.colorCode).length > 80
+      || value(columns.supplierName).length > 160 || value(columns.stockNote).length > 500) {
+      errors.push('Kode, supplier, atau keterangan melebihi batas karakter.');
+    }
+    if (rawPrice && (!Number.isSafeInteger(otrPrice) || otrPrice < 1)) errors.push('Harga OTR pada file tidak valid.');
+    return {
+      rowNumber: index + 2,
+      engineNumber,
+      frameNumber,
+      modelYear,
+      stockAgeDays: Number.isInteger(ageDays) ? ageDays : null,
+      stockEntryDate: rawAge !== '' ? dateFromAge(ageDays) : rawDate,
+      sourceModel: model,
+      modelCode: value(columns.modelCode),
+      color: value(columns.color),
+      colorCode: value(columns.colorCode),
+      supplierName: value(columns.supplierName),
+      stockNote: value(columns.stockNote),
+      otrPrice: rawPrice ? otrPrice : 0,
+      errors,
+    };
+  });
+};
+const catalogMatchKey = (value) => normalizeHeader(value).replace(/^honda/, '');
+const stockCsvTemplate = 'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR';
 const emptyUnit = () => ({
   branchId: '',
   vehicleCategory: 'motor',
@@ -122,6 +240,7 @@ export function DealerMotorWorkspace({
   movements = [],
   notice,
   onCreate,
+  onCreateBulk,
   onCompleteInspection,
   onCompleteUnitInspection,
   onUpdatePdi,
@@ -131,6 +250,12 @@ export function DealerMotorWorkspace({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [stockFormOpen, setStockFormOpen] = useState(false);
+  const [stockImportOpen, setStockImportOpen] = useState(false);
+  const [importRows, setImportRows] = useState([]);
+  const [importBranchId, setImportBranchId] = useState('');
+  const [importMappings, setImportMappings] = useState({});
+  const [importError, setImportError] = useState('');
+  const [importSaving, setImportSaving] = useState(false);
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [catalogError, setCatalogError] = useState('');
   const [inspectionUnitId, setInspectionUnitId] = useState('');
@@ -150,11 +275,12 @@ export function DealerMotorWorkspace({
       setDraft((current) => current.branchId
         ? current
         : { ...current, branchId: branches[0].id });
+      setImportBranchId((current) => current || branches[0].id);
     }
   }, [branches]);
 
   useEffect(() => {
-    if (!canManage || !stockFormOpen) return undefined;
+    if (!canManage || (!stockFormOpen && !stockImportOpen)) return undefined;
     let cancelled = false;
     fetch('/api/dealer-motor/catalog')
       .then(async (response) => {
@@ -172,7 +298,21 @@ export function DealerMotorWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [canManage, stockFormOpen]);
+  }, [canManage, stockFormOpen, stockImportOpen]);
+
+  useEffect(() => {
+    if (!catalogProducts.length || !importRows.length) return;
+    setImportMappings((current) => {
+      const next = { ...current };
+      [...new Set(importRows.map((row) => row.sourceModel))].forEach((model) => {
+        const key = catalogMatchKey(model);
+        if (next[key]) return;
+        const matches = catalogProducts.filter((product) => catalogMatchKey(product.name) === key);
+        if (matches.length === 1) next[key] = matches[0].slug;
+      });
+      return next;
+    });
+  }, [catalogProducts, importRows]);
 
   const update = (event) => {
     const { name, value } = event.target;
@@ -279,6 +419,97 @@ export function DealerMotorWorkspace({
       setSaving(false);
     }
   };
+  const loadStockCsv = async (event) => {
+    const file = event.target.files?.[0];
+    setImportError('');
+    setImportRows([]);
+    setImportMappings({});
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.csv') || file.size > 2 * 1024 * 1024) {
+      setImportError('Pilih file .csv dengan ukuran maksimal 2 MB.');
+      event.target.value = '';
+      return;
+    }
+    try {
+      const rows = parseStockCsv(await file.text());
+      const mappings = {};
+      [...new Set(rows.map((row) => row.sourceModel))].forEach((model) => {
+        const key = catalogMatchKey(model);
+        const matches = catalogProducts.filter((product) => catalogMatchKey(product.name) === key);
+        if (matches.length === 1) mappings[key] = matches[0].slug;
+      });
+      setImportRows(rows);
+      setImportMappings(mappings);
+    } catch (error) {
+      setImportError(error.message);
+    }
+  };
+  const importModelNames = [...new Set(importRows.map((row) => row.sourceModel))];
+  const importRowsWithProducts = importRows.map((row) => {
+    const key = catalogMatchKey(row.sourceModel);
+    const product = catalogProducts.find((item) => item.slug === importMappings[key]);
+    const price = row.otrPrice || Number(product?.price || 0);
+    const rowErrors = [...row.errors];
+    if (price < 1) rowErrors.push('Harga OTR belum dipilih dari katalog atau file.');
+    if (!product && !row.otrPrice) rowErrors.push('Pilih model katalog Honda untuk harga yang tepat.');
+    return {
+      ...row,
+      errors: rowErrors,
+      unit: {
+        branchId: importBranchId,
+        vehicleCategory: 'motor',
+        receivingInvoice: '',
+        supplierName: row.supplierName,
+        quantity: 1,
+        brand: 'Honda',
+        model: row.sourceModel,
+        modelCode: row.modelCode,
+        specification: product?.category || row.sourceModel,
+        modelYear: row.modelYear,
+        color: row.color,
+        colorCode: row.colorCode,
+        stockNote: row.stockNote,
+        frameNumber: row.frameNumber,
+        engineNumber: row.engineNumber,
+        otrPrice: price,
+        stockOrigin: 'incoming',
+        stockEntryDate: row.stockEntryDate,
+        identifiersPending: false,
+      },
+    };
+  });
+  const importInvalidCount = importRowsWithProducts
+    .filter((row) => row.errors.length > 0 || !importBranchId).length;
+  const submitStockImport = async () => {
+    setImportError('');
+    if (!importBranchId) {
+      setImportError('Pilih cabang tujuan impor.');
+      return;
+    }
+    if (!importRowsWithProducts.length || importInvalidCount) {
+      setImportError('Perbaiki semua baris yang ditandai sebelum mengimpor stok.');
+      return;
+    }
+    setImportSaving(true);
+    try {
+      await onCreateBulk(importRowsWithProducts.map((row) => row.unit));
+      setImportRows([]);
+      setImportMappings({});
+      setStockImportOpen(false);
+    } catch (error) {
+      setImportError(error.message);
+    } finally {
+      setImportSaving(false);
+    }
+  };
+  const downloadStockTemplate = () => {
+    const url = URL.createObjectURL(new Blob([stockCsvTemplate], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'template-impor-stok-motor.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   const completeInspection = async (event, intake) => {
     event.preventDefault();
     setInspectionSaving(true);
@@ -343,18 +574,30 @@ export function DealerMotorWorkspace({
         <p>{pdiOnly
           ? 'Unit yang sudah masuk SPK diprioritaskan; Anda tetap dapat memilih unit stok lain untuk diperiksa.'
           : 'Catat penerimaan dalam jumlah unit. Unit dapat dipesan melalui SPK sebelum inspeksi identitas; nomor rangka dan mesin harus dilengkapi sebelum PDI dan pengiriman.'}</p></div>
-      {!pdiOnly && canManage && <button
-        aria-controls="dealer-stock-entry-form"
-        aria-expanded={stockFormOpen}
-        className="button button-primary"
-        onClick={() => setStockFormOpen((open) => !open)}
-        type="button"
-      >
-        {stockFormOpen ? 'Tutup formulir stok' : '＋ Input stok tambahan'}
-      </button>}
+      {!pdiOnly && canManage && <div className="form-actions">
+        <button
+          aria-controls="dealer-stock-entry-form"
+          aria-expanded={stockFormOpen}
+          className="button button-primary"
+          onClick={() => setStockFormOpen((open) => !open)}
+          type="button"
+        >
+          {stockFormOpen ? 'Tutup formulir stok' : '＋ Input stok tambahan'}
+        </button>
+        <button
+          aria-controls="dealer-stock-import-form"
+          aria-expanded={stockImportOpen}
+          className="button button-quiet"
+          onClick={() => setStockImportOpen((open) => !open)}
+          type="button"
+        >
+          {stockImportOpen ? 'Tutup impor CSV' : 'Impor stok CSV'}
+        </button>
+      </div>}
     </div>
     {notice && <div className="notice" role="status">{notice}</div>}
     {formError && <div className="notice error-notice" role="alert">{formError}</div>}
+    {importError && <div className="notice error-notice" role="alert">{importError}</div>}
     {pdiOnly
       ? <div className="activation-summary-grid finance-summary-grid">
         <article className="stat-card"><div className="stat-top"><span>Prioritas SPK</span></div>
@@ -367,6 +610,62 @@ export function DealerMotorWorkspace({
             || spks.some((spk) => spk.unitId === unit.id))).length}</strong></article>
       </div>
       : <StockSummary intakes={intakes} units={units} />}
+    {!pdiOnly && canManage && stockImportOpen && <section className="table-card full-table" id="dealer-stock-import-form">
+      <div className="table-heading"><div><h2>Impor stok per unit dari CSV</h2>
+        <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Harga OTR harus tersedia di file atau dipilih dari katalog Honda yang cocok.</p></div></div>
+      <div className="form-grid four-columns">
+        <label className="field"><span>Cabang tujuan <i>*</i></span>
+          <select onChange={(event) => setImportBranchId(event.target.value)} required value={importBranchId}>
+            <option value="">Pilih cabang</option>
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>File stok (.csv) <i>*</i></span>
+          <input accept=".csv,text/csv" onChange={loadStockCsv} type="file" />
+        </label>
+        <div className="form-actions"><button className="button button-quiet" onClick={downloadStockTemplate} type="button">Unduh template CSV</button></div>
+      </div>
+      {catalogError && <p className="notice" role="status">{catalogError}</p>}
+      {importRows.length > 0 && <>
+        <p className={importInvalidCount ? 'notice error-notice' : 'notice'} role="status">
+          {importRows.length} baris dibaca; {importInvalidCount} baris perlu diperbaiki. {importInvalidCount === 0 && 'Siap diimpor secara atomik.'}
+        </p>
+        <div className="form-grid four-columns">
+          {importModelNames.filter((name) => {
+            const key = catalogMatchKey(name);
+            return importRows.some((row) => !row.otrPrice && !catalogProducts.find((product) => product.slug === importMappings[key])?.price);
+          }).map((name) => {
+            const key = catalogMatchKey(name);
+            return <label className="field" key={key}><span>Harga katalog · {name} <i>*</i></span>
+              <select onChange={(event) => setImportMappings((current) => ({ ...current, [key]: event.target.value }))} value={importMappings[key] || ''}>
+                <option value="">Pilih model Honda yang tepat</option>
+                {catalogProducts.map((product) => <option key={product.slug} value={product.slug}>{product.name} · {rupiah(product.price)}</option>)}
+              </select>
+            </label>;
+          })}
+        </div>
+        <div className="table-scroll"><table><thead><tr>
+          <th>BARIS</th><th>NAMA / KODE MOTOR</th><th>TAHUN / DAY</th><th>WARNA / KODE</th>
+          <th>NO. RANGKA</th><th>NO. MESIN</th><th>HARGA OTR</th><th>VALIDASI</th>
+        </tr></thead><tbody>
+          {importRowsWithProducts.slice(0, 12).map((row) => <tr key={row.rowNumber}>
+            <td>{row.rowNumber}</td><td>{row.sourceModel}<small>{row.modelCode || '—'}</small></td>
+            <td>{row.modelYear} / {row.stockAgeDays ?? row.stockEntryDate}</td>
+            <td>{row.color}<small>{row.colorCode || '—'}</small></td>
+            <td>{row.frameNumber || '—'}</td><td>{row.engineNumber || '—'}</td>
+            <td className="amount">{row.unit.otrPrice ? rupiah(row.unit.otrPrice) : 'Belum dipilih'}</td>
+            <td>{row.errors.length ? row.errors.join(' ') : 'Siap'}</td>
+          </tr>)}
+        </tbody></table></div>
+        {importRows.length > 12 && <p>Menampilkan 12 dari {importRows.length} baris; seluruh baris divalidasi sebelum disimpan.</p>}
+        <div className="form-actions"><button
+          className="button button-primary"
+          disabled={importSaving || importInvalidCount > 0 || !importBranchId}
+          onClick={submitStockImport}
+          type="button"
+        >{importSaving ? 'Mengimpor…' : `Impor ${importRows.length} unit`}</button></div>
+      </>}
+    </section>}
     {!pdiOnly && canManage && stockFormOpen && <form className="spk-form" id="dealer-stock-entry-form" onSubmit={submit}>
       <div className="form-section">
         <div className="section-title"><span className="section-number">01</span><div><h2>Tambah unit motor</h2><p>Pilih model Honda atau ketik nama secara manual, lalu catat jumlah penerimaan.</p></div></div>

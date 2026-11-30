@@ -169,6 +169,60 @@ test('captures stock sheet codes, age, notes, and known unit identifiers', async
   vi.unstubAllGlobals();
 });
 
+test('previews CSV stock and imports units using an exact Honda catalog match', async () => {
+  const onCreateBulk = vi.fn(async () => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      products: [{
+        slug: 'beat',
+        name: 'Honda Beat',
+        category: 'Matic',
+        modelYear: 2026,
+        price: 19000000,
+      }],
+    }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Cabang Utama' }]}
+      canManage
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onCreateBulk={onCreateBulk}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Impor stok CSV' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const csv = [
+    'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR',
+    'ENGINE-1,FRAME-1,2026,10,H1B02,Honda Beat,BK,BLACK,PT Dealer,DEALER,',
+  ].join('\r\n');
+  const file = new File([csv], 'stok.csv', { type: 'text/csv' });
+  if (!file.text) Object.defineProperty(file, 'text', { value: async () => csv });
+  fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
+
+  await waitFor(() => expect(screen.getByText(/0 baris perlu diperbaiki/)).toBeDefined());
+  expect(screen.getByText('Honda Beat')).toBeDefined();
+  expect(screen.getByText(/19\.000\.000/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Impor 1 unit' }));
+
+  await waitFor(() => expect(onCreateBulk).toHaveBeenCalledWith([
+    expect.objectContaining({
+      branchId: 'branch-1',
+      model: 'Honda Beat',
+      otrPrice: 19000000,
+      frameNumber: 'FRAME-1',
+      engineNumber: 'ENGINE-1',
+      identifiersPending: false,
+    }),
+  ]));
+  vi.unstubAllGlobals();
+});
+
 test('fills vehicle details when a Honda model is selected from the catalog', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url) => ({
     ok: true,

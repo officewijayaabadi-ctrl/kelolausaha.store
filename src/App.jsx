@@ -2606,8 +2606,8 @@ function App() {
       setNotice('Akun ini tidak memiliki hak akses untuk membuat surat jalan.');
       return;
     }
-    if (spk.status !== 'DISETUJUI' || spk.pdiStatus !== 'completed' || spk.waybillNumber) {
-      setNotice('Surat jalan hanya dapat dibuat untuk SPK yang disetujui dan unitnya telah selesai PDI.');
+    if (spk.status !== 'DISETUJUI' || spk.waybillNumber) {
+      setNotice('Surat jalan hanya dapat dibuat untuk SPK yang disetujui dan belum memiliki surat jalan.');
       return;
     }
     if (isAuthenticated) {
@@ -5256,6 +5256,23 @@ function App() {
               setDealerMotorMovements((current) => [result.movement, ...current]);
               setNotice(`${result.intake.quantityReceived} unit berhasil dicatat dan menunggu inspeksi.`);
             }}
+            onCreateBulk={async (units) => {
+              if (!isAuthenticated) throw new Error('Masuk ke workspace untuk mengimpor stok kendaraan.');
+              const response = await fetch('/api/dealer-motor/units/bulk', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ units }),
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.message || 'Impor stok tidak dapat disimpan.');
+              if (!Array.isArray(result.units) || result.units.length !== units.length
+                || !Array.isArray(result.movements) || result.movements.length !== units.length) {
+                throw new Error('Hasil impor stok dari server tidak valid.');
+              }
+              setDealerMotorUnits((current) => [...result.units, ...current]);
+              setDealerMotorMovements((current) => [...result.movements, ...current]);
+              setNotice(`${result.units.length} unit stok berhasil diimpor.`);
+            }}
             onCompleteInspection={async (intakeId, identifiers) => {
               const response = await fetch(`/api/dealer-motor/intakes/${intakeId}/units`, {
                 method: 'POST',
@@ -5287,21 +5304,49 @@ function App() {
                 || !result.movement?.id) {
                 throw new Error('Data inspeksi identitas dari server tidak valid.');
               }
-              setDealerMotorUnits((current) => current.map((unit) => (
-                unit.id === result.unit.id ? { ...unit, ...result.unit } : unit
-              )));
+              const changedUnits = [result.unit, ...(result.releasedUnit ? [result.releasedUnit] : [])];
+              setDealerMotorUnits((current) => {
+                const updated = current.map((unit) => {
+                  const changed = changedUnits.find((entry) => entry.id === unit.id);
+                  return changed ? { ...unit, ...changed } : unit;
+                });
+                return [
+                  ...changedUnits.filter((changed) => !current.some((unit) => unit.id === changed.id)),
+                  ...updated,
+                ];
+              });
               setSpks((current) => current.map((spk) => (
-                spk.unitId === result.unit.id
-                  ? { ...spk, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
+                result.spk?.id === spk.id
+                  ? {
+                    ...spk,
+                    unitId: result.unit.id,
+                    frameNumber: result.unit.frameNumber,
+                    engineNumber: result.unit.engineNumber,
+                  }
+                  : spk.unitId === result.unit.id
+                    ? { ...spk, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
                   : spk
               )));
               setMotorReceipts((current) => current.map((receipt) => (
-                receipt.unitId === result.unit.id
-                  ? { ...receipt, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
+                result.releasedUnit && receipt.unitId === result.releasedUnit.id
+                  ? {
+                    ...receipt,
+                    unitId: result.unit.id,
+                    frameNumber: result.unit.frameNumber,
+                    engineNumber: result.unit.engineNumber,
+                  }
+                  : receipt.unitId === result.unit.id
+                    ? { ...receipt, frameNumber: result.unit.frameNumber, engineNumber: result.unit.engineNumber }
                   : receipt
               )));
-              setDealerMotorMovements((current) => [result.movement, ...current]);
-              setNotice('Nomor rangka dan mesin unit berhasil dicatat.');
+              setDealerMotorMovements((current) => [
+                result.movement,
+                ...(result.releasedMovement ? [result.releasedMovement] : []),
+                ...current,
+              ]);
+              setNotice(result.reassigned
+                ? 'SPK dialihkan ke unit stok yang sesuai dengan nomor rangka dan mesin; unit sebelumnya kembali tersedia.'
+                : 'Nomor rangka dan mesin unit berhasil dicatat.');
               return result.unit;
             }}
             spks={spks}
@@ -5658,14 +5703,16 @@ function App() {
                   {activeUser.permissions.includes('waybillManage')
                     && item.status === 'DISETUJUI'
                     && !item.waybillNumber
-                    && (item.pdiStatus === 'completed'
-                      ? <button
+                    && <div>
+                      <button
                         aria-label={`Buat surat jalan ${item.spkNumber || item.id}`}
                         className="button button-primary"
                         onClick={() => void issueWaybill(item)}
                         type="button"
                       >Buat surat jalan</button>
-                      : <span className="document-share-unavailable">Menunggu PDI unit</span>)}
+                      {item.pdiStatus !== 'completed'
+                        && <span className="document-share-unavailable"> Driver baru dapat mengambil setelah PDI selesai.</span>}
+                    </div>}
                   {activeUser.permissions.includes('deliveryScheduleManage')
                     && item.deliveryStatus === 'ready'
                     && item.waybillNumber
