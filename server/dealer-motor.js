@@ -3,6 +3,7 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import express from 'express';
 import multer from 'multer';
+import { dealerSalesRoles, isDealerSalesRole } from '../shared/dealer-sales-roles.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -147,8 +148,11 @@ export async function allocateSpkNumber(client, companyId, spkDate) {
 function normalizeUnit(body) {
   const brand = typeof body.brand === 'string' ? body.brand.trim() : '';
   const model = typeof body.model === 'string' ? body.model.trim() : '';
+  const modelCode = typeof body.modelCode === 'string' ? body.modelCode.trim() : '';
   const specification = typeof body.specification === 'string' ? body.specification.trim() : '';
   const color = typeof body.color === 'string' ? body.color.trim() : '';
+  const colorCode = typeof body.colorCode === 'string' ? body.colorCode.trim() : '';
+  const stockNote = typeof body.stockNote === 'string' ? body.stockNote.trim() : '';
   const vehicleCategory = body.vehicleCategory === 'mobil' ? 'mobil' : 'motor';
   const receivingInvoice = typeof body.receivingInvoice === 'string'
     ? body.receivingInvoice.trim().slice(0, 100) : '';
@@ -161,9 +165,11 @@ function normalizeUnit(body) {
   const quantity = Number(body.quantity ?? 1);
   const identifiersPending = body.identifiersPending === true;
   if (!brand || brand.length > 80 || !model || model.length > 120
+    || modelCode.length > 80 || colorCode.length > 80 || stockNote.length > 500
     || !specification || specification.length > 120 || !color || color.length > 80
     || (!identifiersPending && (!frameNumber || frameNumber.length > 80 || !engineNumber || engineNumber.length > 80))
     || (identifiersPending && (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000))
+    || (!identifiersPending && quantity !== 1)
     || !Number.isInteger(modelYear) || modelYear < 1980 || modelYear > 2100
     || !Number.isSafeInteger(otrPrice) || otrPrice < 0
     || !uuidPattern.test(String(body.branchId || ''))
@@ -174,9 +180,12 @@ function normalizeUnit(body) {
   return {
     brand,
     model,
+    modelCode: modelCode || null,
     specification,
     modelYear,
     color,
+    colorCode: colorCode || null,
+    stockNote: stockNote || null,
     frameNumber,
     engineNumber,
     otrPrice,
@@ -313,8 +322,10 @@ export function createDealerMotorRouter({
         const canViewAllBranches = req.user.permissions.includes('unitManage');
         const result = await pool.query(
           `SELECT u.id, u.branch_id AS "branchId", b.name AS "branchName",
-                  u.brand, u.model, u.specification, u.model_year AS "modelYear",
-                  u.color, u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                  u.brand, u.model, u.model_code AS "modelCode", u.specification,
+                  u.model_year AS "modelYear", u.color, u.color_code AS "colorCode",
+                  u.stock_note AS "stockNote", u.frame_number AS "frameNumber",
+                  u.engine_number AS "engineNumber",
                   u.otr_price AS "otrPrice", u.stock_origin AS "stockOrigin",
                   u.stock_status AS "stockStatus",
                   u.vehicle_category AS "vehicleCategory",
@@ -366,7 +377,9 @@ export function createDealerMotorRouter({
         );
         const intakes = await pool.query(
           `SELECT i.id, i.branch_id AS "branchId", b.name AS "branchName",
-                  i.brand, i.model, i.specification, i.model_year AS "modelYear", i.color,
+                  i.brand, i.model, i.model_code AS "modelCode", i.specification,
+                  i.model_year AS "modelYear", i.color, i.color_code AS "colorCode",
+                  i.stock_note AS "stockNote",
                   i.otr_price AS "otrPrice", i.stock_origin AS "stockOrigin",
                   i.vehicle_category AS "vehicleCategory",
                   i.receiving_invoice AS "receivingInvoice", i.supplier_name AS "supplierName",
@@ -505,12 +518,13 @@ export function createDealerMotorRouter({
         if (unit.identifiersPending) {
           const intake = await pool.query(
             `INSERT INTO dealer_motor_stock_intakes
-               (company_id, branch_id, created_by, brand, model, specification, model_year,
-                color, otr_price, stock_origin, stock_entry_date, vehicle_category,
+               (company_id, branch_id, created_by, brand, model, model_code, specification, model_year,
+                color, color_code, stock_note, otr_price, stock_origin, stock_entry_date, vehicle_category,
                 receiving_invoice, supplier_name, quantity_received, quantity_remaining)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
-             RETURNING id, branch_id AS "branchId", brand, model, specification,
-                       model_year AS "modelYear", color, otr_price AS "otrPrice",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+             RETURNING id, branch_id AS "branchId", brand, model, model_code AS "modelCode",
+                       specification, model_year AS "modelYear", color, color_code AS "colorCode",
+                       stock_note AS "stockNote", otr_price AS "otrPrice",
                        stock_origin AS "stockOrigin",
                        to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                        vehicle_category AS "vehicleCategory",
@@ -519,9 +533,9 @@ export function createDealerMotorRouter({
                        quantity_remaining AS "quantityRemaining", status,
                        created_at AS "createdAt"`,
             [req.user.company_id, unit.branchId, req.user.id, unit.brand, unit.model,
-              unit.specification, unit.modelYear, unit.color, unit.otrPrice, unit.stockOrigin,
-              unit.stockEntryDate, unit.vehicleCategory, unit.receivingInvoice,
-              unit.supplierName, unit.quantity],
+              unit.modelCode, unit.specification, unit.modelYear, unit.color, unit.colorCode,
+              unit.stockNote, unit.otrPrice, unit.stockOrigin, unit.stockEntryDate,
+              unit.vehicleCategory, unit.receivingInvoice, unit.supplierName, unit.quantity],
           );
           const savedIntake = {
             ...intake.rows[0],
@@ -546,12 +560,13 @@ export function createDealerMotorRouter({
         const result = await withTransaction(pool, async (client) => {
           const inserted = await client.query(
             `INSERT INTO dealer_motor_units
-               (company_id, branch_id, created_by, brand, model, specification, model_year,
-                color, frame_number, engine_number, otr_price, stock_origin, stock_entry_date,
-                vehicle_category, receiving_invoice, supplier_name)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-             RETURNING id, branch_id AS "branchId", brand, model, specification,
-                       model_year AS "modelYear", color, frame_number AS "frameNumber",
+               (company_id, branch_id, created_by, brand, model, model_code, specification, model_year,
+                color, color_code, stock_note, frame_number, engine_number, otr_price, stock_origin,
+                stock_entry_date, vehicle_category, receiving_invoice, supplier_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+             RETURNING id, branch_id AS "branchId", brand, model, model_code AS "modelCode",
+                       specification, model_year AS "modelYear", color, color_code AS "colorCode",
+                       stock_note AS "stockNote", frame_number AS "frameNumber",
                        engine_number AS "engineNumber", otr_price AS "otrPrice",
                        stock_origin AS "stockOrigin", stock_status AS "stockStatus",
                        vehicle_category AS "vehicleCategory",
@@ -560,9 +575,10 @@ export function createDealerMotorRouter({
                        to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                        status_updated_at AS "statusUpdatedAt", created_at AS "createdAt"`,
             [req.user.company_id, unit.branchId, req.user.id, unit.brand, unit.model,
-              unit.specification, unit.modelYear, unit.color, unit.frameNumber,
-              unit.engineNumber, unit.otrPrice, unit.stockOrigin, unit.stockEntryDate,
-              unit.vehicleCategory, unit.receivingInvoice, unit.supplierName],
+              unit.modelCode, unit.specification, unit.modelYear, unit.color, unit.colorCode,
+              unit.stockNote, unit.frameNumber, unit.engineNumber, unit.otrPrice,
+              unit.stockOrigin, unit.stockEntryDate, unit.vehicleCategory,
+              unit.receivingInvoice, unit.supplierName],
           );
           const event = await client.query(
             `INSERT INTO dealer_motor_unit_events
@@ -610,8 +626,9 @@ export function createDealerMotorRouter({
           const canViewAllBranches = req.user.permissions.includes('unitManage')
             || req.user.permissions.includes('branchManage');
           const intakeResult = await client.query(
-            `SELECT id, branch_id AS "branchId", brand, model, specification,
-                    model_year AS "modelYear", color, otr_price AS "otrPrice",
+            `SELECT id, branch_id AS "branchId", brand, model, model_code AS "modelCode",
+                    specification, model_year AS "modelYear", color,
+                    color_code AS "colorCode", stock_note AS "stockNote", otr_price AS "otrPrice",
                     stock_origin AS "stockOrigin",
                     to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                     vehicle_category AS "vehicleCategory",
@@ -629,12 +646,13 @@ export function createDealerMotorRouter({
           const intake = intakeResult.rows[0];
           const inserted = await client.query(
             `INSERT INTO dealer_motor_units
-               (company_id, branch_id, created_by, brand, model, specification, model_year,
-                color, frame_number, engine_number, otr_price, stock_origin, stock_entry_date,
+               (company_id, branch_id, created_by, brand, model, model_code, specification, model_year,
+                color, color_code, stock_note, frame_number, engine_number, otr_price, stock_origin, stock_entry_date,
                 vehicle_category, receiving_invoice, supplier_name, stock_intake_id, inspection_status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'inspected')
-             RETURNING id, branch_id AS "branchId", brand, model, specification,
-                       model_year AS "modelYear", color, frame_number AS "frameNumber",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'inspected')
+             RETURNING id, branch_id AS "branchId", brand, model, model_code AS "modelCode",
+                       specification, model_year AS "modelYear", color, color_code AS "colorCode",
+                       stock_note AS "stockNote", frame_number AS "frameNumber",
                        engine_number AS "engineNumber", otr_price AS "otrPrice",
                        stock_origin AS "stockOrigin", stock_status AS "stockStatus",
                        inspection_status AS "inspectionStatus", vehicle_category AS "vehicleCategory",
@@ -643,7 +661,8 @@ export function createDealerMotorRouter({
                        to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                        status_updated_at AS "statusUpdatedAt", created_at AS "createdAt"`,
             [req.user.company_id, intake.branchId, req.user.id, intake.brand, intake.model,
-              intake.specification, intake.modelYear, intake.color, frameNumber, engineNumber,
+              intake.modelCode, intake.specification, intake.modelYear, intake.color,
+              intake.colorCode, intake.stockNote, frameNumber, engineNumber,
               intake.otrPrice, intake.stockOrigin, intake.stockEntryDate, intake.vehicleCategory,
               intake.receivingInvoice, intake.supplierName, intake.id],
           );
@@ -835,10 +854,10 @@ export function createDealerMotorRouter({
            FROM users u
            LEFT JOIN business_branches b
              ON b.id = u.branch_id AND b.company_id = u.company_id
-           WHERE u.company_id = $1 AND u.role = 'SALES' AND u.active = true
+           WHERE u.company_id = $1 AND u.role = ANY($4::text[]) AND u.active = true
              AND ($2::boolean OR u.branch_id = $3)
            ORDER BY lower(u.name), u.id`,
-          [req.user.company_id, canViewAllBranches, req.user.branch_id],
+          [req.user.company_id, canViewAllBranches, req.user.branch_id, dealerSalesRoles],
         );
         res.json({ salespeople: result.rows });
       } catch (error) {
@@ -889,7 +908,7 @@ export function createDealerMotorRouter({
           pool.query(
             `SELECT u.name
              FROM users u
-             WHERE u.company_id = $1 AND u.role = 'SALES' AND u.active = true
+             WHERE u.company_id = $1 AND u.role = ANY($4::text[]) AND u.active = true
                AND ($2::boolean OR u.branch_id = $3)
              UNION
              SELECT DISTINCT COALESCE(sales_user.name, s.sales_name) AS name
@@ -898,7 +917,7 @@ export function createDealerMotorRouter({
                ON sales_user.id = s.sales_user_id AND sales_user.company_id = s.company_id
              WHERE s.company_id = $1 AND ($2::boolean OR s.branch_id = $3)
              ORDER BY name`,
-            [req.user.company_id, canViewAllBranches, req.user.branch_id],
+            [req.user.company_id, canViewAllBranches, req.user.branch_id, dealerSalesRoles],
           ),
         ]);
         res.json({ month, targets: targets.rows, salespeople: salespeople.rows.map((row) => row.name) });
@@ -1253,8 +1272,10 @@ export function createDealerMotorRouter({
           if (hasStockIntakeId) {
             const intakeResult = await client.query(
               `SELECT i.id, i.branch_id AS "branchId", b.name AS "branchName",
-                      i.brand, i.model, i.specification, i.model_year AS "modelYear",
-                      i.color, i.otr_price AS "otrPrice", i.stock_origin AS "stockOrigin",
+                      i.brand, i.model, i.model_code AS "modelCode", i.specification,
+                      i.model_year AS "modelYear", i.color, i.color_code AS "colorCode",
+                      i.stock_note AS "stockNote", i.otr_price AS "otrPrice",
+                      i.stock_origin AS "stockOrigin",
                       i.stock_entry_date AS "stockEntryDate",
                       i.vehicle_category AS "vehicleCategory",
                       i.receiving_invoice AS "receivingInvoice",
@@ -1275,14 +1296,16 @@ export function createDealerMotorRouter({
             const stockIntake = intakeResult.rows[0];
             const insertedUnit = await client.query(
               `INSERT INTO dealer_motor_units
-                 (company_id, branch_id, created_by, brand, model, specification, model_year,
-                  color, frame_number, engine_number, otr_price, stock_origin, stock_entry_date,
-                  vehicle_category, receiving_invoice, supplier_name, stock_intake_id,
+                 (company_id, branch_id, created_by, brand, model, model_code, specification, model_year,
+                  color, color_code, stock_note, frame_number, engine_number, otr_price, stock_origin,
+                  stock_entry_date, vehicle_category, receiving_invoice, supplier_name, stock_intake_id,
                   stock_status, inspection_status)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, NULL, $9, $10, $11, $12, $13, $14, $15,
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, $12, $13, $14, $15, $16, $17,
                        'available', 'pending')
-               RETURNING id, branch_id AS "branchId", brand, model, specification,
-                         model_year AS "modelYear", color, frame_number AS "frameNumber",
+               RETURNING id, branch_id AS "branchId", brand, model, model_code AS "modelCode",
+                         specification, model_year AS "modelYear", color,
+                         color_code AS "colorCode", stock_note AS "stockNote",
+                         frame_number AS "frameNumber",
                          engine_number AS "engineNumber", otr_price AS "otrPrice",
                          stock_origin AS "stockOrigin", stock_status AS "stockStatus",
                          inspection_status AS "inspectionStatus",
@@ -1291,8 +1314,9 @@ export function createDealerMotorRouter({
                          to_char(stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                          status_updated_at AS "statusUpdatedAt", created_at AS "createdAt"`,
               [req.user.company_id, stockIntake.branchId, req.user.id, stockIntake.brand,
-                stockIntake.model, stockIntake.specification, stockIntake.modelYear,
-                stockIntake.color, stockIntake.otrPrice, stockIntake.stockOrigin,
+                stockIntake.model, stockIntake.modelCode, stockIntake.specification,
+                stockIntake.modelYear, stockIntake.color, stockIntake.colorCode,
+                stockIntake.stockNote, stockIntake.otrPrice, stockIntake.stockOrigin,
                 stockIntake.stockEntryDate, stockIntake.vehicleCategory,
                 stockIntake.receivingInvoice, stockIntake.supplierName, stockIntake.id],
             );
@@ -1327,15 +1351,15 @@ export function createDealerMotorRouter({
             }
             unit = unitResult.rows[0];
           }
-          const selectedSalesId = req.user.role === 'SALES' ? req.user.id : (salesUserId || null);
+          const selectedSalesId = isDealerSalesRole(req.user.role) ? req.user.id : (salesUserId || null);
           let salesperson = null;
           if (selectedSalesId) {
             const salesResult = await client.query(
               `SELECT id, name, branch_id AS "branchId"
                FROM users
-               WHERE id = $1 AND company_id = $2 AND role = 'SALES' AND active = true
+               WHERE id = $1 AND company_id = $2 AND role = ANY($3::text[]) AND active = true
                FOR SHARE`,
-              [selectedSalesId, req.user.company_id],
+              [selectedSalesId, req.user.company_id, dealerSalesRoles],
             );
             if (!salesResult.rowCount) throw invalid('Marketing yang dipilih tidak aktif.', 400);
             salesperson = salesResult.rows[0];
@@ -1354,7 +1378,7 @@ export function createDealerMotorRouter({
           }
           const storedDetails = {
             ...details,
-            marketing: req.user.role === 'SALES' ? req.user.name : details.marketing.trim(),
+            marketing: isDealerSalesRole(req.user.role) ? req.user.name : details.marketing.trim(),
             motor: details.motor.trim(),
             color: details.color.trim(),
             receiptCity: unit.branchName,

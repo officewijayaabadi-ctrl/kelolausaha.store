@@ -6,12 +6,16 @@ const KEY_LENGTH = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 export function isValidPassword(password) {
-  return typeof password === 'string' && password.length >= 12 && password.length <= 128;
+  return typeof password === 'string'
+    && password.length >= 6
+    && password.length <= 128
+    && /[A-Za-z]/.test(password)
+    && /\d/.test(password);
 }
 
 export async function hashPassword(password) {
   if (!isValidPassword(password)) {
-    throw new Error('Password harus terdiri dari 12 sampai 128 karakter.');
+    throw new Error('Password minimal 6 karakter dan harus mengandung huruf serta angka.');
   }
   const salt = randomBytes(16);
   const derivedKey = await scrypt(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);

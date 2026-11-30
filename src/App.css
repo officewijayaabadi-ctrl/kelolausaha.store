@@ -1012,6 +1012,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .delivery-schedule-history li span, .delivery-schedule-history li small { display: block; }
 .delivery-schedule-history li small { margin-top: 2px; color: #89918b; }
 .dealer-print-document { display: none; }
+.spk-document-banner { margin-bottom: 14px; overflow: hidden; border-radius: 4px; }
+.spk-document-banner-image { display: block; width: 100%; max-height: 36mm; object-fit: contain; }
+.spk-document-banner-generated, .spk-banner-generated { display: flex; min-height: 30mm; align-items: center; gap: 16px; padding: 7mm 8mm; color: #fff; background: #ed1c24; }
+.spk-document-banner-generated > img, .spk-banner-generated > img { width: 25mm; max-height: 22mm; flex: 0 0 auto; object-fit: contain; }
+.spk-document-banner-generated > div, .spk-banner-generated > span { display: grid; gap: 3px; min-width: 0; }
+.spk-document-banner-generated strong, .spk-banner-generated strong { color: inherit; font-size: 15pt; line-height: 1.15; }
+.spk-document-banner-generated span, .spk-banner-generated small { color: inherit; font-size: 9pt; }
 .dealer-document-header { padding-bottom: 14px; border-bottom: 2px solid #26352c; text-align: center; }
 .dealer-document-header > strong { color: #26352c; font-size: 16px; }
 .dealer-document-header h1 { margin: 12px 0 5px; color: #26352c; font-size: 18px; letter-spacing: .5px; }
@@ -1051,6 +1058,16 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .theme-assets-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 16px; }
 .qris-assets-grid { grid-template-columns: minmax(0, 1fr); }
 .qris-asset-preview { width: 70px; height: 70px; }
+.spk-banner-settings { display: grid; gap: 12px; padding: 0 16px 16px; }
+.spk-banner-settings-preview { min-height: 95px; overflow: hidden; border: 1px solid #e7ece9; border-radius: 6px; background: #f7f8f8; }
+.spk-banner-settings-preview > img { display: block; width: 100%; max-height: 170px; object-fit: contain; }
+.spk-banner-generated { min-height: 95px; padding: 16px 22px; }
+.spk-banner-generated > img { width: 70px; height: 58px; }
+.spk-banner-generated strong { font-size: 17px; }
+.spk-banner-generated small { font-size: 11px; }
+.spk-banner-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.spk-banner-upload { position: relative; overflow: hidden; }
+.spk-banner-upload input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 .theme-upload { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 11px; border: 1px dashed #d7e1d9; border-radius: 6px; background: #fbfcfb; cursor: pointer; }
 .theme-asset-preview { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid #dfe9e1; border-radius: 8px; color: var(--theme-primary, #28734e); background: var(--theme-secondary, #edf7ef); font-size: 12px; font-weight: 800; }
 .theme-asset-preview img { width: 100%; height: 100%; object-fit: contain; }
@@ -1230,6 +1247,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .motor-receipt[data-printing="true"] .motor-receipt-signature { min-height: 55px; }
     .dealer-print-document[data-printing="true"], .dealer-print-document[data-printing="true"] * { visibility: visible !important; }
     .dealer-print-document[data-printing="true"] { page: dealerDocument; display: block !important; position: absolute; top: 0; left: 0; width: 186mm; padding: 0; border: 0; color: #111; background: #fff; }
+    .spk-document-banner { margin-bottom: 8mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .spk-document-banner-image { max-height: 36mm; }
     .dealer-document-header h1 { font-size: 18pt; }
     .dealer-document-fields dt, .dealer-document-fields dd, .dealer-document-note, .dealer-document-signatures span, .dealer-document-signatures strong { font-size: 10pt; }
   }

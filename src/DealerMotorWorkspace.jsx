@@ -2,7 +2,27 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { getWaybillWhatsAppUrl, WaybillPrintDocument } from './DealerDocuments.jsx';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const localDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+const today = () => localDate(new Date());
+const ageInDays = (entryDate) => {
+  const date = new Date(`${entryDate}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : String(Math.max(0, Math.floor((new Date().setHours(0, 0, 0, 0) - date.getTime()) / 86400000)));
+};
+const dateFromAge = (days) => {
+  const age = Number(days);
+  if (!Number.isInteger(age) || age < 0 || age > 36500) return '';
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - age);
+  return localDate(date);
+};
 const emptyUnit = () => ({
   branchId: '',
   vehicleCategory: 'motor',
@@ -11,14 +31,18 @@ const emptyUnit = () => ({
   quantity: '1',
   brand: '',
   model: '',
+  modelCode: '',
   specification: '',
   modelYear: String(new Date().getFullYear()),
   color: '',
+  colorCode: '',
+  stockNote: '',
   frameNumber: '',
   engineNumber: '',
   otrPrice: '',
   stockOrigin: 'incoming',
   stockEntryDate: today(),
+  stockAgeDays: '0',
 });
 
 const numberInput = (value) => String(value || '').replace(/\D/g, '');
@@ -152,7 +176,16 @@ export function DealerMotorWorkspace({
 
   const update = (event) => {
     const { name, value } = event.target;
-    setDraft((current) => ({ ...current, [name]: name === 'otrPrice' ? numberInput(value) : value }));
+    setDraft((current) => {
+      if (name === 'stockEntryDate') {
+        return { ...current, stockEntryDate: value, stockAgeDays: ageInDays(value) };
+      }
+      if (name === 'stockAgeDays') {
+        const stockAgeDays = numberInput(value);
+        return { ...current, stockAgeDays, stockEntryDate: dateFromAge(stockAgeDays) };
+      }
+      return { ...current, [name]: name === 'otrPrice' ? numberInput(value) : value };
+    });
   };
   const updatePrice = (event) => {
     const raw = event.target.value;
@@ -178,8 +211,10 @@ export function DealerMotorWorkspace({
       setDraft((current) => ({
         ...current,
         model: value,
+        modelCode: '',
         specification: '',
         color: '',
+        colorCode: '',
         otrPrice: '',
         brand: current.brand || 'Honda',
       }));
@@ -189,9 +224,11 @@ export function DealerMotorWorkspace({
       ...current,
       brand: 'Honda',
       model: product.name,
+      modelCode: '',
       specification: product.category || 'Honda',
       modelYear: String(product.modelYear),
       color: product.colors?.[0] || '',
+      colorCode: '',
       otrPrice: product.price ? String(product.price) : '',
       vehicleCategory: 'motor',
     }));
@@ -215,12 +252,25 @@ export function DealerMotorWorkspace({
     setSaving(true);
     setFormError('');
     try {
+      if (!/^\d+$/.test(draft.stockAgeDays) || Number(draft.stockAgeDays) > 36500
+        || !draft.stockEntryDate) {
+        throw new Error('Usia stok harus antara 0 sampai 36.500 hari.');
+      }
+      const hasFrameNumber = Boolean(draft.frameNumber.trim());
+      const hasEngineNumber = Boolean(draft.engineNumber.trim());
+      if (hasFrameNumber !== hasEngineNumber) {
+        throw new Error('Isi nomor rangka dan nomor mesin bersama-sama.');
+      }
+      if (hasFrameNumber && Number(draft.quantity) !== 1) {
+        throw new Error('Jumlah harus 1 jika nomor rangka dan mesin diisi langsung.');
+      }
+      const { stockAgeDays, ...stockFields } = draft;
       await onCreate({
-        ...draft,
+        ...stockFields,
         modelYear: Number(draft.modelYear),
         otrPrice: Number(draft.otrPrice),
         quantity: Number(draft.quantity),
-        identifiersPending: true,
+        identifiersPending: !hasFrameNumber,
       });
       setDraft({ ...emptyUnit(), branchId: branches.length === 1 ? branches[0].id : '' });
     } catch (error) {
@@ -327,8 +377,10 @@ export function DealerMotorWorkspace({
           <label className="field"><span>No. faktur penerimaan</span><input maxLength="100" name="receivingInvoice" onChange={update} value={draft.receivingInvoice} /></label>
           <label className="field"><span>Supplier / main dealer</span><input maxLength="160" name="supplierName" onChange={update} value={draft.supplierName} /></label>
           <label className="field"><span>Jenis pencatatan <i>*</i></span><select name="stockOrigin" onChange={update} value={draft.stockOrigin}><option value="opening">Stok awal</option><option value="incoming">Kendaraan masuk</option></select></label>
+          <label className="field"><span>Usia stok (hari) <i>*</i></span><input max="36500" min="0" name="stockAgeDays" onChange={update} required type="number" value={draft.stockAgeDays} /></label>
           <label className="field"><span>Tanggal masuk <i>*</i></span><input name="stockEntryDate" onChange={update} required type="date" value={draft.stockEntryDate} /></label>
           <label className="field"><span>Nama unit motor <i>*</i></span><input autoComplete="off" list="dealer-honda-models" maxLength="120" name="model" onChange={(event) => selectModel(event.target.value)} placeholder="Pilih katalog atau ketik manual" required value={draft.model} /><datalist id="dealer-honda-models">{catalogProducts.map((product) => <option key={product.id} value={product.name} />)}</datalist></label>
+          <label className="field"><span>Kode motor</span><input maxLength="80" name="modelCode" onChange={update} value={draft.modelCode} /></label>
           <label className="field"><span>Merek <i>*</i></span><input maxLength="80" name="brand" onChange={update} required value={draft.brand} /></label>
           <label className="field"><span>Tipe / spesifikasi <i>*</i></span><input maxLength="120" name="specification" onChange={update} required value={draft.specification} /></label>
           <label className="field"><span>Tahun <i>*</i></span><input max="2100" min="1980" name="modelYear" onChange={update} required type="number" value={draft.modelYear} /></label>
@@ -337,8 +389,12 @@ export function DealerMotorWorkspace({
               ? <select name="color" onChange={update} required value={draft.color}>{selectedCatalogProduct.colors.map((color) => <option key={color} value={color}>{color}</option>)}</select>
               : <input maxLength="80" name="color" onChange={update} required value={draft.color} />}
           </label>
+          <label className="field"><span>Kode warna</span><input maxLength="80" name="colorCode" onChange={update} value={draft.colorCode} /></label>
           <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
           <label className="field"><span>Jumlah unit masuk <i>*</i></span><input max="1000" min="1" name="quantity" onChange={update} required type="number" value={draft.quantity || '1'} /></label>
+          <label className="field"><span>Nomor rangka</span><input autoComplete="off" maxLength="80" name="frameNumber" onChange={update} value={draft.frameNumber} /></label>
+          <label className="field"><span>Nomor mesin</span><input autoComplete="off" maxLength="80" name="engineNumber" onChange={update} value={draft.engineNumber} /></label>
+          <label className="field"><span>Keterangan stok</span><input maxLength="500" name="stockNote" onChange={update} value={draft.stockNote} /></label>
         </div>
         <div className="form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan penerimaan stok'} <span>＋</span></button></div>
       </div>
@@ -348,12 +404,12 @@ export function DealerMotorWorkspace({
         ? `${pdiUnits.length} unit stok tersedia untuk inspeksi; unit ber-SPK yang belum PDI berada di prioritas teratas.`
         : `${units.length} unit tercatat; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div></div>
       {pdiError && <p className="notice error-notice" role="alert">{pdiError}</p>}
-      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK</th><th>CABANG</th><th>JENIS</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
+      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK / DAY</th><th>CABANG</th><th>JENIS</th><th>KENDARAAN / KODE</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
         {prioritizedUnits.map((unit) => <Fragment key={unit.id}><tr>
-          <td>{unit.stockEntryDate}</td><td>{unit.branchName || '—'}</td>
+          <td>{unit.stockEntryDate}<small>DAY {ageInDays(unit.stockEntryDate)}</small></td><td>{unit.branchName || '—'}</td>
           <td>{unit.vehicleCategory === 'mobil' ? 'Mobil' : 'Sepeda motor'}</td>
-          <td>{unit.brand} {unit.model} {unit.specification}</td>
-          <td>{unit.modelYear} / {unit.color}</td><td>{unit.frameNumber || 'Menunggu inspeksi'}</td><td>{unit.engineNumber || 'Menunggu inspeksi'}</td>
+          <td>{unit.brand} {unit.model} {unit.specification}<small>{unit.modelCode || '—'}{unit.stockNote ? ` · ${unit.stockNote}` : ''}</small></td>
+          <td>{unit.modelYear} / {unit.color}<small>{unit.colorCode || '—'}</small></td><td>{unit.frameNumber || 'Menunggu inspeksi'}</td><td>{unit.engineNumber || 'Menunggu inspeksi'}</td>
           <td>{unit.receivingInvoice || '—'}</td><td>{unit.supplierName || '—'}</td>
           <td className="amount">{rupiah(unit.otrPrice)}</td>
           {!pdiOnly && <><td>{unit.stockStatus === 'available' ? 'Tersedia'
@@ -423,8 +479,8 @@ export function DealerMotorWorkspace({
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>CABANG</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>JUMLAH MASUK</th><th>TERSISA</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th><th>AKSI</th></tr></thead><tbody>
         {intakes.filter((intake) => intake.quantityRemaining > 0).map((intake) => <Fragment key={intake.id}>
           <tr>
-            <td>{intake.stockEntryDate}</td><td>{intake.branchName || '—'}</td>
-            <td>{intake.brand} {intake.model} {intake.specification}</td><td>{intake.modelYear} / {intake.color}</td>
+            <td>{intake.stockEntryDate}<small>DAY {ageInDays(intake.stockEntryDate)}</small></td><td>{intake.branchName || '—'}</td>
+            <td>{intake.brand} {intake.model} {intake.specification}<small>{intake.modelCode || '—'}{intake.stockNote ? ` · ${intake.stockNote}` : ''}</small></td><td>{intake.modelYear} / {intake.color}<small>{intake.colorCode || '—'}</small></td>
             <td>{intake.quantityReceived}</td><td>{intake.quantityRemaining}</td>
             <td>{intake.receivingInvoice || '—'}</td><td>{intake.supplierName || '—'}</td>
             <td className="amount">{rupiah(intake.otrPrice)}</td>

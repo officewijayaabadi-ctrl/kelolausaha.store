@@ -5,6 +5,7 @@ import { BusinessProfileSettings } from './BusinessProfileSettings.jsx';
 test('renders editable business identity fields and forwards profile actions', () => {
   const onLogoUpload = vi.fn();
   const onQrisUpload = vi.fn();
+  const onSpkBannerUpload = vi.fn();
   const onProfileChange = vi.fn();
   const onSave = vi.fn((event) => event.preventDefault());
   const profile = {
@@ -13,6 +14,7 @@ test('renders editable business identity fields and forwards profile actions', (
     phone: '08123456789',
     logoUrl: '/uploads/company/logo.png',
     qrisUrl: '/uploads/company/qris.png',
+    spkBannerUrl: '/uploads/company/spk-banner.png',
   };
 
   render(
@@ -23,6 +25,7 @@ test('renders editable business identity fields and forwards profile actions', (
       notice=""
       onLogoUpload={onLogoUpload}
       onQrisUpload={onQrisUpload}
+      onSpkBannerUpload={onSpkBannerUpload}
       onProfileChange={onProfileChange}
       onSave={onSave}
       profile={profile}
@@ -38,6 +41,15 @@ test('renders editable business identity fields and forwards profile actions', (
     .toBe('/uploads/company/logo.png');
   expect(screen.getByRole('img', { name: 'Pratinjau QRIS usaha' }).getAttribute('src'))
     .toBe('/uploads/company/qris.png');
+  expect(screen.getByRole('img', { name: 'Pratinjau banner SPK' }).getAttribute('src'))
+    .toBe('/uploads/company/spk-banner.png');
+  fireEvent.change(screen.getByLabelText('Banner SPK'), {
+    target: { files: [new File(['banner'], 'banner.png', { type: 'image/png' })] },
+  });
+  expect(onSpkBannerUpload).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Gunakan banner otomatis' }));
+  expect(onProfileChange).toHaveBeenCalledWith({ ...profile, spkBannerUrl: '' });
+  onProfileChange.mockClear();
   fireEvent.change(screen.getByLabelText('QRIS usaha'), {
     target: { files: [new File(['qris'], 'qris.png', { type: 'image/png' })] },
   });

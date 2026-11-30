@@ -117,6 +117,58 @@ test('allows a manually entered model and groups Rupiah digits in the stock form
   vi.unstubAllGlobals();
 });
 
+test('captures stock sheet codes, age, notes, and known unit identifiers', async () => {
+  const onCreate = vi.fn(async () => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ products: [] }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Cabang Utama' }]}
+      canManage
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={onCreate}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Input stok tambahan/ }));
+  const expectedEntryDate = new Date();
+  expectedEntryDate.setHours(0, 0, 0, 0);
+  expectedEntryDate.setDate(expectedEntryDate.getDate() - 10);
+  const expectedDate = [
+    expectedEntryDate.getFullYear(),
+    String(expectedEntryDate.getMonth() + 1).padStart(2, '0'),
+    String(expectedEntryDate.getDate()).padStart(2, '0'),
+  ].join('-');
+  fireEvent.change(document.querySelector('input[name="stockAgeDays"]'), { target: { value: '10' } });
+  fireEvent.change(document.querySelector('input[name="model"]'), { target: { value: 'ADV160 ABS' } });
+  fireEvent.change(document.querySelector('input[name="modelCode"]'), { target: { value: 'N1N2Q033L2A/T' } });
+  fireEvent.change(document.querySelector('input[name="brand"]'), { target: { value: 'Honda' } });
+  fireEvent.change(document.querySelector('input[name="specification"]'), { target: { value: 'ADV160 ABS' } });
+  fireEvent.change(document.querySelector('input[name="color"]'), { target: { value: 'BLACK' } });
+  fireEvent.change(document.querySelector('input[name="colorCode"]'), { target: { value: 'BK' } });
+  fireEvent.change(document.querySelector('input[name="otrPrice"]'), { target: { value: '37000000' } });
+  fireEvent.change(document.querySelector('input[name="frameNumber"]'), { target: { value: 'FRAME-1' } });
+  fireEvent.change(document.querySelector('input[name="engineNumber"]'), { target: { value: 'ENGINE-1' } });
+  fireEvent.change(document.querySelector('input[name="stockNote"]'), { target: { value: 'DEALER' } });
+  fireEvent.submit(document.querySelector('#dealer-stock-entry-form'));
+
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
+    modelCode: 'N1N2Q033L2A/T',
+    colorCode: 'BK',
+    stockNote: 'DEALER',
+    stockEntryDate: expectedDate,
+    frameNumber: 'FRAME-1',
+    engineNumber: 'ENGINE-1',
+    quantity: 1,
+    identifiersPending: false,
+  })));
+  vi.unstubAllGlobals();
+});
+
 test('fills vehicle details when a Honda model is selected from the catalog', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url) => ({
     ok: true,

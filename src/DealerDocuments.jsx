@@ -51,9 +51,15 @@ export function getWaybillWhatsAppUrl(delivery, workspaceName) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
-export function SpkPrintDocument({ spk, workspaceName, printing = false }) {
+export function SpkPrintDocument({
+  spk,
+  workspaceName,
+  businessProfile = {},
+  printing = false,
+}) {
   const details = spk.details && typeof spk.details === 'object' && !Array.isArray(spk.details)
     ? spk.details : {};
+  const businessName = businessProfile.name || workspaceName;
   const rows = [
     ['Nomor SPK', spk.spkNumber || spk.id],
     ['Tanggal', spk.date || details.date],
@@ -81,8 +87,19 @@ export function SpkPrintDocument({ spk, workspaceName, printing = false }) {
     className="dealer-print-document spk-print-document"
     data-printing={printing ? 'true' : 'false'}
   >
+    <div className="spk-document-banner">
+      {businessProfile.spkBannerUrl
+        ? <img alt={`Banner ${businessName}`} className="spk-document-banner-image" src={businessProfile.spkBannerUrl} />
+        : <div className="spk-document-banner-generated">
+          {businessProfile.logoUrl && <img alt="" src={businessProfile.logoUrl} />}
+          <div>
+            <strong>{businessName}</strong>
+            {businessProfile.address && <span>{businessProfile.address}</span>}
+            {businessProfile.phone && <span>{businessProfile.phone}</span>}
+          </div>
+        </div>}
+    </div>
     <header className="dealer-document-header">
-      <strong>{workspaceName}</strong>
       <h1>SURAT PEMESANAN KENDARAAN</h1>
       <p>Nomor {spk.spkNumber || spk.id}</p>
     </header>

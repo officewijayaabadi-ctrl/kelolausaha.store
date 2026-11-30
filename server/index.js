@@ -37,6 +37,7 @@ import {
   registerSupportSockets,
 } from './support-chat.js';
 import { shapeBusinessProfile } from '../shared/business-profile.js';
+import { dealerSalesRoles, isDealerSalesRole } from '../shared/dealer-sales-roles.js';
 import {
   applyDashboardTheme,
   dashboardThemeIds,
@@ -68,6 +69,7 @@ let gmailSyncInProgress = false;
 let supportIo = null;
 const themeIds = dashboardThemeIds;
 const imageExtensions = new Set(['png', 'jpg', 'webp', 'ico']);
+const salesPermissions = ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'];
 const permissionSets = {
   'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
@@ -77,13 +79,17 @@ const permissionSets = {
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
   ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
-  SALES: ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'],
+  SALES: salesPermissions,
+  'SALES COUNTER': salesPermissions,
+  MARKETING: salesPermissions,
+  'DIGITAL MARKETING': salesPermissions,
+  'SALES POS': salesPermissions,
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
   PLATFORM_OWNER: ['dashboard', 'platformBusinesses', 'platformBilling'],
   'Customer': ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView']
 };
-const operationalTeamRoles = ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
+const operationalTeamRoles = ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
 const platformPermissionIds = new Set(['platformBusinesses', 'platformBilling', 'supportManage']);
 const superAdminRestrictedPermissions = new Set([
   'reportsView', 'targetManage', 'financeView', 'financeManage', 'activationManage',
@@ -290,7 +296,7 @@ function requireTenant(req, res, next) {
 }
 
 function requireActiveTenant(req, res, next) {
-  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'PDI', 'SALES', 'KASIR', 'DRIVER'].includes(req.user.role)) {
+  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'PDI', ...dealerSalesRoles, 'KASIR', 'DRIVER'].includes(req.user.role)) {
     return res.status(403).json({ message: 'Hanya pengelola workspace yang dapat melanjutkan.' });
   }
   const status = subscriptionStatus({
@@ -741,7 +747,7 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
     );
     if (needsNewPassword && !isValidPassword(req.body.password)) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+      return res.status(400).json({ message: 'Password minimal 6 karakter dan harus mengandung huruf serta angka.' });
     }
     const newPasswordHash = needsNewPassword ? await hashPassword(req.body.password) : null;
     let business;
@@ -977,7 +983,7 @@ app.post('/api/auth/reset-password', async (req, res, next) => {
     return res.status(400).json({ message: 'Email atau kode OTP tidak valid.' });
   }
   if (!isValidPassword(password)) {
-    return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+    return res.status(400).json({ message: 'Password minimal 6 karakter dan harus mengandung huruf serta angka.' });
   }
   const client = await pool.connect();
   try {
@@ -1031,7 +1037,7 @@ app.post('/api/auth/change-password', authenticate, async (req, res, next) => {
   const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = req.body.newPassword;
   if (!isValidPassword(newPassword)) {
-    return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+    return res.status(400).json({ message: 'Password minimal 6 karakter dan harus mengandung huruf serta angka.' });
   }
   const client = await pool.connect();
   try {
@@ -1179,6 +1185,7 @@ app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER
     || phone.length > 40
     || !isValidPassword(req.body.password)
     || !allowedRoles.includes(role)
+    || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Data pengguna, peran, atau password tidak valid.' });
@@ -1253,8 +1260,8 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   const industryRole = String(req.body.industryRole || '').trim();
   const industryRoles = getIndustryRoles(req.user.business_type);
   const legacyRoles = req.user.role === 'OWNER'
-    ? ['SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER']
-    : ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
+    ? ['SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER']
+    : ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
   const allowedRoles = [...new Set([...legacyRoles, ...industryRoles])];
   const industryPermissions = industryRole
     ? flattenRolePermissions(req.user.business_type, industryRole)
@@ -1267,6 +1274,7 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   }
   let branchId = req.body.branchId ? String(req.body.branchId) : null;
   if (!allowedRoles.includes(role)
+    || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Peran undangan tidak valid.' });
@@ -1349,6 +1357,7 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
   const allowedRoles = ['SUPER ADMIN', ...operationalTeamRoles];
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)
     || !allowedRoles.includes(role)
+    || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || !Array.isArray(permissions)
     || permissions.length > editablePermissionIds.size
@@ -1626,7 +1635,8 @@ app.get('/api/workspace/profile', authenticate, requireTenant, async (req, res, 
                 LIMIT 1
               ), '') AS address,
               COALESCE(c.theme_settings ->> 'logoUrl', '') AS "logoUrl",
-              COALESCE(c.theme_settings ->> 'qrisUrl', '') AS "qrisUrl"
+              COALESCE(c.theme_settings ->> 'qrisUrl', '') AS "qrisUrl",
+              COALESCE(c.theme_settings ->> 'spkBannerUrl', '') AS "spkBannerUrl"
        FROM companies c
        WHERE c.id = $1`,
       [req.user.company_id],
@@ -1644,6 +1654,7 @@ app.put('/api/workspace/profile', authenticate, requireRole('SUPER ADMIN', 'OWNE
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
   const logoUrl = typeof req.body?.logoUrl === 'string' ? req.body.logoUrl.trim() : '';
   const qrisUrl = typeof req.body?.qrisUrl === 'string' ? req.body.qrisUrl.trim() : null;
+  const spkBannerUrl = typeof req.body?.spkBannerUrl === 'string' ? req.body.spkBannerUrl.trim() : null;
   const validAsset = (value) => !value
     || (value.length <= 500
       && value.startsWith(`/uploads/${req.user.company_id}/`)
@@ -1651,8 +1662,10 @@ app.put('/api/workspace/profile', authenticate, requireRole('SUPER ADMIN', 'OWNE
   if (!name || name.length > 160 || !address || address.length > 500
     || !/^[+()\d\s.-]{8,30}$/.test(phone) || !validAsset(logoUrl)
     || (req.body?.qrisUrl !== undefined && qrisUrl === null)
-    || !validAsset(qrisUrl)) {
-    return res.status(400).json({ message: 'Nama, alamat, nomor HP, logo, atau QRIS usaha tidak valid.' });
+    || !validAsset(qrisUrl)
+    || (req.body?.spkBannerUrl !== undefined && spkBannerUrl === null)
+    || !validAsset(spkBannerUrl)) {
+    return res.status(400).json({ message: 'Data profil usaha tidak valid.' });
   }
 
   const client = await pool.connect();
@@ -1663,15 +1676,21 @@ app.put('/api/workspace/profile', authenticate, requireRole('SUPER ADMIN', 'OWNE
        SET name = $1,
            phone = $2,
            theme_settings = jsonb_set(
-             jsonb_set(COALESCE(theme_settings, '{}'::jsonb), '{logoUrl}', to_jsonb($3::text), true),
-             '{qrisUrl}',
-             to_jsonb(COALESCE($4::text, COALESCE(theme_settings ->> 'qrisUrl', ''))),
+             jsonb_set(
+               jsonb_set(COALESCE(theme_settings, '{}'::jsonb), '{logoUrl}', to_jsonb($3::text), true),
+               '{qrisUrl}',
+               to_jsonb(COALESCE($4::text, COALESCE(theme_settings ->> 'qrisUrl', ''))),
+               true
+             ),
+             '{spkBannerUrl}',
+             to_jsonb(COALESCE($5::text, COALESCE(theme_settings ->> 'spkBannerUrl', ''))),
              true
            )
-       WHERE id = $5
+       WHERE id = $6
        RETURNING name, phone, theme_settings ->> 'logoUrl' AS "logoUrl",
-                 theme_settings ->> 'qrisUrl' AS "qrisUrl"`,
-      [name, phone, logoUrl, qrisUrl, req.user.company_id],
+                 theme_settings ->> 'qrisUrl' AS "qrisUrl",
+                 theme_settings ->> 'spkBannerUrl' AS "spkBannerUrl"`,
+      [name, phone, logoUrl, qrisUrl, spkBannerUrl, req.user.company_id],
     );
     if (!company.rowCount) {
       await client.query('ROLLBACK');
@@ -1698,6 +1717,7 @@ app.put('/api/workspace/profile', authenticate, requireRole('SUPER ADMIN', 'OWNE
         phone: company.rows[0].phone,
         logoUrl: company.rows[0].logoUrl,
         qrisUrl: company.rows[0].qrisUrl,
+        spkBannerUrl: company.rows[0].spkBannerUrl,
       }),
     });
   } catch (error) {
@@ -1775,18 +1795,20 @@ app.put('/api/workspace/theme', authenticate, requirePermission('themeManage'), 
 });
 
 app.post('/api/workspace/assets', authenticate, requirePermission('themeManage'), requireTenant, upload.single('file'), async (req, res, next) => {
-  if (!req.file || !['logo', 'favicon', 'qris'].includes(req.body.assetType)) {
-    return res.status(400).json({ message: 'Pilih file logo, favicon, atau QRIS yang valid.' });
+  if (!req.file || !['logo', 'favicon', 'qris', 'spkBanner'].includes(req.body.assetType)) {
+    return res.status(400).json({ message: 'Pilih file logo, favicon, QRIS, atau banner SPK yang valid.' });
   }
   try {
     const fileType = await fileTypeFromBuffer(req.file.buffer);
-    const allowedExtensions = req.body.assetType === 'qris'
+    const allowedExtensions = ['qris', 'spkBanner'].includes(req.body.assetType)
       ? new Set(['png', 'jpg', 'webp'])
       : imageExtensions;
     if (!fileType || !allowedExtensions.has(fileType.ext)) {
       return res.status(400).json({
         message: req.body.assetType === 'qris'
           ? 'Format QRIS tidak didukung. Gunakan PNG, JPG, atau WebP.'
+          : req.body.assetType === 'spkBanner'
+            ? 'Format banner SPK tidak didukung. Gunakan PNG, JPG, atau WebP.'
           : 'Format gambar tidak didukung. Gunakan PNG, JPG, WebP, atau ICO.',
       });
     }
@@ -2340,7 +2362,7 @@ app.post('/api/platform/support/tickets/:ticketId/reply', authenticate, requireR
 app.get('/api/platform/businesses', authenticate, requireRole('PLATFORM_OWNER'), async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT c.id, c.name, c.business_type, c.created_at, c.trial_ends_at,
+      `SELECT c.id, c.name, c.slug, c.business_type, c.created_at, c.trial_ends_at,
               c.active_until, c.plan_id, c.subscription_status,
               c.branch_limit,
               u.email AS owner_email,
@@ -2362,7 +2384,7 @@ app.get('/api/platform/businesses', authenticate, requireRole('PLATFORM_OWNER'),
       FROM support_tickets
     `);
     const recentBusinessResult = await pool.query(`
-      SELECT c.id, c.name, c.business_type, c.created_at,
+      SELECT c.id, c.name, c.slug, c.business_type, c.created_at,
              COALESCE(c.activated_at, c.created_at) AS activated_at,
              c.active_until, c.trial_ends_at, c.plan_id, c.subscription_status
       FROM companies c
@@ -2376,6 +2398,7 @@ app.get('/api/platform/businesses', authenticate, requireRole('PLATFORM_OWNER'),
     res.json({
       businesses: result.rows.map((row) => ({
         ...row,
+        workspace_url: row.slug ? workspaceUrlFor(row.slug, appRootOrigin(req)) : null,
         status: subscriptionStatus({ trialEndsAt: row.trial_ends_at, activeUntil: row.active_until, planId: row.plan_id }),
       })),
       summary: {
@@ -2386,7 +2409,10 @@ app.get('/api/platform/businesses', authenticate, requireRole('PLATFORM_OWNER'),
         support: supportResult.rows[0],
       },
       activity: {
-        recentBusinesses: recentBusinessResult.rows,
+        recentBusinesses: recentBusinessResult.rows.map((row) => ({
+          ...row,
+          workspace_url: row.slug ? workspaceUrlFor(row.slug, appRootOrigin(req)) : null,
+        })),
         recentPayments: recentPaymentResult.rows,
       },
     });

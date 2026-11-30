@@ -179,6 +179,15 @@ test('grants SPV stock access and gives administrators delivery schedule permiss
   expect(getWorkspaceModulesForBusiness('dealer_motor', ['dashboard'])).toContain('pdi');
 });
 
+test('gives the new dealer sales roles the same access and menus as Sales', () => {
+  const permissions = getDefaultRolePermissions('SALES');
+  const menus = getUserMenus({ role: 'SALES', permissions }).map(([label]) => label);
+  for (const role of ['SALES COUNTER', 'MARKETING', 'DIGITAL MARKETING', 'SALES POS']) {
+    expect(getDefaultRolePermissions(role)).toEqual(permissions);
+    expect(getUserMenus({ role, permissions }).map(([label]) => label)).toEqual(menus);
+  }
+});
+
 test('opens the PDI inspection queue from the notification bell', () => {
   render(<App />);
   openOwnerPreview();
@@ -682,6 +691,7 @@ test('shows activation dates and lets only the platform owner activate a workspa
           businesses: [{
             id: companyId,
             name: 'Dealer Contoh',
+            workspace_url: 'https://dealer-contoh.kelolausaha.store',
             business_type: 'dealer_motor',
             status: 'trial',
             plan_id: null,
@@ -698,6 +708,7 @@ test('shows activation dates and lets only the platform owner activate a workspa
             recentBusinesses: [{
               id: companyId,
               name: 'Dealer Contoh',
+              workspace_url: 'https://dealer-contoh.kelolausaha.store',
               business_type: 'dealer_motor',
               created_at: '2026-11-20T08:00:00Z',
               activated_at: '2026-11-20T08:00:00Z',
@@ -735,6 +746,9 @@ test('shows activation dates and lets only the platform owner activate a workspa
   expect(screen.getByRole('heading', { name: 'Aktivitas workspace terbaru' })).toBeDefined();
   expect(screen.getByText('WAKTU AKTIVASI')).toBeDefined();
   expect(screen.getByText('AKTIF SAMPAI')).toBeDefined();
+  const workspaceLinks = await screen.findAllByRole('link', { name: 'Buka workspace Dealer Contoh' });
+  expect(workspaceLinks).toHaveLength(2);
+  expect(workspaceLinks[0].getAttribute('href')).toBe('https://dealer-contoh.kelolausaha.store');
   expect(screen.getByText(/Pembayaran Midtrans tetap mengaktifkan paket otomatis sesuai pembayaran/)).toBeDefined();
 
   fireEvent.change(await screen.findByRole('combobox', { name: 'Paket aktivasi manual Dealer Contoh' }), {
@@ -798,7 +812,7 @@ test('opens account profile and logs out from the account menu', async () => {
   const profile = await screen.findByRole('dialog', { name: 'Profil Saya' });
   expect(profile.textContent).toContain('owner@kelolausaha.store');
   expect(profile.textContent).toContain('PLATFORM OWNER');
-  fireEvent.change(within(profile).getByLabelText('Password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.change(within(profile).getByLabelText(/^Password baru/), { target: { value: 'password baru 123' } });
   fireEvent.change(within(profile).getByLabelText('Ulangi password baru'), { target: { value: 'password baru 123' } });
   fireEvent.click(within(profile).getByRole('button', { name: 'Simpan password' }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -897,7 +911,7 @@ test('verifies email first, then creates a business with its selected modules', 
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani WAM' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
-  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 6 karakter/), { target: { value: 'password rani 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
@@ -1003,7 +1017,7 @@ test('lets users request and complete a password reset with an email OTP', async
   fireEvent.click(screen.getByRole('button', { name: /kirim kode reset/i }));
   await screen.findByRole('heading', { name: 'Buat password baru' });
   fireEvent.change(screen.getByLabelText('Kode OTP'), { target: { value: '123456' } });
-  fireEvent.change(screen.getByLabelText('Password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.change(screen.getByLabelText(/^Password baru/), { target: { value: 'password baru 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password baru'), { target: { value: 'password baru 123' } });
   fireEvent.click(screen.getByRole('button', { name: /Simpan password baru/ }));
 
@@ -1024,6 +1038,9 @@ test('lets an Admin create a user with an initial password in the workspace', as
   });
   fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
   await screen.findByRole('heading', { name: 'Manajemen karyawan' });
+  for (const role of ['SALES COUNTER', 'MARKETING', 'DIGITAL MARKETING', 'SALES POS']) {
+    expect(screen.getByRole('option', { name: role })).toBeDefined();
+  }
 
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Dewi Admin' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dewi@example.test' } });
@@ -1089,7 +1106,7 @@ test('does not show the OTP step when the email service rejects a request', asyn
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani WAM' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
-  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 6 karakter/), { target: { value: 'password rani 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
@@ -1110,7 +1127,7 @@ test('opens the employee registration form from an invite link', async () => {
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Karyawan' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
-  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 6 karakter/), { target: { value: 'password rani 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
@@ -1136,7 +1153,7 @@ test('shows pending approval after employee OTP verification without opening a s
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Karyawan' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
-  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 6 karakter/), { target: { value: 'password rani 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());
@@ -1338,7 +1355,9 @@ test('prints and shares SPK and issued waybill documents', () => {
   const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   fireEvent.click(screen.getByRole('button', { name: 'Cetak SPK SPK-WAM-20261120-0001' }));
   expect(print).toHaveBeenCalledOnce();
-  expect(document.querySelector('.spk-print-document[data-printing="true"]').textContent).toContain('Siti Rahmawati');
+  const printedSpk = document.querySelector('.spk-print-document[data-printing="true"]');
+  expect(printedSpk.textContent).toContain('Siti Rahmawati');
+  expect(printedSpk.querySelector('.spk-document-banner-generated')).not.toBeNull();
   expect(screen.getByRole('link', { name: 'Bagikan SPK SPK-WAM-20261120-0001 via WhatsApp' }).href)
     .toContain('https://wa.me/6281234567890');
 
@@ -1494,7 +1513,7 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Cafe' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@cafe.test' } });
-  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password cafe 123' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 6 karakter/), { target: { value: 'password cafe 123' } });
   fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password cafe 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());

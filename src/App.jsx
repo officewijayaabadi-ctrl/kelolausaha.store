@@ -10,6 +10,7 @@ import {
   filterPermissionsForBusiness,
   isPermissionAvailableForBusiness,
 } from '../shared/business-modules.js';
+import { dealerSalesRoles, isDealerSalesRole } from '../shared/dealer-sales-roles.js';
 import {
   getIndustryRoles,
   flattenRolePermissions,
@@ -53,6 +54,16 @@ function pageFromHash() {
     return '';
   }
 }
+
+const salesRoleMenus = [
+  ['Dashboard', '▦'],
+  ['Absensi', '◷'],
+  ['Input SPK', '+'],
+  ['Customer', '♙'],
+  ['Follow Up', '↗'],
+  ['Pengajuan', '▤'],
+  ['SPK Saya', '▣'],
+];
 
 const roleMenus = {
   'SUPER ADMIN': [
@@ -123,15 +134,11 @@ const roleMenus = {
     ['Verifikasi SPK', '✓'],
     ['User Management', '♙'],
   ],
-  SALES: [
-    ['Dashboard', '▦'],
-    ['Absensi', '◷'],
-    ['Input SPK', '+'],
-    ['Customer', '♙'],
-    ['Follow Up', '↗'],
-    ['Pengajuan', '▤'],
-    ['SPK Saya', '▣'],
-  ],
+  SALES: salesRoleMenus,
+  'SALES COUNTER': salesRoleMenus,
+  MARKETING: salesRoleMenus,
+  'DIGITAL MARKETING': salesRoleMenus,
+  'SALES POS': salesRoleMenus,
   KASIR: [
     ['Dashboard', '▦'],
     ['Absensi', '◷'],
@@ -208,6 +215,7 @@ const accessModules = [
   { id: 'branchManage', label: 'Kelola cabang workspace', group: 'Administrasi' },
 ];
 
+const salesRolePermissions = ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'];
 const rolePermissions = {
   'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
@@ -217,7 +225,11 @@ const rolePermissions = {
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
   ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
-  SALES: ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'],
+  SALES: salesRolePermissions,
+  'SALES COUNTER': salesRolePermissions,
+  MARKETING: salesRolePermissions,
+  'DIGITAL MARKETING': salesRolePermissions,
+  'SALES POS': salesRolePermissions,
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
   PLATFORM_OWNER: ['platformBusinesses', 'platformBilling', 'supportManage'],
@@ -233,7 +245,7 @@ function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
     'SPV',
     'KEPALA TOKO',
     'ADMIN',
-    'SALES',
+    ...(isDealerWorkspace ? dealerSalesRoles : ['SALES']),
     'KASIR',
     'DRIVER',
   ];
@@ -1177,8 +1189,8 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
             ) : forgotPassword ? (
               <form className="auth-form" key="reset-password" onSubmit={resetPassword}>
                 <label className="auth-field"><span>Kode OTP</span><input autoComplete="one-time-code" inputMode="numeric" maxLength="6" name="otp" pattern="[0-9]{6}" placeholder="Masukkan 6 digit kode" required /></label>
-                <label className="auth-field"><span>Password baru</span><input autoComplete="new-password" minLength={12} maxLength={128} name="password" required type="password" /></label>
-                <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" minLength={12} maxLength={128} name="passwordConfirmation" required type="password" /></label>
+                <label className="auth-field"><span>Password baru (minimal 6 karakter, huruf dan angka)</span><input autoComplete="new-password" minLength={6} maxLength={128} name="password" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
+                <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" minLength={6} maxLength={128} name="passwordConfirmation" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
                 {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
                 <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Menyimpan…' : 'Simpan password baru'} <span>→</span></button>
                 <button className="otp-resend" disabled={submitting} onClick={requestPasswordReset} type="button">Kirim ulang kode reset</button>
@@ -1188,8 +1200,8 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
                 <label className="auth-field"><span>Nama lengkap</span><input autoComplete="name" name="name" placeholder="Contoh: Aditya Pratama" required /></label>
                 <label className="auth-field"><span>Nomor HP</span><input autoComplete="tel" name="phone" placeholder="08xxxxxxxxxx" required type="tel" /></label>
                 <label className="auth-field"><span>Email</span><input autoComplete="email" name="email" placeholder="nama@email.com" required type="email" /></label>
-                <label className="auth-field"><span>Password (min. 12 karakter)</span><input autoComplete="new-password" maxLength={128} minLength={12} name="password" required type="password" /></label>
-                <label className="auth-field"><span>Ulangi password</span><input autoComplete="new-password" maxLength={128} minLength={12} name="passwordConfirmation" required type="password" /></label>
+                <label className="auth-field"><span>Password (min. 6 karakter, huruf dan angka)</span><input autoComplete="new-password" maxLength={128} minLength={6} name="password" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
+                <label className="auth-field"><span>Ulangi password</span><input autoComplete="new-password" maxLength={128} minLength={6} name="passwordConfirmation" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
                 {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
                 <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Mengirim…' : 'Kirim kode OTP'} <span>→</span></button>
               </form>
@@ -1409,7 +1421,9 @@ function App() {
   const [profilePasswordMessage, setProfilePasswordMessage] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [businessProfile, setBusinessProfile] = useState({ name: '', address: '', phone: '', logoUrl: '', qrisUrl: '' });
+  const [businessProfile, setBusinessProfile] = useState({
+    name: '', address: '', phone: '', logoUrl: '', qrisUrl: '', spkBannerUrl: '',
+  });
   const [businessProfileLoading, setBusinessProfileLoading] = useState(false);
   const [businessProfileSaving, setBusinessProfileSaving] = useState(false);
   const [businessProfileUploading, setBusinessProfileUploading] = useState(false);
@@ -2301,8 +2315,8 @@ function App() {
       unitId: '',
       stockIntakeId: '',
       stockSelection: '',
-      sales: activeUser.role === 'SALES' ? activeUser.name : '',
-      salesUserId: activeUser.role === 'SALES' ? activeUser.id : '',
+      sales: isDealerSalesRole(activeUser.role) ? activeUser.name : '',
+      salesUserId: isDealerSalesRole(activeUser.role) ? activeUser.id : '',
       motorKey: '',
       customer: '',
       whatsapp: '',
@@ -2365,11 +2379,11 @@ function App() {
       customer: form.customer || 'Customer baru',
       motor: form.motor || [selectedStock?.brand, selectedStock?.model, selectedStock?.specification]
         .filter(Boolean).join(' ') || 'Motor belum dipilih',
-      sales: activeUser.role === 'SALES'
+      sales: isDealerSalesRole(activeUser.role)
         ? activeUser.name
         : dealerSalespeople.find((person) => person.id === form.salesUserId)?.name
           || form.sales || 'Belum ditentukan',
-      salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
+      salesUserId: isDealerSalesRole(activeUser.role) ? activeUser.id : form.salesUserId,
       unitId: selectedUnit?.id || '',
       stockIntakeId: selectedIntake?.id || '',
       amount: Number(form.otr) || 0,
@@ -2432,7 +2446,7 @@ function App() {
         requestBody.append('customerNik', '');
         requestBody.append('customerPhone', form.whatsapp);
         requestBody.append('customerAddress', form.address);
-        requestBody.append('salesUserId', activeUser.role === 'SALES' ? activeUser.id : form.salesUserId);
+        requestBody.append('salesUserId', isDealerSalesRole(activeUser.role) ? activeUser.id : form.salesUserId);
         requestBody.append('details', JSON.stringify(newSpk.details));
         [
           ['ktpFile', 'ktp'],
@@ -2910,6 +2924,9 @@ function App() {
         : '',
       qrisUrl: typeof result.business?.themeSettings?.qrisUrl === 'string'
         ? result.business.themeSettings.qrisUrl
+        : '',
+      spkBannerUrl: typeof result.business?.themeSettings?.spkBannerUrl === 'string'
+        ? result.business.themeSettings.spkBannerUrl
         : '',
     });
     setWorkspaceUrl(targetWorkspaceUrl || '');
@@ -3609,7 +3626,10 @@ function App() {
   }, [activeUser.id, activeUser.role, isAuthenticated, needsBusinessSetup]);
 
   useEffect(() => {
-    if (activePage !== 'Profil Usaha' || needsBusinessSetup) return undefined;
+    if (![
+      'Profil Usaha', 'Semua SPK', 'SPK Saya', 'Verifikasi SPK',
+      'Approval', 'SPK', 'Pengajuan', 'Follow Up',
+    ].includes(activePage) || needsBusinessSetup) return undefined;
     let cancelled = false;
     setBusinessProfileError('');
     setBusinessProfileNotice('');
@@ -3626,8 +3646,9 @@ function App() {
               ...savedProfile,
               phone: typeof savedProfile.phone === 'string' ? savedProfile.phone : '',
               qrisUrl: typeof savedProfile.qrisUrl === 'string' ? savedProfile.qrisUrl : '',
+              spkBannerUrl: typeof savedProfile.spkBannerUrl === 'string' ? savedProfile.spkBannerUrl : '',
             }
-            : { name: dealerName, address: '', phone: '', logoUrl: '', qrisUrl: '' });
+            : { name: dealerName, address: '', phone: '', logoUrl: '', qrisUrl: '', spkBannerUrl: '' });
         } catch (error) {
           setBusinessProfileError(`Profil demo tidak dapat dimuat: ${error.message}`);
         }
@@ -3647,10 +3668,16 @@ function App() {
           || typeof profile.logoUrl !== 'string' || typeof profile.qrisUrl !== 'string') {
           throw new Error('Data profil usaha dari server tidak valid.');
         }
+        profile.spkBannerUrl = typeof profile.spkBannerUrl === 'string' ? profile.spkBannerUrl : '';
         if (cancelled) return;
         setBusinessProfile(profile);
         setWorkspaceName(profile.name);
-        setThemeSettings((current) => ({ ...current, logoUrl: profile.logoUrl, qrisUrl: profile.qrisUrl }));
+        setThemeSettings((current) => ({
+          ...current,
+          logoUrl: profile.logoUrl,
+          qrisUrl: profile.qrisUrl,
+          spkBannerUrl: profile.spkBannerUrl,
+        }));
       } catch (error) {
         if (!cancelled) setBusinessProfileError(error.message);
       } finally {
@@ -3881,15 +3908,15 @@ function App() {
     if (!file) return;
     setUploadError('');
     const extension = file.name.split('.').pop().toLowerCase();
-    const acceptedTypes = assetType === 'qris'
+    const acceptedTypes = ['qris', 'spkBanner'].includes(assetType)
       ? ['image/png', 'image/jpeg', 'image/webp']
       : ['image/png', 'image/jpeg', 'image/webp', 'image/x-icon'];
-    const acceptedExtensions = assetType === 'qris'
+    const acceptedExtensions = ['qris', 'spkBanner'].includes(assetType)
       ? ['png', 'jpg', 'jpeg', 'webp']
       : ['png', 'jpg', 'jpeg', 'webp', 'ico'];
     if ((!acceptedTypes.includes(file.type) && !acceptedExtensions.includes(extension))
       || file.size > 2 * 1024 * 1024) {
-      setUploadError(`Pilih ${assetType === 'qris' ? 'PNG, JPG, atau WebP' : 'PNG, JPG, WebP, atau ICO'} berukuran maksimal 2 MB.`);
+      setUploadError(`Pilih ${assetType === 'qris' || assetType === 'spkBanner' ? 'PNG, JPG, atau WebP' : 'PNG, JPG, WebP, atau ICO'} berukuran maksimal 2 MB.`);
       event.target.value = '';
       return;
     }
@@ -3901,7 +3928,11 @@ function App() {
         const response = await fetch('/api/workspace/assets', { method: 'POST', body: upload });
         if (!response.ok) throw new Error(await getApiError(response, 'File tidak dapat diunggah.'));
         const result = await response.json();
-        const themeAssetKey = assetType === 'logo' ? 'logoUrl' : assetType === 'qris' ? 'qrisUrl' : 'faviconUrl';
+        const themeAssetKey = {
+          logo: 'logoUrl',
+          qris: 'qrisUrl',
+          spkBanner: 'spkBannerUrl',
+        }[assetType] || 'faviconUrl';
         setThemeSettings((current) => ({ ...current, [themeAssetKey]: result.url }));
         onUploaded?.(result.url);
       } catch (error) {
@@ -3914,7 +3945,11 @@ function App() {
       const url = String(reader.result);
       setThemeSettings((current) => ({
         ...current,
-        [assetType === 'logo' ? 'logoUrl' : assetType === 'qris' ? 'qrisUrl' : 'faviconUrl']: url,
+        [{
+          logo: 'logoUrl',
+          qris: 'qrisUrl',
+          spkBanner: 'spkBannerUrl',
+        }[assetType] || 'faviconUrl']: url,
       }));
       onUploaded?.(url);
     };
@@ -3999,6 +4034,25 @@ function App() {
     }
   };
 
+  const uploadBusinessSpkBanner = async (event) => {
+    setBusinessProfileError('');
+    setBusinessProfileNotice('');
+    setBusinessProfileUploading(true);
+    try {
+      await changeThemeAsset(
+        event,
+        'spkBanner',
+        (spkBannerUrl) => {
+          setBusinessProfile((current) => ({ ...current, spkBannerUrl }));
+          setBusinessProfileNotice('Banner SPK diunggah. Simpan profil untuk menerapkan perubahan.');
+        },
+        setBusinessProfileError,
+      );
+    } finally {
+      setBusinessProfileUploading(false);
+    }
+  };
+
   const saveBusinessProfile = async (event) => {
     event.preventDefault();
     setBusinessProfileError('');
@@ -4009,6 +4063,7 @@ function App() {
       phone: businessProfile.phone.trim(),
       logoUrl: businessProfile.logoUrl,
       qrisUrl: businessProfile.qrisUrl,
+      spkBannerUrl: businessProfile.spkBannerUrl,
     };
 
     if (!isAuthenticated) {
@@ -4038,7 +4093,8 @@ function App() {
       if (!response.ok) throw new Error(result.message || 'Profil usaha tidak dapat disimpan.');
       if (!result.profile || typeof result.profile.name !== 'string'
         || typeof result.profile.address !== 'string' || typeof result.profile.phone !== 'string'
-        || typeof result.profile.logoUrl !== 'string' || typeof result.profile.qrisUrl !== 'string') {
+        || typeof result.profile.logoUrl !== 'string' || typeof result.profile.qrisUrl !== 'string'
+        || typeof result.profile.spkBannerUrl !== 'string') {
         throw new Error('Data profil usaha dari server tidak valid.');
       }
       setBusinessProfile(result.profile);
@@ -4047,6 +4103,7 @@ function App() {
         ...current,
         logoUrl: result.profile.logoUrl,
         qrisUrl: result.profile.qrisUrl,
+        spkBannerUrl: result.profile.spkBannerUrl,
       }));
       setBillingData((current) => (current?.business
         ? {
@@ -4059,6 +4116,7 @@ function App() {
               ...current.business.themeSettings,
               logoUrl: result.profile.logoUrl,
               qrisUrl: result.profile.qrisUrl,
+              spkBannerUrl: result.profile.spkBannerUrl,
             },
           },
         }
@@ -4327,7 +4385,9 @@ function App() {
       setDealerMotorIntakes([]);
       setDealerMotorMovements([]);
       setWorkspaceBranches([]);
-      setBusinessProfile({ name: '', address: '', logoUrl: '', qrisUrl: '' });
+      setBusinessProfile({
+        name: '', address: '', phone: '', logoUrl: '', qrisUrl: '', spkBannerUrl: '',
+      });
       setAuthView(isTenantWorkspaceHost() ? 'login' : null);
       setAccountMenuOpen(false);
       setAccountProfileOpen(false);
@@ -4784,7 +4844,7 @@ function App() {
             </div>
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>Semua workspace</h2><p>{platformData?.businesses?.length ?? 0} usaha terdaftar</p><small>Pembayaran Midtrans tetap mengaktifkan paket otomatis sesuai pembayaran. Aktivasi manual tidak membuat transaksi pembayaran.</small></div></div>
-              <div className="table-scroll"><table><thead><tr><th>NAMA USAHA</th><th>PEMILIK</th><th>JENIS USAHA</th><th>PAKET / STATUS</th><th>MASA AKTIF</th><th>PEMBAYARAN</th><th>PENDAPATAN</th><th>KUOTA CABANG</th><th>AKTIVASI MANUAL</th></tr></thead><tbody>
+              <div className="table-scroll"><table><thead><tr><th>NAMA USAHA</th><th>PEMILIK</th><th>JENIS USAHA</th><th>PAKET / STATUS</th><th>MASA AKTIF</th><th>PEMBAYARAN</th><th>PENDAPATAN</th><th>KUOTA CABANG</th><th>AKTIVASI MANUAL</th><th>AKSES USAHA</th></tr></thead><tbody>
                 {(platformData?.businesses ?? []).map((business) => <tr key={business.id}>
                   <td><strong>{business.name}</strong><small>{business.user_count} pengguna</small></td><td>{business.owner_email || '—'}</td><td>{business.business_type}</td>
                   <td><span className={`activation-status status-${business.status}`}>{business.status === 'trial' ? 'DEMO' : business.status.toUpperCase()}</span><small>{activationPlans.find((plan) => plan.id === business.plan_id)?.label || 'Uji coba'}</small></td>
@@ -4792,12 +4852,13 @@ function App() {
                   <td>{business.paid_order_count}</td><td className="amount">{rupiah(business.lifetime_revenue)}</td>
                   <td><div className="platform-branch-limit"><small>Aktif {business.active_branch_count} · kuota dasar {business.branch_limit} · tambahan {business.addon_branch_count}</small><div><input aria-label={`Batas cabang ${business.name}`} min="3" max="10000" onChange={(event) => setPlatformBranchLimits((current) => ({ ...current, [business.id]: event.target.value }))} type="number" value={platformBranchLimits[business.id] ?? business.branch_limit} /><button className="button button-quiet" disabled={platformBranchLimitSaving === business.id || !isAuthenticated} onClick={() => savePlatformBranchLimit(business)} type="button">{platformBranchLimitSaving === business.id ? '…' : 'Atur'}</button></div></div></td>
                   <td><div className="platform-manual-activation"><select aria-label={`Paket aktivasi manual ${business.name}`} disabled={!isAuthenticated} onChange={(event) => setPlatformManualPlanSelections((current) => ({ ...current, [business.id]: event.target.value }))} value={platformManualPlanSelections[business.id] || 'year_1'}>{activationPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.label}</option>)}</select><button className="button button-quiet" disabled={!isAuthenticated || platformManualActivationSaving === business.id} onClick={() => manuallyActivatePlatformBusiness(business)} type="button">{platformManualActivationSaving === business.id ? '…' : 'Aktifkan'}</button></div></td>
+                  <td>{business.workspace_url ? <a aria-label={`Buka workspace ${business.name}`} href={business.workspace_url} rel="noreferrer" target="_blank">Buka usaha ↗</a> : '—'}</td>
                 </tr>)}
-                {!platformData?.businesses?.length && <tr><td colSpan="9">{isAuthenticated ? 'Belum ada usaha terdaftar.' : 'Masuk sebagai Owner KelolaUsaha.store untuk melihat data semua usaha.'}</td></tr>}
+                {!platformData?.businesses?.length && <tr><td colSpan="10">{isAuthenticated ? 'Belum ada usaha terdaftar.' : 'Masuk sebagai Owner KelolaUsaha.store untuk melihat data semua usaha.'}</td></tr>}
               </tbody></table></div>
             </section>
             <div className="support-owner-summary">
-              <section className="table-card"><div className="table-heading"><div><h2>Aktivitas workspace terbaru</h2><p>{platformData?.activity?.recentBusinesses?.length ?? 0} workspace terbaru</p></div></div><div className="table-scroll"><table><thead><tr><th>USAHA</th><th>JENIS</th><th>WAKTU AKTIVASI</th><th>AKTIF SAMPAI</th></tr></thead><tbody>{(platformData?.activity?.recentBusinesses ?? []).map((business) => <tr key={business.id}><td><strong>{business.name}</strong></td><td>{business.business_type}</td><td>{formatWorkspaceDateTime(business.activated_at || business.created_at)}</td><td>{business.plan_id === 'lifetime' || business.subscription_status === 'lifetime' ? 'Selamanya' : formatWorkspaceDateTime(business.active_until || business.trial_ends_at)}</td></tr>)}</tbody></table></div></section>
+              <section className="table-card"><div className="table-heading"><div><h2>Aktivitas workspace terbaru</h2><p>{platformData?.activity?.recentBusinesses?.length ?? 0} workspace terbaru</p></div></div><div className="table-scroll"><table><thead><tr><th>USAHA</th><th>JENIS</th><th>WAKTU AKTIVASI</th><th>AKTIF SAMPAI</th><th>AKSES USAHA</th></tr></thead><tbody>{(platformData?.activity?.recentBusinesses ?? []).map((business) => <tr key={business.id}><td><strong>{business.name}</strong></td><td>{business.business_type}</td><td>{formatWorkspaceDateTime(business.activated_at || business.created_at)}</td><td>{business.plan_id === 'lifetime' || business.subscription_status === 'lifetime' ? 'Selamanya' : formatWorkspaceDateTime(business.active_until || business.trial_ends_at)}</td><td>{business.workspace_url ? <a aria-label={`Buka workspace ${business.name}`} href={business.workspace_url} rel="noreferrer" target="_blank">Buka usaha ↗</a> : '—'}</td></tr>)}</tbody></table></div></section>
               <section className="table-card"><div className="table-heading"><div><h2>Pembayaran terbaru</h2><p>{platformData?.activity?.recentPayments?.length ?? 0} transaksi terbaru</p></div></div><div className="table-scroll"><table><thead><tr><th>USAHA</th><th>PAKET</th><th>NILAI</th><th>STATUS</th></tr></thead><tbody>{(platformData?.activity?.recentPayments ?? []).map((payment) => <tr key={payment.id}><td><strong>{payment.business_name}</strong></td><td>{payment.plan_id}</td><td className="amount">{rupiah(payment.amount)}</td><td><span className={`activation-status status-${payment.status}`}>{payment.status}</span></td></tr>)}</tbody></table></div></section>
             </div>
             <p className="billing-copyright">© 2026 KelolaUsaha.store. Data rekap hanya tersedia untuk Owner platform.</p>
@@ -4811,6 +4872,7 @@ function App() {
             notice={businessProfileNotice}
             onLogoUpload={uploadBusinessLogo}
             onQrisUpload={uploadBusinessQris}
+            onSpkBannerUpload={uploadBusinessSpkBanner}
             onProfileChange={setBusinessProfile}
             onSave={saveBusinessProfile}
             profile={businessProfile}
@@ -5272,7 +5334,7 @@ function App() {
               <div className="form-grid four-columns">
                 <div className="field"><span>STATUS PENGIRIMAN <i>*</i></span><div aria-label="STATUS PENGIRIMAN" className="spk-radio-options" role="radiogroup">{['KIRIM', 'INDENT'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.deliveryOrderStatus === option} name="deliveryOrderStatus" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
                 <label className="field"><span>Tanggal <i>*</i></span><input name="date" onChange={updateForm} required type="date" value={form.date} /></label>
-                <label className="field"><span>Marketing <i>*</i></span>{activeUser.role === 'SALES'
+                <label className="field"><span>Marketing <i>*</i></span>{isDealerSalesRole(activeUser.role)
                   ? <input autoComplete="name" maxLength="120" name="sales" readOnly required value={form.sales} />
                   : <input autoComplete="name" maxLength="120" name="sales" onChange={(event) => {
                     const marketing = event.target.value;
@@ -5401,7 +5463,7 @@ function App() {
                 <label className="field"><span>Nama lengkap</span><input autoComplete="name" maxLength={120} onChange={(event) => setNewUserDraft((current) => ({ ...current, name: event.target.value }))} required value={newUserDraft.name} /></label>
                 <label className="field"><span>Email</span><input autoComplete="email" onChange={(event) => setNewUserDraft((current) => ({ ...current, email: event.target.value }))} required type="email" value={newUserDraft.email} /></label>
                 <label className="field"><span>Nomor HP</span><input autoComplete="tel" maxLength={40} onChange={(event) => setNewUserDraft((current) => ({ ...current, phone: event.target.value }))} type="tel" value={newUserDraft.phone} /></label>
-                <label className="field"><span>Password awal (min. 12 karakter)</span><input autoComplete="new-password" maxLength={128} minLength={12} onChange={(event) => setNewUserDraft((current) => ({ ...current, password: event.target.value }))} required type="password" value={newUserDraft.password} /></label>
+                <label className="field"><span>Password awal (min. 6 karakter, huruf dan angka)</span><input autoComplete="new-password" maxLength={128} minLength={6} onChange={(event) => setNewUserDraft((current) => ({ ...current, password: event.target.value }))} pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" value={newUserDraft.password} /></label>
                 <label className="field"><span>Peran pengguna</span><select onChange={(event) => setNewUserDraft((current) => ({ ...current, role: event.target.value }))} value={newUserDraft.role}>{getTeamRoleOptions(businessType, activeUser.role === 'OWNER').map((item) => <option key={item}>{item}</option>)}</select></label>
                 <label className="field"><span>Cabang penempatan</span><select onChange={(event) => setNewUserDraft((current) => ({ ...current, branchId: event.target.value }))} value={newUserDraft.branchId}><option value="">Cabang utama otomatis</option>{workspaceBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
                 <button className="button button-primary" disabled={newUserSaving} type="submit">{newUserSaving ? 'Membuat akun…' : 'Buat pengguna'} <span>→</span></button>
@@ -5436,7 +5498,7 @@ function App() {
             </section>
           </section>
         ) : activePage === 'Cabang' ? (
-          <BranchManagement isAuthenticated={isAuthenticated} role={activeUser.role} />
+          <BranchManagement businessType={businessType} isAuthenticated={isAuthenticated} role={activeUser.role} />
         ) : activePage === 'Absensi' ? (
           <AttendanceWorkspace isAuthenticated={isAuthenticated} role={activeUser.role} />
         ) : activePage === 'Struktur Workspace' ? (
@@ -5645,6 +5707,7 @@ function App() {
                     || (item.status === 'APPROVAL SVP' && !activeUser.permissions.includes('spkApprove'))
                     ? <span aria-label="Tidak ada tindakan SPK">—</span> : null}
                   <SpkPrintDocument
+                    businessProfile={businessProfile}
                     printing={printingSpk === item.id}
                     spk={item}
                     workspaceName={workspaceName}
@@ -5732,10 +5795,10 @@ function App() {
             </div>
             <form className="account-password-form" onSubmit={changeAccountPassword}>
               <h3>Ganti password</h3>
-              <p>Password baru minimal 12 karakter. Akun lama yang belum memiliki password dapat mengosongkan password saat ini.</p>
+              <p>Password baru minimal 6 karakter dan harus mengandung huruf serta angka. Akun lama yang belum memiliki password dapat mengosongkan password saat ini.</p>
               <label className="auth-field"><span>Password saat ini</span><input autoComplete="current-password" maxLength={128} name="currentPassword" type="password" /></label>
-              <label className="auth-field"><span>Password baru</span><input autoComplete="new-password" maxLength={128} minLength={12} name="newPassword" required type="password" /></label>
-              <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" maxLength={128} minLength={12} name="passwordConfirmation" required type="password" /></label>
+              <label className="auth-field"><span>Password baru (minimal 6 karakter, huruf dan angka)</span><input autoComplete="new-password" maxLength={128} minLength={6} name="newPassword" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
+              <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" maxLength={128} minLength={6} name="passwordConfirmation" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" required type="password" /></label>
               {profilePasswordMessage && <div className="auth-message" role="status">{profilePasswordMessage}</div>}
               <button className="button button-primary" disabled={profilePasswordBusy || demoMode} type="submit">{profilePasswordBusy ? 'Menyimpan…' : 'Simpan password'}</button>
             </form>

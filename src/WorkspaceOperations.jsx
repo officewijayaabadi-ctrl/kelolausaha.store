@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { branchAddons } from '../shared/plans.js';
+import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
 
 const operationsUrl = '/api/workspace/operations';
 const weekdays = [
   [1, 'Sen'], [2, 'Sel'], [3, 'Rab'], [4, 'Kam'], [5, 'Jum'], [6, 'Sab'], [7, 'Min'],
 ];
-const inviteRoles = ['HRD', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR'];
+const inviteRoles = (businessType) => [
+  'HRD',
+  'SPV',
+  'KEPALA TOKO',
+  'ADMIN',
+  ...(['dealer_motor', 'dealer_vehicle'].includes(businessType) ? dealerSalesRoles : ['SALES']),
+  'KASIR',
+];
 
 async function requestJson(url, options) {
   const response = await fetch(url, options);
@@ -209,7 +217,7 @@ function LiveCameraField({ label, onCapture, busy }) {
   </div>;
 }
 
-export function BranchManagement({ role, isAuthenticated }) {
+export function BranchManagement({ role, isAuthenticated, businessType }) {
   const [data, setData] = useState(null);
   const [report, setReport] = useState([]);
   const [branchName, setBranchName] = useState('');
@@ -350,7 +358,7 @@ export function BranchManagement({ role, isAuthenticated }) {
     {branches.length > 0 && <section className="table-card">
       <div className="table-heading"><div><h2>Daftar cabang</h2><p>Cabang dalam workspace ini</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>NAMA CABANG</th><th>KODE</th><th>ALAMAT</th><th>STATUS</th>{canManage && <><th>LINK TIM CABANG</th><th>AKSI</th></>}</tr></thead><tbody>
-        {branches.map((branch) => <tr key={branch.id}><td><strong>{branch.name}</strong>{branch.isPrimary && <small>Cabang utama</small>}</td><td>{branch.code}</td><td>{branch.address || '—'}</td><td>{branch.active ? 'Aktif' : 'Nonaktif'}</td>{canManage && <><td><div className="branch-invite-actions"><select aria-label={`Peran undangan ${branch.name}`} onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(owner ? ['SUPER ADMIN', ...inviteRoles] : inviteRoles).map((item) => <option key={item}>{item}</option>)}</select><button className="text-button" disabled={busy || !branch.active} onClick={() => createInvite(branch.id)} type="button">Buat link</button></div></td><td>{!branch.isPrimary && <button className="text-button" disabled={busy} onClick={() => toggleBranch(branch)} type="button">{branch.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td></>}</tr>)}
+        {branches.map((branch) => <tr key={branch.id}><td><strong>{branch.name}</strong>{branch.isPrimary && <small>Cabang utama</small>}</td><td>{branch.code}</td><td>{branch.address || '—'}</td><td>{branch.active ? 'Aktif' : 'Nonaktif'}</td>{canManage && <><td><div className="branch-invite-actions"><select aria-label={`Peran undangan ${branch.name}`} onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(owner ? ['SUPER ADMIN', ...inviteRoles(businessType)] : inviteRoles(businessType)).map((item) => <option key={item}>{item}</option>)}</select><button className="text-button" disabled={busy || !branch.active} onClick={() => createInvite(branch.id)} type="button">Buat link</button></div></td><td>{!branch.isPrimary && <button className="text-button" disabled={busy} onClick={() => toggleBranch(branch)} type="button">{branch.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td></>}</tr>)}
       </tbody></table></div>
       {inviteLink && <label className="invite-link-field"><span>Link pendaftaran anggota cabang</span><input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label>}
     </section>}

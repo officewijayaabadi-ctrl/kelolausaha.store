@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import express from 'express';
+import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
 import { businessTypes } from '../shared/business-modules.js';
 import { getIndustryWorkflow, nextIndustryStatus } from '../shared/industry-workflows.js';
 
@@ -284,7 +285,7 @@ function operationalBranchScope(req) {
 
 export function createOperationsRouter({ pool, authenticate, requireTenant, requireActiveTenant, requireRole }) {
   const router = express.Router();
-  const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', 'SALES'];
+  const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', ...dealerSalesRoles];
   const managerRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'ADMIN'];
   const workspaceStructureRoles = ['OWNER', 'SUPER ADMIN'];
 

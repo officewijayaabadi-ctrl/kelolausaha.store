@@ -8,11 +8,13 @@ test('keeps the business phone in the profile response and normalizes optional a
     phone: '081234567890',
     logoUrl: null,
     qrisUrl: null,
+    spkBannerUrl: null,
   })).toEqual({
     name: 'Dealer WAM',
     address: 'Jl. Merdeka',
     phone: '081234567890',
     logoUrl: '',
     qrisUrl: '',
+    spkBannerUrl: '',
   });
 });

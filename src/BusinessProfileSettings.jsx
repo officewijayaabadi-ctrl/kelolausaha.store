@@ -9,6 +9,7 @@ export function BusinessProfileSettings({
   onProfileChange,
   onLogoUpload,
   onQrisUpload,
+  onSpkBannerUpload,
   onSave,
 }) {
   const update = (event) => {
@@ -96,6 +97,42 @@ export function BusinessProfileSettings({
           </section>
           <section className="theme-settings-card theme-assets-card">
             <div className="table-heading">
+              <div><h2>Banner SPK</h2><p>Banner ini tampil di bagian atas dokumen SPK saat dicetak. Gunakan gambar horizontal PNG, JPG, atau WebP maksimal 2 MB.</p></div>
+            </div>
+            <div className="spk-banner-settings">
+              <div className="spk-banner-settings-preview">
+                {profile.spkBannerUrl
+                  ? <img alt="Pratinjau banner SPK" src={profile.spkBannerUrl} />
+                  : <div className="spk-banner-generated">
+                    {profile.logoUrl && <img alt="" src={profile.logoUrl} />}
+                    <span><strong>{profile.name || 'Nama Usaha'}</strong>
+                      {profile.address && <small>{profile.address}</small>}
+                      {profile.phone && <small>{profile.phone}</small>}
+                    </span>
+                  </div>}
+              </div>
+              <div className="spk-banner-settings-actions">
+                <label className="button button-quiet spk-banner-upload">
+                  {profile.spkBannerUrl ? 'Ganti banner' : 'Unggah banner'}
+                  <input
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-label="Banner SPK"
+                    disabled={!canEdit || uploading || saving}
+                    onChange={onSpkBannerUpload}
+                    type="file"
+                  />
+                </label>
+                {profile.spkBannerUrl && <button
+                  className="button button-quiet"
+                  disabled={!canEdit || saving || uploading}
+                  onClick={() => onProfileChange({ ...profile, spkBannerUrl: '' })}
+                  type="button"
+                >Gunakan banner otomatis</button>}
+              </div>
+            </div>
+          </section>
+          <section className="theme-settings-card theme-assets-card">
+            <div className="table-heading">
               <div><h2>Logo usaha</h2><p>Gunakan PNG, JPG, WebP, atau ICO maksimal 2 MB.</p></div>
             </div>
             <div className="theme-assets-grid">
@@ -115,7 +152,7 @@ export function BusinessProfileSettings({
             </div>
           </section>
           <div className="theme-save-row">
-            <span>Nama, alamat, nomor HP, logo, dan QRIS disimpan untuk usaha ini.</span>
+            <span>Nama, alamat, nomor HP, logo, QRIS, dan banner SPK disimpan untuk usaha ini.</span>
             <button className="button button-primary" disabled={!canEdit || saving || uploading} type="submit">
               {saving ? 'Menyimpan…' : 'Simpan profil'} <span>→</span>
             </button>

@@ -2,10 +2,11 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import express from 'express';
+import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-const attendanceRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR', 'DRIVER'];
+const attendanceRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
 const globalBranchRoles = ['OWNER', 'SUPER ADMIN', 'HRD'];
 const attendanceRequestTypes = new Set(['permission', 'leave', 'sick', 'business_trip']);
 
@@ -272,11 +273,15 @@ export function createWorkspaceOperationsRouter({
 
   router.post('/branches/:branchId/invites', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN'), async (req, res, next) => {
     const allowedRoles = req.user.role === 'OWNER'
-      ? ['SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR']
-      : ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'SALES', 'KASIR'];
+      ? ['SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR']
+      : ['HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR'];
     const invitedRole = req.body?.role;
     if (!uuidPattern.test(req.params.branchId) || !allowedRoles.includes(invitedRole)) {
       return res.status(400).json({ message: 'Cabang atau peran undangan tidak valid.' });
+    }
+    if (dealerSalesRoles.includes(invitedRole) && invitedRole !== 'SALES'
+      && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type)) {
+      return res.status(400).json({ message: 'Peran sales khusus hanya tersedia untuk usaha dealer.' });
     }
     try {
       const branch = await pool.query(

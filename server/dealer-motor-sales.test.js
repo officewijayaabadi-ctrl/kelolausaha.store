@@ -255,7 +255,7 @@ test('creates an SPK for an available unit while PDI is still pending', async ()
           }],
         };
       }
-      if (sql.includes("role = 'SALES'")) {
+      if (sql.includes('role = ANY($3::text[])') || sql.includes('role = ANY($4::text[])')) {
         return { rowCount: 1, rows: [{ id: salesUserId, name: 'Sales A', branchId }] };
       }
       if (sql.includes('MAX(substring(spk_number')) {
@@ -324,9 +324,12 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
             branchName: 'Cabang Utama',
             brand: 'Honda',
             model: 'Beat',
+            modelCode: 'H1B02N4154A/T',
             specification: 'Deluxe',
             modelYear: 2026,
             color: 'Hitam',
+            colorCode: 'BK',
+            stockNote: 'DEALER',
             otrPrice: 20000000,
             stockOrigin: 'incoming',
             stockEntryDate: '2026-11-29',
@@ -360,7 +363,7 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
       if (sql.includes('UPDATE dealer_motor_stock_intakes')) {
         return { rowCount: 1, rows: [{ quantityReceived: 2, quantityRemaining: 1, status: 'pending' }] };
       }
-      if (sql.includes("role = 'SALES'")) {
+      if (sql.includes('role = ANY($3::text[])') || sql.includes('role = ANY($4::text[])')) {
         return { rowCount: 1, rows: [{ id: salesUserId, name: 'Sales A', branchId }] };
       }
       if (sql.includes('MAX(substring(spk_number')) return { rows: [{ nextNumber: 1 }] };
@@ -412,6 +415,11 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
   expect(result.unit.frameNumber).toBeNull();
   expect(result.unit.stockStatus).toBe('reserved');
   expect(result.intake.quantityRemaining).toBe(1);
+  const unitInsert = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO dealer_motor_units'));
+  expect(unitInsert[0]).toContain('model_code');
+  expect(unitInsert[1][5]).toBe('H1B02N4154A/T');
+  expect(unitInsert[1][9]).toBe('BK');
+  expect(unitInsert[1][10]).toBe('DEALER');
 });
 
 test('does not issue a waybill before PDI is complete', async () => {
