@@ -303,7 +303,10 @@ test('creates an SPK for an available unit while PDI is still pending', async ()
   const result = JSON.parse(responseBody);
 
   expect(result.spk.status).toBe('SUBMITTED');
-  expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO dealer_motor_spks'))).toBe(true);
+  const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO dealer_motor_spks'));
+  expect(insertCall).toBeDefined();
+  expect(insertCall[1][3]).toBe('SPK-WAM-20261129-0001');
+  expect(submission.body.toString()).not.toContain('spkNumber');
 });
 
 test('creates an SPK from pending intake stock before identity inspection', async () => {
