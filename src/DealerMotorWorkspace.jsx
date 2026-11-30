@@ -99,7 +99,9 @@ const parseStockCsv = (text) => {
     const ageDays = rawAge === '' ? '' : Number(rawAge);
     const modelYear = Number(value(columns.modelYear));
     const rawPrice = value(columns.otrPrice);
-    const otrPrice = rawPrice ? Number(rawPrice.replace(/[^\d]/g, '')) : 0;
+    const priceDigits = rawPrice.replace(/[^\d]/g, '');
+    const parsedPrice = rawPrice ? (priceDigits ? Number(priceDigits) : Number.NaN) : 0;
+    const otrPrice = parsedPrice > 0 ? parsedPrice : null;
     const errors = [];
     if (!engineNumber || !frameNumber) errors.push('Nomor mesin dan rangka wajib diisi.');
     if (engineNumber && engineNumbers.has(engineNumber)) errors.push('Nomor mesin duplikat di file.');
@@ -120,7 +122,7 @@ const parseStockCsv = (text) => {
       || value(columns.supplierName).length > 160 || value(columns.stockNote).length > 500) {
       errors.push('Kode, supplier, atau keterangan melebihi batas karakter.');
     }
-    if (rawPrice && (!Number.isSafeInteger(otrPrice) || otrPrice < 1)) errors.push('Harga OTR pada file tidak valid.');
+    if (rawPrice && (!Number.isSafeInteger(parsedPrice) || parsedPrice < 0)) errors.push('Harga OTR pada file tidak valid.');
     return {
       rowNumber: index + 2,
       engineNumber,
@@ -134,7 +136,7 @@ const parseStockCsv = (text) => {
       colorCode: value(columns.colorCode),
       supplierName: value(columns.supplierName),
       stockNote: value(columns.stockNote),
-      otrPrice: rawPrice ? otrPrice : 0,
+      otrPrice,
       errors,
     };
   });
@@ -426,7 +428,7 @@ export function DealerMotorWorkspace({
       await onCreate({
         ...stockFields,
         modelYear: Number(stockDraft.modelYear),
-        otrPrice: Number(stockDraft.otrPrice),
+        otrPrice: stockDraft.otrPrice ? Number(stockDraft.otrPrice) : null,
         quantity: Number(stockDraft.quantity),
         identifiersPending: !hasFrameNumber,
       });
@@ -468,8 +470,7 @@ export function DealerMotorWorkspace({
     const product = catalogProducts.find((item) => item.slug === importMappings[key]);
     const price = row.otrPrice || Number(product?.price || 0);
     const rowErrors = [...row.errors];
-    if (price < 1) rowErrors.push('Harga OTR belum dipilih dari katalog atau file.');
-    if (!product && !row.otrPrice) rowErrors.push('Pilih model katalog Honda untuk harga yang tepat.');
+    if (!product) rowErrors.push('Pilih model katalog Honda yang sesuai sebelum mengimpor.');
     return {
       ...row,
       errors: rowErrors,
@@ -489,7 +490,7 @@ export function DealerMotorWorkspace({
         stockNote: row.stockNote,
         frameNumber: row.frameNumber,
         engineNumber: row.engineNumber,
-        otrPrice: price,
+        otrPrice: price || null,
         stockOrigin: 'incoming',
         stockEntryDate: row.stockEntryDate,
         identifiersPending: false,
@@ -630,7 +631,7 @@ export function DealerMotorWorkspace({
       : <StockSummary intakes={intakes} units={units} />}
     {!pdiOnly && canManage && stockImportOpen && <section className="table-card full-table" id="dealer-stock-import-form">
       <div className="table-heading"><div><h2>Impor stok per unit dari CSV</h2>
-        <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Harga OTR harus tersedia di file atau dipilih dari katalog Honda yang cocok.</p></div></div>
+        <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Harga OTR opsional dan boleh dikosongkan.</p></div></div>
       <div className="form-grid four-columns">
         <label className="field"><span>Cabang tujuan <i>*</i></span>
           <select onChange={(event) => setImportBranchId(event.target.value)} required value={importBranchId}>
@@ -651,10 +652,10 @@ export function DealerMotorWorkspace({
         <div className="form-grid four-columns">
           {importModelNames.filter((name) => {
             const key = catalogMatchKey(name);
-            return importRows.some((row) => !row.otrPrice && !catalogProducts.find((product) => product.slug === importMappings[key])?.price);
+            return !catalogProducts.some((product) => product.slug === importMappings[key]);
           }).map((name) => {
             const key = catalogMatchKey(name);
-            return <label className="field" key={key}><span>Harga katalog · {name} <i>*</i></span>
+            return <label className="field" key={key}><span>Model katalog · {name} <i>*</i></span>
               <select onChange={(event) => setImportMappings((current) => ({ ...current, [key]: event.target.value }))} value={importMappings[key] || ''}>
                 <option value="">Pilih model Honda yang tepat</option>
                 {catalogProducts.map((product) => <option key={product.slug} value={product.slug}>{product.name} · {rupiah(product.price)}</option>)}
@@ -671,7 +672,7 @@ export function DealerMotorWorkspace({
             <td>{row.modelYear} / {row.stockAgeDays ?? row.stockEntryDate}</td>
             <td>{row.color}<small>{row.colorCode || '—'}</small></td>
             <td>{row.frameNumber || '—'}</td><td>{row.engineNumber || '—'}</td>
-            <td className="amount">{row.unit.otrPrice ? rupiah(row.unit.otrPrice) : 'Belum dipilih'}</td>
+            <td className="amount">{row.unit.otrPrice == null ? '—' : rupiah(row.unit.otrPrice)}</td>
             <td>{row.errors.length ? row.errors.join(' ') : 'Siap'}</td>
           </tr>)}
         </tbody></table></div>
@@ -705,7 +706,7 @@ export function DealerMotorWorkspace({
             </label>
             <label className="field"><span>Supplier</span><input maxLength="160" name="supplierName" onChange={update} value={draft.supplierName} /></label>
             <label className="field"><span>Keterangan</span><input maxLength="500" name="stockNote" onChange={update} value={draft.stockNote} /></label>
-            <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
+            <label className="field"><span>Harga OTR (opsional)</span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
           </> : <>
             <label className="field"><span>Cabang <i>*</i></span><select name="branchId" onChange={update} required value={draft.branchId}><option value="">Pilih cabang</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
             <label className="field"><span>Jenis kendaraan <i>*</i></span><select name="vehicleCategory" onChange={update} value={draft.vehicleCategory}><option value="motor">Sepeda motor</option><option value="mobil">Mobil</option></select></label>
@@ -725,7 +726,7 @@ export function DealerMotorWorkspace({
                 : <input maxLength="80" name="color" onChange={update} required value={draft.color} />}
             </label>
             <label className="field"><span>Kode warna</span><input maxLength="80" name="colorCode" onChange={update} value={draft.colorCode} /></label>
-            <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
+            <label className="field"><span>Harga OTR (opsional)</span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
             <label className="field"><span>Jumlah unit masuk <i>*</i></span><input max="1000" min="1" name="quantity" onChange={update} required type="number" value={draft.quantity || '1'} /></label>
             <label className="field"><span>Nomor rangka</span><input autoComplete="off" maxLength="80" name="frameNumber" onChange={update} value={draft.frameNumber} /></label>
             <label className="field"><span>Nomor mesin</span><input autoComplete="off" maxLength="80" name="engineNumber" onChange={update} value={draft.engineNumber} /></label>
@@ -747,7 +748,7 @@ export function DealerMotorWorkspace({
           <td>{unit.brand} {unit.model} {unit.specification}<small>{unit.modelCode || '—'}{unit.stockNote ? ` · ${unit.stockNote}` : ''}</small></td>
           <td>{unit.modelYear} / {unit.color}<small>{unit.colorCode || '—'}</small></td><td>{unit.frameNumber || 'Menunggu inspeksi'}</td><td>{unit.engineNumber || 'Menunggu inspeksi'}</td>
           <td>{unit.receivingInvoice || '—'}</td><td>{unit.supplierName || '—'}</td>
-          <td className="amount">{rupiah(unit.otrPrice)}</td>
+          <td className="amount">{unit.otrPrice == null ? '—' : rupiah(unit.otrPrice)}</td>
           {!pdiOnly && <><td>{unit.stockStatus === 'available' ? 'Tersedia'
             : unit.stockStatus === 'reserved' ? 'SPK diproses'
             : unit.stockStatus === 'approved_for_delivery' ? 'Menunggu driver'
@@ -819,7 +820,7 @@ export function DealerMotorWorkspace({
             <td>{intake.brand} {intake.model} {intake.specification}<small>{intake.modelCode || '—'}{intake.stockNote ? ` · ${intake.stockNote}` : ''}</small></td><td>{intake.modelYear} / {intake.color}<small>{intake.colorCode || '—'}</small></td>
             <td>{intake.quantityReceived}</td><td>{intake.quantityRemaining}</td>
             <td>{intake.receivingInvoice || '—'}</td><td>{intake.supplierName || '—'}</td>
-            <td className="amount">{rupiah(intake.otrPrice)}</td>
+            <td className="amount">{intake.otrPrice == null ? '—' : rupiah(intake.otrPrice)}</td>
             <td><button className="button button-quiet" onClick={() => { setInspectionUnitId(intake.id); setInspectionError(''); }} type="button">Inspeksi unit</button></td>
           </tr>
           {inspectionUnitId === intake.id && <tr><td colSpan="10"><form className="form-grid four-columns" onSubmit={(event) => completeInspection(event, intake)}>

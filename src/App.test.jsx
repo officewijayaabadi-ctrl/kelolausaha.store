@@ -188,6 +188,15 @@ test('gives the new dealer sales roles the same access and menus as Sales', () =
   }
 });
 
+test('shows Data Inden to users who can view their own or all SPKs', () => {
+  expect(getUserMenus({ role: 'SALES', permissions: ['spkViewOwn'] })
+    .map(([label]) => label)).toContain('Data Inden');
+  expect(getUserMenus({ role: 'ADMIN', permissions: ['spkViewAll'] })
+    .map(([label]) => label)).toContain('Data Inden');
+  expect(getUserMenus({ role: 'KASIR', permissions: ['posAccess'] })
+    .map(([label]) => label)).not.toContain('Data Inden');
+});
+
 test('opens the PDI inspection queue from the notification bell', () => {
   render(<App />);
   openOwnerPreview();

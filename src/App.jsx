@@ -265,6 +265,7 @@ const extraPermissionMenus = [
   ['Input SPK', '+', 'spkCreate'],
   ['Semua SPK', '▤', 'spkViewAll'],
   ['SPK Saya', '▣', 'spkViewOwn'],
+  ['Data Inden', '▤', 'indentDataView'],
   ['Verifikasi SPK', '✓', 'spkVerify'],
   ['Approval', '✓', 'spkApprove'],
   ['Customer', '♙', 'customerManage'],
@@ -294,6 +295,7 @@ function menuPermission(label) {
   if (label === 'Input SPK') return 'spkCreate';
   if (['Semua SPK', 'SPK'].includes(label)) return 'spkViewAll';
   if (['SPK Saya', 'Pengajuan', 'Follow Up'].includes(label)) return 'spkViewOwn';
+  if (label === 'Data Inden') return 'indentDataView';
   if (['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(label)) return 'unitManage';
   if (label === 'PDI') return 'pdiManage';
   if (label === 'Pengiriman') return 'deliveryManage';
@@ -326,10 +328,11 @@ function menuPermission(label) {
 function getUserMenus(user) {
   const permissions = (user?.permissions ?? []).filter((permission) => user?.role !== 'SUPER ADMIN'
     || !superAdminRestrictedPermissions.includes(permission));
+  const canViewIndentData = permissions.includes('spkViewAll') || permissions.includes('spkViewOwn');
   const baseMenus = (roleMenus[user?.role] ?? []).filter(([label]) => {
     const permission = menuPermission(label);
     return permission && (
-      permissions.includes(permission)
+      (label === 'Data Inden' ? canViewIndentData : permissions.includes(permission))
       || (['Tampilan Dashboard', 'Pengaturan Nota', 'Struktur Workspace'].includes(label)
         && ['OWNER', 'SUPER ADMIN'].includes(user?.role))
     );
@@ -337,7 +340,8 @@ function getUserMenus(user) {
   const representedPermissions = new Set((roleMenus[user?.role] ?? [])
     .map(([label]) => menuPermission(label)).filter(Boolean));
   const additionalMenus = extraPermissionMenus.filter(([, , permission]) => (
-    permissions.includes(permission) && !representedPermissions.has(permission)
+    (permission === 'indentDataView' ? canViewIndentData : permissions.includes(permission))
+      && !representedPermissions.has(permission)
   ));
   return [...baseMenus, ...additionalMenus];
 }
@@ -366,7 +370,7 @@ const businessMenuLabels = {
 };
 
 const dealerOnlyMenus = new Set([
-  'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Pengajuan', 'Follow Up',
+  'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up',
   'Verifikasi SPK', 'Approval', 'Sales', 'Motor', 'Leasing', 'Leasing & Promo',
   'Dokumen', 'Pengiriman', 'Performance', 'Stok', 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
 ]);
@@ -445,6 +449,18 @@ const stockMatchesSpkMotor = (motor, stock) => {
   const selectedLabel = normalizeSpkLabel(motor);
   const stockLabel = normalizeSpkLabel(`${stock.model} ${stock.specification}`);
   return selectedLabel === stockLabel || selectedLabel.startsWith(`${stockLabel} `);
+};
+const indentModelMatchesStock = (motor, stock) => {
+  const requestedTokens = normalizeSpkLabel(motor).split(' ').filter(Boolean);
+  const stockTokens = new Set(normalizeSpkLabel(`${stock.model} ${stock.specification}`).split(' ').filter(Boolean));
+  return requestedTokens.length > 0 && requestedTokens.every((token) => stockTokens.has(token));
+};
+const formatIndentDate = (value) => {
+  const date = String(value || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '—';
+  const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00.000Z`));
+  return `${date.slice(8, 10)}-${month}-${date.slice(2, 4)}`;
 };
 
 const statusClass = (status) => status.toLowerCase().replaceAll(' ', '-');
@@ -1503,6 +1519,15 @@ function App() {
   const [dealerMotorUnits, setDealerMotorUnits] = useState(previewDealerMotorUnits);
   const [dealerMotorIntakes, setDealerMotorIntakes] = useState([]);
   const [dealerMotorMovements, setDealerMotorMovements] = useState([]);
+  const [dealerMotorCatalog, setDealerMotorCatalog] = useState([]);
+  const [dealerMotorCatalogLoading, setDealerMotorCatalogLoading] = useState(false);
+  const [dealerMotorCatalogError, setDealerMotorCatalogError] = useState('');
+  const [spkStockAssignmentDrafts, setSpkStockAssignmentDrafts] = useState({});
+  const [spkStockAssignmentSavingId, setSpkStockAssignmentSavingId] = useState('');
+  const [spkStockAssignmentError, setSpkStockAssignmentError] = useState({});
+  const [indentPoDateDrafts, setIndentPoDateDrafts] = useState({});
+  const [indentPoDateSavingId, setIndentPoDateSavingId] = useState('');
+  const [indentPoDateErrors, setIndentPoDateErrors] = useState({});
   const [financeBranchId, setFinanceBranchId] = useState('');
   const [financeDraft, setFinanceDraft] = useState({
     type: 'income',
@@ -1582,6 +1607,24 @@ function App() {
   const updateForm = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
+  };
+  const updateSpkDeliveryOrderStatus = (event) => {
+    const { value } = event.target;
+    setForm((current) => ({
+      ...current,
+      deliveryOrderStatus: value,
+      motorKey: '',
+      motor: '',
+      type: '',
+      color: '',
+      frameNumber: '',
+      engineNumber: '',
+      year: '',
+      otr: '',
+      stockSelection: '',
+      unitId: '',
+      stockIntakeId: '',
+    }));
   };
 
   const openPage = (page) => {
@@ -2253,6 +2296,13 @@ function App() {
       .filter((intake) => Number(intake.quantityRemaining) > 0)
       .map((intake) => ({ ...intake, selection: `intake:${intake.id}`, stockKind: 'intake' })),
   ];
+  const assignableIndentStock = (spk) => dealerMotorUnits.filter((unit) => (
+    unit.stockStatus === 'available'
+    && unit.branchId === spk.branchId
+    && indentModelMatchesStock(spk.motor, unit)
+    && normalizeSpkLabel(unit.color) === normalizeSpkLabel(spk.color)
+    && (!spk.year || Number(unit.modelYear) === Number(spk.year))
+  ));
   const spkMotorChoices = [...new Map(availableSpkStock
     .map((stock) => {
       const label = [stock.model, stock.specification].filter(Boolean).join(' ').trim();
@@ -2261,8 +2311,40 @@ function App() {
     .filter(([key]) => key))
     .values()]
     .sort((left, right) => left.label.localeCompare(right.label, 'id'));
+  const indentMotorChoices = [...new Map(dealerMotorCatalog
+    .map((product) => [normalizeSpkLabel(product.name), {
+      key: product.name,
+      label: product.name,
+    }])
+    .filter(([key]) => key))
+    .values()]
+    .sort((left, right) => left.label.localeCompare(right.label, 'id'));
+  const visibleSpkMotorChoices = form.deliveryOrderStatus === 'INDENT'
+    ? indentMotorChoices
+    : spkMotorChoices;
+  const selectedIndentProduct = form.deliveryOrderStatus === 'INDENT'
+    ? dealerMotorCatalog.find((product) => product.name === form.motorKey)
+    : null;
 
   const updateSpkMotor = (motor) => {
+    if (form.deliveryOrderStatus === 'INDENT') {
+      const product = dealerMotorCatalog.find((item) => item.name === motor);
+      setForm((current) => ({
+        ...current,
+        motorKey: motor,
+        motor,
+        type: product?.category || '',
+        color: product?.colors?.[0] || '',
+        frameNumber: '',
+        engineNumber: '',
+        year: product ? String(product.modelYear) : '',
+        otr: product?.price ? String(product.price) : '',
+        stockSelection: '',
+        unitId: '',
+        stockIntakeId: '',
+      }));
+      return;
+    }
     const stock = availableSpkStock.find((item) => stockMatchesSpkMotor(motor, item));
     setForm((current) => ({
       ...current,
@@ -2276,11 +2358,23 @@ function App() {
       frameNumber: '',
       engineNumber: '',
       year: '',
-      otr: stock ? String(stock.otrPrice) : '',
+      otr: stock?.otrPrice == null ? '' : String(stock.otrPrice),
     }));
   };
 
   const updateSpkColor = (color) => {
+    if (form.deliveryOrderStatus === 'INDENT') {
+      setForm((current) => ({
+        ...current,
+        color,
+        stockSelection: '',
+        unitId: '',
+        stockIntakeId: '',
+        frameNumber: '',
+        engineNumber: '',
+      }));
+      return;
+    }
     const stock = availableSpkStock.find((item) => (
       stockMatchesSpkMotor(form.motor, item)
       && normalizeSpkLabel(item.color) === normalizeSpkLabel(color)
@@ -2294,7 +2388,7 @@ function App() {
       frameNumber: stock?.frameNumber || '',
       engineNumber: stock?.engineNumber || '',
       year: stock ? String(stock.modelYear) : '',
-      otr: stock ? String(stock.otrPrice) : '',
+      otr: stock?.otrPrice == null ? '' : String(stock.otrPrice),
     }));
   };
 
@@ -2362,11 +2456,16 @@ function App() {
     const dateCode = form.date.replaceAll('-', '');
     const number = getNextSpkNumber(dateCode, spks);
     const spkNumber = `SPK-WAM-${dateCode}-${number}`;
+    const isIndent = form.deliveryOrderStatus === 'INDENT';
     const selectedStock = availableSpkStock.find((stock) => stock.selection === form.stockSelection);
     const selectedUnit = selectedStock?.stockKind === 'unit' ? selectedStock : null;
     const selectedIntake = selectedStock?.stockKind === 'intake' ? selectedStock : null;
-    if (status === 'SUBMITTED' && !selectedStock) {
+    if (status === 'SUBMITTED' && !isIndent && !selectedStock) {
       setNotice('Pilih motor dan warna yang tersedia sebelum submit SPK.');
+      return;
+    }
+    if (status === 'SUBMITTED' && isIndent && (!form.motorKey || !form.color)) {
+      setNotice('Pilih model dan warna motor inden sebelum submit SPK.');
       return;
     }
     const dateLabel = new Intl.DateTimeFormat('id-ID', {
@@ -2392,7 +2491,7 @@ function App() {
       customerNik: '',
       customerPhone: form.whatsapp,
       customerAddress: form.address,
-      brand: selectedStock?.brand || '',
+      brand: selectedStock?.brand || (isIndent ? 'Honda' : ''),
       model: selectedStock?.model || form.motor,
       specification: selectedStock?.specification || form.type,
       color: selectedStock?.color || form.color,
@@ -2408,6 +2507,8 @@ function App() {
         marketing: form.sales,
         stnkName: form.stnkName,
         motor: form.motor,
+        specification: form.type,
+        modelYear: form.year,
         color: form.color,
         purchaseType: form.purchaseType,
         paymentType: form.purchaseType === 'TUNAI' ? 'CASH' : 'CREDIT',
@@ -2465,7 +2566,7 @@ function App() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'SPK tidak dapat disimpan.');
         if (!result.spk?.id || !result.spk?.spkNumber) throw new Error('Data SPK dari server tidak valid.');
-        if (!result.unit?.id || !result.unitStatus?.stockStatus || !result.movement?.id) {
+        if (!isIndent && (!result.unit?.id || !result.unitStatus?.stockStatus || !result.movement?.id)) {
           throw new Error('Status stok motor dari server tidak valid.');
         }
         setSpks((current) => [result.spk, ...current]);
@@ -2475,7 +2576,7 @@ function App() {
           unitId: result.spk.unitId,
           date: form.date,
           dateLabel,
-          city: selectedStock?.branchName || '',
+          city: result.spk.branchName || selectedStock?.branchName || '',
           customer: form.customer,
           whatsapp: form.whatsapp,
           amount: Number(form.depositPaid),
@@ -2489,17 +2590,21 @@ function App() {
           note: form.notes.trim() || `Pembayaran ${form.customer}`,
         };
         setMotorReceipts((current) => [receipt, ...current]);
-        setDealerMotorUnits((current) => current.some((unit) => unit.id === result.unit.id)
-          ? current.map((unit) => (
-            unit.id === result.unit.id ? { ...unit, ...result.unit } : unit
-          ))
-          : [result.unit, ...current]);
+        if (result.unit?.id) {
+          setDealerMotorUnits((current) => current.some((unit) => unit.id === result.unit.id)
+            ? current.map((unit) => (
+              unit.id === result.unit.id ? { ...unit, ...result.unit } : unit
+            ))
+            : [result.unit, ...current]);
+        }
         if (result.intake) {
           setDealerMotorIntakes((current) => current.map((intake) => (
             intake.id === result.intake.id ? { ...intake, ...result.intake } : intake
           )));
         }
-        setDealerMotorMovements((current) => [result.movement, ...current]);
+        if (result.movement?.id) {
+          setDealerMotorMovements((current) => [result.movement, ...current]);
+        }
         openPage(activeUser.permissions.includes('spkViewAll') ? 'Semua SPK' : 'SPK Saya');
         setNotice(`${result.spk.spkNumber} berhasil disimpan dan menunggu verifikasi Admin.`);
         return;
@@ -2601,6 +2706,86 @@ function App() {
     'DISETUJUI',
     'disetujui',
   );
+
+  const assignIndentStock = async (spk) => {
+    const unitId = spkStockAssignmentDrafts[spk.id];
+    if (!unitId) {
+      setSpkStockAssignmentError((current) => ({
+        ...current,
+        [spk.id]: 'Pilih unit stok yang sesuai terlebih dahulu.',
+      }));
+      return;
+    }
+    setSpkStockAssignmentError((current) => ({ ...current, [spk.id]: '' }));
+    setSpkStockAssignmentSavingId(spk.id);
+    try {
+      const response = await fetch(`/api/dealer-motor/spks/${spk.id}/assign-stock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unitId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Unit stok tidak dapat ditautkan.');
+      if (result.spk?.id !== spk.id || result.spk.unitId !== unitId || result.unit?.id !== unitId) {
+        throw new Error('Data unit SPK dari server tidak valid.');
+      }
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id ? { ...item, ...result.spk } : item
+      )));
+      setDealerMotorUnits((current) => current.map((unit) => (
+        unit.id === unitId ? { ...unit, ...result.unit } : unit
+      )));
+      if (result.movement?.id) {
+        setDealerMotorMovements((current) => [result.movement, ...current]);
+      }
+      setSpkStockAssignmentDrafts((current) => ({ ...current, [spk.id]: '' }));
+      setSpkStockAssignmentError((current) => ({ ...current, [spk.id]: '' }));
+      setNotice(`Unit stok berhasil ditautkan ke ${spk.spkNumber || spk.id}.`);
+    } catch (error) {
+      setSpkStockAssignmentError((current) => ({
+        ...current,
+        [spk.id]: error.message,
+      }));
+    } finally {
+      setSpkStockAssignmentSavingId('');
+    }
+  };
+
+  const saveIndentPoDate = async (spk) => {
+    if (!isAuthenticated || !activeUser.permissions.includes('unitManage')) {
+      setIndentPoDateErrors((current) => ({
+        ...current,
+        [spk.id]: 'Akun ini tidak memiliki hak untuk mengubah tanggal PO.',
+      }));
+      return;
+    }
+    const poDate = indentPoDateDrafts[spk.id] ?? spk.details?.poDate ?? '';
+    setIndentPoDateSavingId(spk.id);
+    setIndentPoDateErrors((current) => ({ ...current, [spk.id]: '' }));
+    try {
+      const response = await fetch(`/api/dealer-motor/spks/${spk.id}/indent-po-date`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ poDate: poDate || null }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Tanggal PO tidak dapat disimpan.');
+      if (result.spk?.id !== spk.id || (result.spk.poDate || '') !== poDate) {
+        throw new Error('Data tanggal PO dari server tidak valid.');
+      }
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id
+          ? { ...item, details: { ...item.details, poDate: result.spk.poDate || '' } }
+          : item
+      )));
+      setIndentPoDateDrafts((current) => ({ ...current, [spk.id]: result.spk.poDate || '' }));
+      setNotice(`Tanggal PO ${spk.spkNumber || spk.id} berhasil disimpan.`);
+    } catch (error) {
+      setIndentPoDateErrors((current) => ({ ...current, [spk.id]: error.message }));
+    } finally {
+      setIndentPoDateSavingId('');
+    }
+  };
 
   const issueWaybill = async (spk) => {
     if (!activeUser.permissions.includes('waybillManage')) {
@@ -3135,6 +3320,7 @@ function App() {
     'Semua SPK': 'sales_orders',
     SPK: 'sales_orders',
     'SPK Saya': 'sales_orders',
+    'Data Inden': 'sales_orders',
     Pengajuan: 'sales_orders',
     'Verifikasi SPK': 'sales_orders',
     Approval: 'sales_orders',
@@ -3153,7 +3339,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
@@ -3185,6 +3371,18 @@ function App() {
   const visibleSpks = activePage === 'Approval'
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : spks;
+  const indentGroups = [...spks
+    .filter((item) => item.details?.deliveryOrderStatus === 'INDENT')
+    .reduce((groups, item) => {
+      const motor = item.motor || item.details?.motor || 'Motor belum dipilih';
+      groups.set(motor, [...(groups.get(motor) || []), item]);
+      return groups;
+    }, new Map())]
+    .map(([motor, items]) => [
+      motor,
+      items.sort((left, right) => String(left.details?.date || '').localeCompare(String(right.details?.date || ''))),
+    ])
+    .sort(([left], [right]) => left.localeCompare(right, 'id'));
 
   useEffect(() => {
     if ((!helpOpen && activePage !== 'Pusat Bantuan') || activeUser.role === 'PLATFORM_OWNER') return undefined;
@@ -3866,6 +4064,29 @@ function App() {
       cancelled = true;
     };
   }, [activePage, activeUser.id, activeUser.permissions, isAuthenticated, needsBusinessSetup, workspaceModules]);
+
+  useEffect(() => {
+    if (!isAuthenticated || activePage !== 'Input SPK') return undefined;
+    let cancelled = false;
+    setDealerMotorCatalogLoading(true);
+    setDealerMotorCatalogError('');
+    fetch('/api/dealer-motor/catalog')
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Katalog motor tidak dapat dimuat.');
+        if (!Array.isArray(result.products)) throw new Error('Daftar katalog motor tidak valid.');
+        if (!cancelled) setDealerMotorCatalog(result.products);
+      })
+      .catch((error) => {
+        if (!cancelled) setDealerMotorCatalogError(error.message);
+      })
+      .finally(() => {
+        if (!cancelled) setDealerMotorCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage, activeUser.id, isAuthenticated]);
 
   useEffect(() => {
     const faviconUrl = themeSettings.dashboardFaviconUrl || themeSettings.faviconUrl;
@@ -5388,7 +5609,7 @@ function App() {
               <div className="form-section">
               <div className="section-title"><span className="section-number">01</span><div><h2>Data Pengajuan SPK</h2><p>Isi sesuai data konsumen dan transaksi</p></div></div>
               <div className="form-grid four-columns">
-                <div className="field"><span>STATUS PENGIRIMAN <i>*</i></span><div aria-label="STATUS PENGIRIMAN" className="spk-radio-options" role="radiogroup">{['KIRIM', 'INDENT'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.deliveryOrderStatus === option} name="deliveryOrderStatus" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <div className="field"><span>STATUS PENGIRIMAN <i>*</i></span><div aria-label="STATUS PENGIRIMAN" className="spk-radio-options" role="radiogroup">{['KIRIM', 'INDENT'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.deliveryOrderStatus === option} name="deliveryOrderStatus" onChange={updateSpkDeliveryOrderStatus} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div><small>{form.deliveryOrderStatus === 'INDENT' ? 'Pilih model dari katalog; unit stok dapat ditautkan kemudian.' : 'KIRIM menggunakan unit yang tersedia di stok.'}</small></div>
                 <label className="field"><span>Tanggal <i>*</i></span><input name="date" onChange={updateForm} required type="date" value={form.date} /></label>
                 <label className="field"><span>Marketing <i>*</i></span>{isDealerSalesRole(activeUser.role)
                   ? <input autoComplete="name" maxLength="120" name="sales" readOnly required value={form.sales} />
@@ -5410,8 +5631,14 @@ function App() {
                 <label className="field"><span>Pekerjaan Konsumen <i>*</i></span><input maxLength="120" name="occupation" onChange={updateForm} required value={form.occupation} /></label>
                 <label className="field"><span>Social Media <i>*</i></span><input maxLength="200" name="socialMedia" onChange={updateForm} required value={form.socialMedia} /><small>Nama user / ID Facebook, Instagram, Twitter, atau YouTube.</small></label>
                 <label className="field"><span>Email <i>*</i></span><input autoComplete="email" maxLength="254" name="email" onChange={updateForm} required type="email" value={form.email} /></label>
-                <label className="field"><span>Motor <i>*</i></span><select aria-label="Motor" onChange={(event) => updateSpkMotor(event.target.value)} required value={form.motorKey}><option value="">{spkMotorChoices.length ? 'Pilih motor' : 'Belum ada motor tersedia di stok'}</option>{spkMotorChoices.map((motor) => <option key={motor.key} value={motor.key}>{motor.label}</option>)}</select>{spkMotorChoices.length === 0 && <small>Tambahkan stok motor berstatus tersedia pada cabang Anda melalui menu Stok, lalu buka kembali form SPK.</small>}</label>
-                <label className="field"><span>Warna <i>*</i></span><input maxLength="80" name="color" onChange={(event) => updateSpkColor(event.target.value)} required value={form.color} /></label>
+                <label className="field"><span>Motor <i>*</i></span><select aria-label="Motor" onChange={(event) => updateSpkMotor(event.target.value)} required value={form.motorKey}><option value="">{form.deliveryOrderStatus === 'INDENT'
+                  ? dealerMotorCatalogLoading ? 'Memuat katalog motor…' : indentMotorChoices.length ? 'Pilih model motor' : 'Katalog motor tidak tersedia'
+                  : spkMotorChoices.length ? 'Pilih motor dari stok' : 'Belum ada motor tersedia di stok'}</option>{visibleSpkMotorChoices.map((motor) => <option key={motor.key} value={motor.key}>{motor.label}</option>)}</select>{form.deliveryOrderStatus === 'INDENT'
+                  ? dealerMotorCatalogError && <small role="alert">{dealerMotorCatalogError}</small>
+                  : spkMotorChoices.length === 0 && <small>Tambahkan stok motor berstatus tersedia pada cabang Anda melalui menu Stok, lalu buka kembali form SPK.</small>}</label>
+                <label className="field"><span>Warna <i>*</i></span>{selectedIndentProduct?.colors?.length
+                  ? <select name="color" onChange={(event) => updateSpkColor(event.target.value)} required value={form.color}>{selectedIndentProduct.colors.map((color) => <option key={color} value={color}>{color}</option>)}</select>
+                  : <input maxLength="80" name="color" onChange={(event) => updateSpkColor(event.target.value)} required value={form.color} />}</label>
                 <div className="field"><span>Jenis Pembelian <i>*</i></span><small>Diisi sesuai transaksi dengan konsumen ( Tunai atau Kredit )</small><div aria-label="Jenis Pembelian" className="spk-radio-options" role="radiogroup">{['TUNAI', 'FIF', 'ADIRA', 'OTO', 'MCF', 'Mega Finance', 'MUF', 'BCA FINANCE'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.purchaseType === option} name="purchaseType" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
                 <label className="field"><span>Program</span><small>isi REG (Jika Tidak Ada Program) &amp; Isi POT TENOR, SCP, DLL (Jika Ada Program)</small><input maxLength="200" name="promo" onChange={updateForm} value={form.promo} /></label>
                 <label className="field"><span>Sumber Order</span><small>Diisi dari mana konsumen tersebut (Contoh : Walk in Dealer / ONLINE / Pos A, Pos B, Pos C )</small><input maxLength="200" name="orderSource" onChange={updateForm} value={form.orderSource} /></label>
@@ -5692,6 +5919,82 @@ function App() {
             })}
             spks={spks}
           />
+        ) : activePage === 'Data Inden' && ['dealer_motor', 'dealer_vehicle'].includes(businessType) ? (
+          <section className="content indent-data-page">
+            <div className="page-heading">
+              <div>
+                <div className="eyebrow">MANAJEMEN DEALER <span>/</span> DATA INDEN</div>
+                <h1>Data Inden</h1>
+                <p>Daftar pesanan motor inden, dikelompokkan berdasarkan model motor.</p>
+              </div>
+            </div>
+            {notice && <div className="notice" role="status">{notice}</div>}
+            {!indentGroups.length
+              ? <section className="table-card indent-data-empty">
+                <h2>Belum ada data inden</h2>
+                <p>SPK dengan status pengiriman INDENT akan otomatis tercatat di menu ini.</p>
+              </section>
+              : indentGroups.map(([motor, items]) => <section className="table-card full-table indent-data-group" key={motor}>
+                <div className="table-heading indent-data-heading">
+                  <div>
+                    <h2>DATA MOTOR INDEN <strong>{motor}</strong></h2>
+                    <p>{items.length} pesanan inden</p>
+                  </div>
+                </div>
+                <div className="table-scroll">
+                  <table>
+                    <thead><tr>
+                      <th>NO.</th>
+                      <th>TGL. INDENT</th>
+                      <th>TGL. PO</th>
+                      <th>NAMA KONSUMEN</th>
+                      <th>NAMA MOTOR</th>
+                      <th>WARNA</th>
+                      <th>TUNAI/LEASING</th>
+                      <th>NAMA SALES</th>
+                      <th>KETERANGAN</th>
+                    </tr></thead>
+                    <tbody>
+                      {items.map((item, index) => <tr key={item.id}>
+                        <td>{index + 1}</td>
+                        <td>{formatIndentDate(item.details?.date)}</td>
+                        <td>
+                          {isAuthenticated && activeUser.permissions.includes('unitManage')
+                            ? <div className="indent-po-date-control">
+                              <input
+                                aria-label={`Tanggal PO ${item.customer}`}
+                                onChange={(event) => {
+                                  setIndentPoDateDrafts((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.value,
+                                  }));
+                                  setIndentPoDateErrors((current) => ({ ...current, [item.id]: '' }));
+                                }}
+                                type="date"
+                                value={indentPoDateDrafts[item.id] ?? item.details?.poDate ?? ''}
+                              />
+                              <button
+                                className="button button-quiet"
+                                disabled={indentPoDateSavingId === item.id}
+                                onClick={() => void saveIndentPoDate(item)}
+                                type="button"
+                              >{indentPoDateSavingId === item.id ? 'Menyimpan…' : 'Simpan'}</button>
+                              {indentPoDateErrors[item.id] && <small role="alert">{indentPoDateErrors[item.id]}</small>}
+                            </div>
+                            : formatIndentDate(item.details?.poDate)}
+                        </td>
+                        <td>{item.customer || '—'}</td>
+                        <td>{item.motor || item.details?.motor || motor}</td>
+                        <td>{item.color || item.details?.color || '—'}</td>
+                        <td>{item.details?.purchaseType || '—'}</td>
+                        <td>{item.sales || item.details?.marketing || '—'}</td>
+                        <td>{item.details?.notes || item.details?.keterangan || '—'}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                </div>
+              </section>)}
+          </section>
         ) : (
           <section className="content">
             <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>Kelola data dan aktivitas {heading.toLowerCase()} Dealer WAM.</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
@@ -5699,7 +6002,7 @@ function App() {
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>{heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{visibleSpks.length} pengajuan penjualan terdaftar</p></div><div className="table-tools"><input aria-label="Cari data" placeholder="Cari customer atau nomor SPK..." /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
               <div className="table-scroll"><table><thead><tr><th>NOMOR SPK</th><th>CUSTOMER</th><th>KENDARAAN</th><th>SALES</th><th>NILAI OTR</th><th>STATUS</th><th>DOKUMEN / AKSI</th></tr></thead><tbody>
-                {visibleSpks.map((item) => <tr key={item.id}><td><strong className="spk-id">{item.spkNumber || item.id}</strong><small>{item.date || item.createdDate}</small></td><td><strong>{item.customer}</strong><small>Customer</small></td><td>{item.motor}</td><td>{item.sales}</td><td className="amount">{rupiah(item.amount)}</td><td><span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span></td><td className="spk-actions">
+                {visibleSpks.map((item) => <tr key={item.id}><td><strong className="spk-id">{item.spkNumber || item.id}</strong><small>{item.date || item.createdDate}</small></td><td><strong>{item.customer}</strong><small>Customer</small></td><td>{item.motor}{item.details?.deliveryOrderStatus === 'INDENT' && !item.unitId && <small>Menunggu unit stok · {item.color}</small>}</td><td>{item.sales}</td><td className="amount">{rupiah(item.amount)}</td><td><span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span></td><td className="spk-actions">
                   <div className="spk-document-actions">
                     <button aria-label={`Cetak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => printSpkDocument(item)} type="button">Cetak SPK</button>
                     {getSpkWhatsAppUrl(item, workspaceName)
@@ -5712,12 +6015,50 @@ function App() {
                         : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
                     </>}
                   </div>
+                  {activeUser.permissions.includes('unitManage')
+                    && item.details?.deliveryOrderStatus === 'INDENT'
+                    && !item.unitId
+                    && ['SUBMITTED', 'APPROVAL SVP', 'DISETUJUI'].includes(item.status)
+                    && <div className="spk-stock-assignment">
+                      <label className="field">
+                        <span>Pilih unit stok untuk INDENT</span>
+                        <select
+                          aria-label={`Pilih unit stok SPK ${item.spkNumber || item.id}`}
+                          onChange={(event) => {
+                            setSpkStockAssignmentDrafts((current) => ({
+                              ...current,
+                              [item.id]: event.target.value,
+                            }));
+                            setSpkStockAssignmentError((current) => ({ ...current, [item.id]: '' }));
+                          }}
+                          value={spkStockAssignmentDrafts[item.id] || ''}
+                        >
+                          <option value="">Pilih unit sesuai model, tahun, dan warna</option>
+                          {assignableIndentStock(item).map((unit) => (
+                            <option key={unit.id} value={unit.id}>
+                              {[unit.model, unit.specification, unit.modelYear, unit.color, unit.frameNumber]
+                                .filter(Boolean).join(' · ')}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {assignableIndentStock(item).length === 0
+                        ? <small>Belum ada unit stok yang cocok pada cabang ini.</small>
+                        : <button
+                          className="button button-primary"
+                          disabled={spkStockAssignmentSavingId === item.id}
+                          onClick={() => void assignIndentStock(item)}
+                          type="button"
+                        >{spkStockAssignmentSavingId === item.id ? 'Menautkan…' : 'Tautkan unit stok'}</button>}
+                      {spkStockAssignmentError[item.id] && <small role="alert">{spkStockAssignmentError[item.id]}</small>}
+                    </div>}
                   {activeUser.permissions.includes('spkVerify') && ['SUBMITTED', 'VERIFIKASI ADMIN'].includes(item.status) && <button aria-label={`Verifikasi SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => verifySpk(item)} type="button">Verifikasi SPK</button>}
                   {activeUser.permissions.includes('spkVerify') && item.status === 'SUBMITTED' && <button aria-label={`Tolak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => rejectSpk(item)} type="button">Tolak SPK</button>}
                   {activeUser.permissions.includes('spkApprove') && item.status === 'APPROVAL SVP' && <button aria-label={`Setujui SPK ${item.spkNumber || item.id}`} className="button button-primary" onClick={() => approveSpk(item)} type="button">Setujui SPK</button>}
                   {activeUser.permissions.includes('spkApprove') && item.status === 'APPROVAL SVP' && <button aria-label={`Tolak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => rejectSpk(item)} type="button">Tolak SPK</button>}
                   {activeUser.permissions.includes('waybillManage')
                     && item.status === 'DISETUJUI'
+                    && item.unitId
                     && !item.waybillNumber
                     && <div>
                       <button

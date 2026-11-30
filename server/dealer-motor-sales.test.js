@@ -52,14 +52,14 @@ async function startApi({
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-function createSpkSubmissionForm(stockField, stockId, salesUserId) {
+function createSpkSubmissionForm(stockField, stockId, salesUserId, deliveryOrderStatus = 'KIRIM') {
   const boundary = `----spk-test-${Math.random().toString(16).slice(2)}`;
   const parts = [];
   const appendField = (name, value) => {
     parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
   };
   const fields = {
-    [stockField]: stockId,
+    ...(stockField && stockId ? { [stockField]: stockId } : {}),
     customerName: 'Pelanggan A',
     customerNik: '1234567890123456',
     customerPhone: '081234567890',
@@ -67,13 +67,14 @@ function createSpkSubmissionForm(stockField, stockId, salesUserId) {
     salesUserId,
     details: JSON.stringify({
       date: '2026-11-29',
-      deliveryOrderStatus: 'KIRIM',
+      deliveryOrderStatus,
       marketing: 'Sales A',
       occupation: 'Wiraswasta',
       socialMedia: 'pelanggan-a',
       stnkName: 'Pelanggan A',
       motor: 'Honda Beat Deluxe',
       color: 'Hitam',
+      modelYear: 2026,
       purchaseType: 'TUNAI',
       paymentMethod: 'Tunai',
       shippingMethod: 'Dikirim',
@@ -252,6 +253,66 @@ test('imports fully identified stock units atomically and preserves stock codes'
   expect(insertCall[1][9]).toBe('BK');
   expect(insertCall[1][10]).toBe('DEALER');
   expect(client.query).toHaveBeenCalledWith('COMMIT');
+});
+
+test('creates a stock unit without an OTR price', async () => {
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('INSERT INTO dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: 'unit-no-otr',
+            branchId,
+            brand: 'Honda',
+            model: 'Honda Beat',
+            specification: 'Matic',
+            modelYear: 2026,
+            color: 'Hitam',
+            frameNumber: 'FRAME-NO-OTR',
+            engineNumber: 'ENGINE-NO-OTR',
+            otrPrice: null,
+            stockOrigin: 'incoming',
+            stockStatus: 'available',
+            stockEntryDate: '2026-11-30',
+          }],
+        };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_unit_events')) {
+        return { rowCount: 1, rows: [{ id: 'event-no-otr', eventType: 'incoming' }] };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const pool = {
+    query: vi.fn(async () => ({ rowCount: 1, rows: [{ id: branchId, name: 'Dealer Utama' }] })),
+    connect: vi.fn(async () => client),
+  };
+  const baseUrl = await startApi({ permissions: ['unitManage'], pool });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/units`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      branchId,
+      brand: 'Honda',
+      model: 'Honda Beat',
+      specification: 'Matic',
+      modelYear: 2026,
+      color: 'Hitam',
+      frameNumber: 'FRAME-NO-OTR',
+      engineNumber: 'ENGINE-NO-OTR',
+      otrPrice: null,
+      stockOrigin: 'incoming',
+      stockEntryDate: '2026-11-30',
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(result.unit.otrPrice).toBeNull();
+  const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO dealer_motor_units'));
+  expect(insertCall[1][13]).toBeNull();
 });
 
 test('rejects duplicate stock identities in a bulk import before writing', async () => {
@@ -514,6 +575,57 @@ test('creates an SPK for an available unit while PDI is still pending', async ()
   expect(insertCall).toBeDefined();
   expect(insertCall[1][3]).toBe('SPK-WAM-20261129-0001');
   expect(submission.body.toString()).not.toContain('spkNumber');
+});
+
+test('creates an indent SPK without reserving an unavailable unit', async () => {
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('FROM business_branches')) {
+        return { rowCount: 1, rows: [{ id: branchId, name: 'Dealer Utama' }] };
+      }
+      if (sql.includes('MAX(substring(spk_number')) return { rows: [{ nextNumber: 1 }] };
+      if (sql.includes('INSERT INTO dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '99999999-9999-4999-8999-999999999999',
+            spkNumber: 'SPK-WAM-20261129-0001',
+            customerName: 'Pelanggan A',
+            customerPhone: '081234567890',
+            customerAddress: 'Bojonegoro',
+            salesUserId: null,
+            salesName: 'Sales A',
+            amount: 20000000,
+            status: 'SUBMITTED',
+            createdDate: '29 Nov 2026',
+            unitId: null,
+            branchId,
+            details: { deliveryOrderStatus: 'INDENT', motor: 'Honda Beat Deluxe', modelYear: 2026 },
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkCreate'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const submission = createSpkSubmissionForm(null, null, '', 'INDENT');
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks`, {
+    method: 'POST',
+    headers: submission.headers,
+    body: submission.body,
+  });
+  const responseBody = await response.text();
+
+  expect(response.status, responseBody).toBe(201);
+  const result = JSON.parse(responseBody);
+  expect(result.spk.unitId).toBeNull();
+  expect(result.spk.details.deliveryOrderStatus).toBe('INDENT');
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM dealer_motor_units'))).toBe(false);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_units'))).toBe(false);
 });
 
 test('creates an SPK from pending intake stock before identity inspection', async () => {
@@ -781,6 +893,260 @@ test('rejects a submitted SPK when the request has no body', async () => {
   expect(result.spk.status).toBe('DITOLAK');
   expect(result.spk.unitStatus.stockStatus).toBe('available');
   expect(client.query.mock.calls.some(([sql]) => sql.includes("'reservation_released'"))).toBe(true);
+});
+
+test('rejects an indent without a unit without querying stock', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id, unit_id AS "unitId", status')) {
+        return { rowCount: 1, rows: [{ id: spkId, unitId: null, status: 'SUBMITTED' }] };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return { rowCount: 1, rows: [{ id: spkId, spkNumber: 'SPK-WAM-20261129-0002', status: 'DITOLAK' }] };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkVerify'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/reject`, { method: 'PATCH' });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.status).toBe('DITOLAK');
+  expect(result.spk.unitStatus).toBeNull();
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM dealer_motor_units'))).toBe(false);
+});
+
+test('approves an indent without a unit and marks it as waiting for stock', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id, spk_number AS "spkNumber", unit_id')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: spkId, spkNumber: 'SPK-WAM-20261129-0003', unit_id: null }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{ waybillNumber: null, waybillIssuedAt: null, deliveryStatus: null }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkApprove'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/approve`, { method: 'PATCH' });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.status).toBe('DISETUJUI');
+  expect(result.spk.waitingForStock).toBe(true);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM dealer_motor_units'))).toBe(false);
+});
+
+test('assigns a matching available unit to an indent and reserves it', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: spkId,
+            spkNumber: 'SPK-WAM-20261129-0004',
+            customerName: 'Pelanggan A',
+            customerNik: '1234567890123456',
+            customerPhone: '081234567890',
+            customerAddress: 'Bojonegoro',
+            salesName: 'Sales A',
+            salesUserId: null,
+            amount: 20000000,
+            status: 'SUBMITTED',
+            createdDate: '29 Nov 2026',
+            unitId: null,
+            branchId,
+            branchName: 'Dealer Utama',
+            details: {
+              deliveryOrderStatus: 'INDENT',
+              motor: 'Honda Beat Deluxe',
+              color: 'Hitam',
+              modelYear: 2026,
+              otrPrice: 20000000,
+            },
+            deliveryStatus: null,
+          }],
+        };
+      }
+      if (sql.includes('FROM dealer_motor_units u')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            branchName: 'Dealer Utama',
+            brand: 'Honda',
+            model: 'Beat',
+            specification: 'Deluxe',
+            modelYear: 2026,
+            color: 'Hitam',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
+            otrPrice: 20000000,
+            stockStatus: 'available',
+            pdiStatus: 'pending',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ stockStatus: 'reserved', statusUpdatedAt: '2026-11-29T10:00:00.000Z' }] };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return { rowCount: 1, rows: [{ unitId }] };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_unit_events')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: 'event-1', eventType: 'reserved_for_spk', note: 'Unit stok ditetapkan pada SPK inden' }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/assign-stock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ unitId }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.unitId).toBe(unitId);
+  expect(result.unit.stockStatus).toBe('reserved');
+  expect(client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_units'))[1][0]).toBe('reserved');
+});
+
+test('does not assign a stock unit with a different color to an indent', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: spkId,
+            status: 'SUBMITTED',
+            unitId: null,
+            branchId,
+            branchName: 'Dealer Utama',
+            details: { deliveryOrderStatus: 'INDENT', motor: 'Honda Beat Deluxe', color: 'Hitam', modelYear: 2026 },
+          }],
+        };
+      }
+      if (sql.includes('FROM dealer_motor_units u')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            model: 'Beat',
+            specification: 'Deluxe',
+            modelYear: 2026,
+            color: 'Merah',
+            stockStatus: 'available',
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/assign-stock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ unitId }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(409);
+  expect(result.message).toMatch(/warna unit tidak sesuai/i);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_units'))).toBe(false);
+});
+
+test('allows an authorized admin to set an indent purchase-order date', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const poDate = '2026-11-30';
+  const client = {
+    query: vi.fn(async (sql, params) => {
+      if (sql.includes('SELECT branch_id AS "branchId", details')) {
+        return {
+          rowCount: 1,
+          rows: [{ branchId, details: { deliveryOrderStatus: 'INDENT', poDate: null } }],
+        };
+      }
+      if (sql.includes("RETURNING id, details ->> 'poDate'")) {
+        return { rowCount: 1, rows: [{ id: spkId, poDate: params[0] }] };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/indent-po-date`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ poDate }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk).toEqual({ id: spkId, poDate });
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_spks'))).toBe(true);
+});
+
+test('rejects invalid indent purchase-order dates before starting a transaction', async () => {
+  const query = vi.fn();
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => ({ query, release: vi.fn() })) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/indent-po-date`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ poDate: '2026-02-31' }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(400);
+  expect(result.message).toMatch(/Tanggal PO tidak valid/);
+  expect(query).not.toHaveBeenCalled();
 });
 
 test('creates a waybill for an approved SPK after PDI is complete', async () => {

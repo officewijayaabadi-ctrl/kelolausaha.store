@@ -203,6 +203,15 @@ h1, h2, h3, p { margin: 0; }
 .table-heading { min-height: 66px; padding: 13px 17px; }
 .text-button { padding: 6px 0 6px 8px; border: 0; color: #25724f; background: none; font-size: 10px; font-weight: 600; }
 .text-button span { margin-left: 6px; }
+.indent-data-page { display: grid; gap: 14px; }
+.indent-data-heading h2 strong { color: #c83d3d; }
+.indent-data-group table { min-width: 1040px; }
+.indent-data-empty { padding: 22px; }
+.indent-data-empty h2 { color: #34443b; font-size: 14px; }
+.indent-data-empty p { margin-top: 6px; color: #748178; font-size: 11px; }
+.indent-po-date-control { display: grid; min-width: 130px; gap: 5px; }
+.indent-po-date-control input { min-height: 30px; padding: 0 7px; border: 1px solid #dfe7e2; border-radius: 5px; font-size: 10px; }
+.indent-po-date-control .button { min-height: 27px; padding: 0 8px; font-size: 9px; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 thead { background: #f8faf9; }
@@ -1046,6 +1055,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .spk-actions { min-width: 240px; }
 .spk-document-actions { margin-bottom: 8px; }
 .spk-actions > .button { margin: 3px 4px 3px 0; }
+.spk-stock-assignment { display: grid; justify-items: start; gap: 7px; margin: 8px 0; }
+.spk-stock-assignment .field { width: min(100%, 300px); }
 .pdi-status-cell { min-width: 190px; }
 .pdi-status-cell > strong { display: block; margin: 4px 0 7px; color: #43544a; font-size: 10px; }
 .pdi-priority { display: inline-flex; padding: 4px 6px; border-radius: 4px; color: #825314; background: #fff3da; font-size: 8px; font-weight: 700; }

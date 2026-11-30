@@ -192,9 +192,10 @@ test('uses the CSV stock field order and defaults for the Wijaya Abadi Mulia wor
   const form = document.querySelector('#dealer-stock-entry-form');
   expect(screen.getByRole('heading', { name: 'Input stok motor' })).toBeDefined();
   expect(Array.from(form.querySelectorAll('.form-grid > .field > span'), (label) => label.textContent.replace('*', '').trim()))
-    .toEqual(['No Mesin', 'No Rangka', 'Tahun', 'DAY', 'Kode Motor', 'Nama Motor', 'Kode Warna', 'Nama Warna', 'Supplier', 'Keterangan', 'Harga OTR']);
+    .toEqual(['No Mesin', 'No Rangka', 'Tahun', 'DAY', 'Kode Motor', 'Nama Motor', 'Kode Warna', 'Nama Warna', 'Supplier', 'Keterangan', 'Harga OTR (opsional)']);
   expect(form.querySelector('input[name="engineNumber"]').required).toBe(true);
   expect(form.querySelector('input[name="frameNumber"]').required).toBe(true);
+  expect(form.querySelector('input[name="otrPrice"]').required).toBe(false);
   expect(form.querySelector('input[name="stockEntryDate"]')).toBeNull();
   expect(form.querySelector('input[name="quantity"]')).toBeNull();
   expect(form.querySelector('select[name="stockOrigin"]')).toBeNull();
@@ -217,7 +218,6 @@ test('uses the CSV stock field order and defaults for the Wijaya Abadi Mulia wor
   fireEvent.change(form.querySelector('input[name="color"]'), { target: { value: 'Hitam' } });
   fireEvent.change(form.querySelector('input[name="supplierName"]'), { target: { value: 'Main Dealer' } });
   fireEvent.change(form.querySelector('input[name="stockNote"]'), { target: { value: 'Keterangan unit' } });
-  fireEvent.change(form.querySelector('input[name="otrPrice"]'), { target: { value: '37000000' } });
   fireEvent.submit(form);
 
   await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
@@ -237,6 +237,7 @@ test('uses the CSV stock field order and defaults for the Wijaya Abadi Mulia wor
     frameNumber: 'FRAME-CSV-1',
     engineNumber: 'ENGINE-CSV-1',
     identifiersPending: false,
+    otrPrice: null,
   })));
   vi.unstubAllGlobals();
 });
@@ -301,6 +302,50 @@ test('previews CSV stock and imports units using an exact Honda catalog match', 
       engineNumber: 'ENGINE-1',
       identifiersPending: false,
     }),
+  ]));
+  vi.unstubAllGlobals();
+});
+
+test('imports matching CSV stock with an empty OTR price', async () => {
+  const onCreateBulk = vi.fn(async () => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      products: [{
+        slug: 'beat',
+        name: 'Honda Beat',
+        category: 'Matic',
+        modelYear: 2026,
+        price: 0,
+      }],
+    }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Cabang Utama' }]}
+      canManage
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onCreateBulk={onCreateBulk}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Impor stok CSV' }));
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const csv = [
+    'No Mesin,No Rangka,Tahun,DAY,Kode Motor,Nama Motor,Kode Warna,Nama Warna,Supplier,Keterangan,Harga OTR',
+    'ENGINE-2,FRAME-2,2026,10,H1B02,Honda Beat,BK,BLACK,PT Dealer,DEALER,',
+  ].join('\r\n');
+  const file = new File([csv], 'stok-tanpa-otr.csv', { type: 'text/csv' });
+  if (!file.text) Object.defineProperty(file, 'text', { value: async () => csv });
+  fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
+
+  await waitFor(() => expect(screen.getByText(/0 baris perlu diperbaiki/)).toBeDefined());
+  fireEvent.click(screen.getByRole('button', { name: 'Impor 1 unit' }));
+  await waitFor(() => expect(onCreateBulk).toHaveBeenCalledWith([
+    expect.objectContaining({ frameNumber: 'FRAME-2', engineNumber: 'ENGINE-2', otrPrice: null }),
   ]));
   vi.unstubAllGlobals();
 });
