@@ -10,7 +10,9 @@ test('shows only available menu guides and switches to the selected guide', () =
   />);
 
   fireEvent.click(screen.getByRole('button', { name: /Buku Panduan/ }));
-  expect(screen.getByRole('dialog')).toBeDefined();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toBeDefined();
+  expect(dialog.parentElement.parentElement).toBe(document.body);
   expect(screen.getByRole('heading', { name: /inspeksi pra-pengiriman/i })).toBeDefined();
 
   fireEvent.click(screen.getByRole('button', { name: 'Stok' }));

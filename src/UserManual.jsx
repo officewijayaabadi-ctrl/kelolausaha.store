@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const guides = {
   Dashboard: {
@@ -251,7 +252,7 @@ export default function UserManual({ activePage, isAuthenticated, menus = [] }) 
       >
         <span aria-hidden="true">▤</span> Buku Panduan
       </button>
-      {isOpen && <div
+      {isOpen && createPortal(<div
         className="user-manual-backdrop"
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) setIsOpen(false);
@@ -280,7 +281,7 @@ export default function UserManual({ activePage, isAuthenticated, menus = [] }) 
             </article>
           </div>
         </section>
-      </div>}
+      </div>, document.body)}
     </>
   );
 }
