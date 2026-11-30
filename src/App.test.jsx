@@ -627,6 +627,7 @@ test('shows tenant summaries only after platform-owner authentication', async ()
   vi.stubGlobal('fetch', fetchMock);
   render(<App />);
   fireEvent.click(screen.getByRole('link', { name: /masuk/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Masuk dengan OTP' }));
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'owner@kelolausaha.store' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());
@@ -782,6 +783,9 @@ test('opens account profile and logs out from the account menu', async () => {
     if (url === '/api/auth/logout') {
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }
+    if (url === '/api/auth/change-password') {
+      return { ok: true, status: 200, json: async () => ({ message: 'Password berhasil diubah.' }) };
+    }
     return { ok: false, status: 404, json: async () => ({ message: 'Not found' }) };
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -793,8 +797,19 @@ test('opens account profile and logs out from the account menu', async () => {
   const profile = await screen.findByRole('dialog', { name: 'Profil Saya' });
   expect(profile.textContent).toContain('owner@kelolausaha.store');
   expect(profile.textContent).toContain('PLATFORM OWNER');
+  fireEvent.change(within(profile).getByLabelText('Password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.change(within(profile).getByLabelText('Ulangi password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.click(within(profile).getByRole('button', { name: 'Simpan password' }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    '/api/auth/change-password',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ currentPassword: '', newPassword: 'password baru 123' }),
+    }),
+  ));
+  expect(await within(profile).findByText('Password berhasil diubah.')).toBeDefined();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+  fireEvent.click(within(profile).getByRole('button', { name: 'Tutup' }));
   fireEvent.click(screen.getByRole('button', { name: 'Menu akun' }));
   fireEvent.click(screen.getByRole('button', { name: 'Keluar' }));
 
@@ -881,6 +896,8 @@ test('verifies email first, then creates a business with its selected modules', 
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani WAM' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());
@@ -888,8 +905,11 @@ test('verifies email first, then creates a business with its selected modules', 
   const request = JSON.parse(fetchMock.mock.calls[1][1].body);
   expect(request.registerAccount).toBe(true);
   expect(request.businessName).toBeUndefined();
+  expect(request.password).toBeUndefined();
   fireEvent.change(screen.getByLabelText('Kode OTP'), { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: /verifikasi email/i }));
+  const verifyCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/verify-otp');
+  expect(JSON.parse(verifyCall[1].body).password).toBe('password rani 123');
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Siapkan usaha Anda' })).toBeDefined());
   fireEvent.change(screen.getByLabelText('Nama usaha'), { target: { value: 'Toko Rani' } });
   fireEvent.change(screen.getByLabelText('Alamat usaha'), { target: { value: 'Jalan Merdeka 10, Bojonegoro' } });
@@ -909,7 +929,6 @@ test('verifies email first, then creates a business with its selected modules', 
   expect(screen.queryByRole('button', { name: 'Stok' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Semua Unit' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Input SPK' })).toBeNull();
-  const verifyCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/verify-otp');
   const setupCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/setup-business');
   expect(verifyCall).toBeDefined();
   expect(setupCall).toBeDefined();
@@ -918,6 +937,100 @@ test('verifies email first, then creates a business with its selected modules', 
   expect(setupPayload.businessAddress).toBe('Jalan Merdeka 10, Bojonegoro');
   expect(setupPayload.businessType).toBe('retail');
   expect(setupPayload.modules).not.toContain('customers');
+});
+
+test('logs in with the submitted email and password', async () => {
+  const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/auth/session') return { ok: false, status: 401, json: async () => ({}) };
+    if (url === '/api/auth/login') {
+      return {
+        ok: true,
+        json: async () => ({
+          user: {
+            id: 'login-owner',
+            name: 'Rani WAM',
+            email: 'rani@wam.co.id',
+            role: 'OWNER',
+            permissions: ['dashboard'],
+          },
+          business: {
+            id: 'company-retail',
+            name: 'Toko Rani',
+            slug: 'toko-rani',
+            type: 'retail',
+            modules: ['dashboard', 'pos'],
+          },
+        }),
+      };
+    }
+    if (url === '/api/team/members') return { ok: true, json: async () => ({ users: [] }) };
+    return { ok: true, json: async () => ({}) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('link', { name: 'Masuk' }));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password rani 123' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Masuk →' }));
+
+  expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeDefined();
+  const loginCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/login');
+  expect(JSON.parse(loginCall[1].body)).toEqual({
+    email: 'rani@wam.co.id',
+    password: 'password rani 123',
+  });
+});
+
+test('lets users request and complete a password reset with an email OTP', async () => {
+  const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/auth/session') return { ok: false, status: 401, json: async () => ({}) };
+    if (url === '/api/auth/request-password-reset') {
+      return { ok: true, json: async () => ({ message: 'Jika email terdaftar, kode reset dikirim.' }) };
+    }
+    if (url === '/api/auth/reset-password') {
+      return { ok: true, json: async () => ({ message: 'Password berhasil diubah. Silakan masuk.' }) };
+    }
+    return { ok: true, json: async () => ({}) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('link', { name: 'Masuk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lupa password?' }));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.click(screen.getByRole('button', { name: /kirim kode reset/i }));
+  await screen.findByRole('heading', { name: 'Buat password baru' });
+  fireEvent.change(screen.getByLabelText('Kode OTP'), { target: { value: '123456' } });
+  fireEvent.change(screen.getByLabelText('Password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password baru'), { target: { value: 'password baru 123' } });
+  fireEvent.click(screen.getByRole('button', { name: /Simpan password baru/ }));
+
+  expect(await screen.findByText('Password berhasil diubah. Silakan masuk.')).toBeDefined();
+  const resetCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/reset-password');
+  expect(JSON.parse(resetCall[1].body)).toEqual({
+    email: 'rani@wam.co.id',
+    otp: '123456',
+    password: 'password baru 123',
+  });
+});
+
+test('lets an Admin create a user with an initial password in the workspace', async () => {
+  render(<App />);
+  openOwnerPreview();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
+    target: { value: 'user-4' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'User Management' }));
+  await screen.findByRole('heading', { name: 'Manajemen karyawan' });
+
+  fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Dewi Admin' } });
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dewi@example.test' } });
+  fireEvent.change(screen.getByLabelText(/Password awal/), { target: { value: 'password dewi 123' } });
+  fireEvent.click(screen.getByRole('button', { name: /Buat pengguna/ }));
+
+  expect(await screen.findByText('dewi@example.test')).toBeDefined();
+  expect(screen.getByRole('status').textContent).toContain('Pengguna Dewi Admin berhasil dibuat');
 });
 
 test('creates an employee registration link through the server', async () => {
@@ -971,6 +1084,8 @@ test('does not show the OTP step when the email service rejects a request', asyn
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani WAM' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
   expect((await screen.findByRole('alert')).textContent).toContain('Email tidak dapat dikirim.');
@@ -990,6 +1105,8 @@ test('opens the employee registration form from an invite link', async () => {
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Karyawan' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
 
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -1014,6 +1131,8 @@ test('shows pending approval after employee OTP verification without opening a s
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Karyawan' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@wam.co.id' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password rani 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password rani 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());
   fireEvent.change(screen.getByLabelText('Kode OTP'), { target: { value: '123456' } });
@@ -1348,6 +1467,8 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByLabelText('Nama lengkap'), { target: { value: 'Rani Cafe' } });
   fireEvent.change(screen.getByLabelText('Nomor HP'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'rani@cafe.test' } });
+  fireEvent.change(screen.getByLabelText(/Password \(min. 12 karakter\)/), { target: { value: 'password cafe 123' } });
+  fireEvent.change(screen.getByLabelText('Ulangi password'), { target: { value: 'password cafe 123' } });
   fireEvent.click(screen.getByRole('button', { name: /kirim kode otp/i }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Cek email Anda' })).toBeDefined());
   fireEvent.change(screen.getByLabelText('Kode OTP'), { target: { value: '123456' } });

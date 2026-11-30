@@ -30,6 +30,7 @@ import { addCalendarMonths, getBranchAddon, getPlan, plans, branchAddons, subscr
 import { resolveTenantSlug, slugifyBusinessName, workspaceUrlFor } from './tenant-domain.js';
 import { createWorkspaceOperationsRouter } from './workspace-operations.js';
 import { processInboundSupportEmail } from './support-email.js';
+import { hashPassword, isValidPassword, verifyPassword } from './passwords.js';
 import {
   notifySupportTicketCreated,
   notifySupportTicketUpdated,
@@ -72,7 +73,7 @@ const permissionSets = {
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
-  ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
+  ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
   SALES: ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'],
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
@@ -301,7 +302,7 @@ function requireActiveTenant(req, res, next) {
 }
 
 function requestOtpLimit(req, res, next) {
-  const key = `${req.ip}:${String(req.body.email || '').toLowerCase()}`;
+  const key = `${req.path}:${req.ip}:${String(req.body.email || '').toLowerCase()}`;
   const now = Date.now();
   const current = otpRateLimits.get(key);
   if (current && current.expiresAt > now && current.count >= 5) {
@@ -313,11 +314,12 @@ function requestOtpLimit(req, res, next) {
   next();
 }
 
-async function sendOtpEmail(email, otp) {
+async function sendOtpEmail(email, otp, purpose = 'verification') {
   const smtpUser = configuredSmtpUser();
   if (!process.env.SMTP_HOST || !smtpUser || !process.env.SMTP_PASSWORD) {
     throw new Error('SMTP belum dikonfigurasi untuk pengiriman OTP.');
   }
+  const action = purpose === 'password_reset' ? 'mengatur ulang kata sandi' : 'verifikasi keamanan';
   const transport = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT) || 587,
@@ -327,10 +329,10 @@ async function sendOtpEmail(email, otp) {
   await transport.sendMail({
     from: process.env.SMTP_FROM || smtpUser,
     to: email,
-    subject: `Kode Verifikasi Keamanan Anda: ${otp}`,
+    subject: `Kode OTP untuk ${action}: ${otp}`,
     text: `Yth. Pengguna,
 
-Kami menerima permintaan verifikasi keamanan untuk akun Anda. Silakan masukkan kode One-Time Password (OTP) di bawah ini pada halaman verifikasi untuk melanjutkan:
+Kami menerima permintaan ${action} untuk akun Anda. Silakan masukkan kode One-Time Password (OTP) di bawah ini pada halaman aplikasi:
 
 ${otp}
 
@@ -343,13 +345,13 @@ Hormat kami,
 Tim Keamanan & Layanan Pelanggan`,
     html: `<div style="font-family:Arial,sans-serif;color:#26352e;line-height:1.6;max-width:600px;margin:0 auto">
       <p>Yth. Pengguna,</p>
-      <p>Kami menerima permintaan verifikasi keamanan untuk akun Anda. Silakan masukkan kode <em>One-Time Password</em> (OTP) di bawah ini pada halaman verifikasi untuk melanjutkan:</p>
+      <p>Kami menerima permintaan ${action} untuk akun Anda. Silakan masukkan kode <em>One-Time Password</em> (OTP) di bawah ini pada halaman aplikasi:</p>
       <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#b42332">${otp}</p>
       <p><strong>Informasi Penting:</strong></p>
       <ul>
         <li><strong>Masa Berlaku:</strong> Kode ini hanya berlaku selama <strong>10 menit</strong> sejak pesan ini dikirimkan.</li>
         <li><strong>Kerahasiaan:</strong> Kode OTP bersifat pribadi dan rahasia. Jangan berikan kode ini kepada siapa pun, termasuk staf atau pihak yang mengaku sebagai perwakilan resmi kami.</li>
-        <li><strong>Keamanan Akun:</strong> Apabila Anda tidak merasa mengajukan permintaan verifikasi ini, segera abaikan email ini dan disarankan untuk mengganti kata sandi akun Anda demi keamanan.</li>
+        <li><strong>Keamanan Akun:</strong> Apabila Anda tidak merasa mengajukan permintaan ini, abaikan email ini dan jangan berikan kode OTP kepada siapa pun.</li>
       </ul>
       <p>Hormat kami,<br><strong>Tim Keamanan &amp; Layanan Pelanggan</strong></p>
     </div>`,
@@ -532,6 +534,58 @@ app.use('/api/workspace/operations', createWorkspaceOperationsRouter({
   privateAttendanceDirectory, fileTypeFromBuffer,
 }));
 
+app.post('/api/auth/login', requestOtpLimit, async (req, res, next) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = req.body.password;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || typeof password !== 'string' || password.length > 128) {
+    return res.status(400).json({ message: 'Email atau password tidak valid.' });
+  }
+  try {
+    const result = await pool.query(
+      `SELECT u.id, u.company_id, u.name, u.email, u.phone, u.role,
+              u.permissions, u.active, u.approval_status, u.password_hash,
+              c.slug AS company_slug
+       FROM users u
+       LEFT JOIN companies c ON c.id = u.company_id
+       WHERE u.email = $1`,
+      [email],
+    );
+    const user = result.rows[0];
+    if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+      return res.status(401).json({ message: 'Email atau password salah. Akun lama dapat masuk menggunakan OTP.' });
+    }
+    if (!user.active) {
+      return res.status(403).json({
+        message: user.approval_status === 'pending'
+          ? 'Pendaftaran Anda masih menunggu persetujuan Owner atau Super Admin.'
+          : 'Akun ini tidak aktif. Hubungi Owner atau Super Admin workspace.',
+      });
+    }
+    const tenantSlug = await requestTenantSlug(req);
+    if (tenantSlug && user.company_slug !== tenantSlug) {
+      return res.status(403).json({ message: 'Akun ini tidak terdaftar pada workspace usaha tersebut.' });
+    }
+    const business = user.company_id
+      ? (await pool.query('SELECT * FROM companies WHERE id = $1', [user.company_id])).rows[0]
+      : null;
+    const sessionToken = randomBytes(32).toString('base64url');
+    await pool.query(
+      `INSERT INTO sessions (token_hash, user_id, expires_at)
+       VALUES ($1, $2, now() + ($3 * interval '1 hour'))`,
+      [hash(sessionToken), user.id, SESSION_HOURS],
+    );
+    setSessionCookie(res, sessionToken);
+    const { password_hash: passwordHash, ...safeUser } = user;
+    return res.json({
+      user: safeUser,
+      ...(business ? { business: publicBusiness(business, req) } : {}),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.post('/api/auth/request-otp', requestOtpLimit, async (req, res, next) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -665,6 +719,10 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
       await client.query('COMMIT');
       return res.status(400).json({ message: 'Kode OTP salah atau sudah kedaluwarsa.' });
     }
+    if (challenge.payload?.purpose === 'password_reset') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Kode OTP ini hanya dapat digunakan untuk mengatur ulang password.' });
+    }
 
     let userResult = await client.query(
       `SELECT id, company_id, name, email, role, permissions, active, approval_status
@@ -672,6 +730,17 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
       [email],
     );
     let user = userResult.rows[0];
+    const needsNewPassword = !user && Boolean(
+      challenge.payload?.registration
+      || challenge.payload?.inviteToken
+      || challenge.payload?.isPlatformOwner
+      || challenge.payload?.businessName,
+    );
+    if (needsNewPassword && !isValidPassword(req.body.password)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+    }
+    const newPasswordHash = needsNewPassword ? await hashPassword(req.body.password) : null;
     let business;
     let pendingApproval = false;
     let invite;
@@ -718,9 +787,9 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
     }
     if (!user && payload.isPlatformOwner) {
       const result = await client.query(
-        `INSERT INTO users (name, email, role, permissions)
-         VALUES ($1, $2, 'PLATFORM_OWNER', $3) RETURNING id, company_id, name, email, role, permissions`,
-        [payload.name || 'Owner KelolaUsaha.store', email, JSON.stringify(permissionSets.PLATFORM_OWNER)],
+        `INSERT INTO users (name, email, role, permissions, password_hash)
+         VALUES ($1, $2, 'PLATFORM_OWNER', $3, $4) RETURNING id, company_id, name, email, role, permissions`,
+        [payload.name || 'Owner KelolaUsaha.store', email, JSON.stringify(permissionSets.PLATFORM_OWNER), newPasswordHash],
       );
       user = result.rows[0];
     } else if (!user && payload.inviteToken) {
@@ -733,8 +802,8 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
       const result = await client.query(
         `INSERT INTO users (
            company_id, branch_id, name, email, phone, role, permissions,
-           industry_role, industry_permissions, active, approval_status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, 'pending')
+           industry_role, industry_permissions, active, approval_status, password_hash
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, 'pending', $10)
          RETURNING id, company_id, name, email, role, permissions, industry_role, industry_permissions`,
         [
           invite.company_id,
@@ -748,6 +817,7 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
           ),
           invite.industry_role,
           JSON.stringify(invite.industry_permissions || []),
+          newPasswordHash,
         ],
       );
       user = result.rows[0];
@@ -768,8 +838,8 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
       );
       const result = await client.query(
         `INSERT INTO users (
-           company_id, branch_id, name, email, phone, role, permissions, active, approval_status
-         ) VALUES ($1, $2, $3, $4, $5, 'SALES', $6, false, 'pending')
+           company_id, branch_id, name, email, phone, role, permissions, active, approval_status, password_hash
+         ) VALUES ($1, $2, $3, $4, $5, 'SALES', $6, false, 'pending', $7)
          RETURNING id, company_id, name, email, role, permissions`,
         [
           companyResult.rows[0].id,
@@ -778,16 +848,17 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
           email,
           payload.phone,
           JSON.stringify(permissionSets.SALES),
+          newPasswordHash,
         ],
       );
       user = result.rows[0];
       pendingApproval = true;
     } else if (!user && payload.registration && !payload.businessName) {
       const result = await client.query(
-        `INSERT INTO users (name, email, phone, role, permissions)
-         VALUES ($1, $2, $3, 'OWNER', $4)
+        `INSERT INTO users (name, email, phone, role, permissions, password_hash)
+         VALUES ($1, $2, $3, 'OWNER', $4, $5)
          RETURNING id, company_id, name, email, role, permissions`,
-        [payload.name, email, payload.phone, JSON.stringify(permissionSets.OWNER)],
+        [payload.name, email, payload.phone, JSON.stringify(permissionSets.OWNER), newPasswordHash],
       );
       user = result.rows[0];
     } else if (!user && payload.businessName) {
@@ -810,10 +881,10 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
         [business.id],
       );
       const result = await client.query(
-        `INSERT INTO users (company_id, branch_id, name, email, phone, role, permissions)
-         VALUES ($1, $2, $3, $4, $5, 'OWNER', $6)
+        `INSERT INTO users (company_id, branch_id, name, email, phone, role, permissions, password_hash)
+         VALUES ($1, $2, $3, $4, $5, 'OWNER', $6, $7)
          RETURNING id, company_id, name, email, role, permissions`,
-          [business.id, branchResult.rows[0].id, payload.name, email, payload.phone, JSON.stringify(permissionSets.OWNER)],
+          [business.id, branchResult.rows[0].id, payload.name, email, payload.phone, JSON.stringify(permissionSets.OWNER), newPasswordHash],
       );
       user = result.rows[0];
     } else if (!user) {
@@ -844,6 +915,141 @@ app.post('/api/auth/verify-otp', async (req, res, next) => {
       user: { ...user, permissions: user.permissions },
       ...(business ? { business: publicBusiness(business, req) } : {}),
     });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    return next(error);
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/auth/request-password-reset', requestOtpLimit, async (req, res, next) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ message: 'Alamat email tidak valid.' });
+  }
+  if (!process.env.SESSION_SECRET) {
+    return res.status(503).json({ message: 'Layanan reset password belum dikonfigurasi.' });
+  }
+  if (!process.env.SMTP_HOST || !configuredSmtpUser() || !process.env.SMTP_PASSWORD) {
+    return res.status(503).json({ message: 'Layanan reset password belum dikonfigurasi.' });
+  }
+  try {
+    const user = await pool.query(
+      'SELECT id FROM users WHERE email = $1 AND active = true',
+      [email],
+    );
+    if (user.rowCount) {
+      const otp = `${randomInt(0, 1000000)}`.padStart(6, '0');
+      await pool.query(
+        `UPDATE password_reset_challenges
+         SET consumed_at = now()
+         WHERE email = $1 AND consumed_at IS NULL`,
+        [email],
+      );
+      const challenge = await pool.query(
+        `INSERT INTO password_reset_challenges (email, otp_hash, expires_at)
+         VALUES ($1, $2, now() + interval '10 minutes')
+         RETURNING id`,
+        [email, otpHash(email, otp)],
+      );
+      try {
+        await sendOtpEmail(email, otp, 'password_reset');
+      } catch (error) {
+        await pool.query('DELETE FROM password_reset_challenges WHERE id = $1', [challenge.rows[0].id]);
+        throw error;
+      }
+    }
+    return res.json({ message: 'Jika email terdaftar, kode reset akan dikirim ke email tersebut.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res, next) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const otp = String(req.body.otp || '');
+  const password = req.body.password;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ message: 'Email atau kode OTP tidak valid.' });
+  }
+  if (!isValidPassword(password)) {
+    return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT * FROM password_reset_challenges
+       WHERE email = $1 AND consumed_at IS NULL
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+      [email],
+    );
+    const challenge = result.rows[0];
+    if (!challenge || new Date(challenge.expires_at) <= new Date() || challenge.attempts >= 5) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Kode OTP salah atau sudah kedaluwarsa.' });
+    }
+    if (!constantTimeEqual(challenge.otp_hash, otpHash(email, otp))) {
+      await client.query(
+        'UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE id = $1',
+        [challenge.id],
+      );
+      await client.query('COMMIT');
+      return res.status(400).json({ message: 'Kode OTP salah atau sudah kedaluwarsa.' });
+    }
+    const userResult = await client.query(
+      'SELECT id FROM users WHERE email = $1 AND active = true FOR UPDATE',
+      [email],
+    );
+    if (!userResult.rowCount) {
+      await client.query('UPDATE password_reset_challenges SET consumed_at = now() WHERE id = $1', [challenge.id]);
+      await client.query('COMMIT');
+      return res.status(400).json({ message: 'Kode OTP salah atau sudah kedaluwarsa.' });
+    }
+    const passwordHash = await hashPassword(password);
+    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, userResult.rows[0].id]);
+    await client.query(
+      'UPDATE password_reset_challenges SET consumed_at = now() WHERE email = $1 AND consumed_at IS NULL',
+      [email],
+    );
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [userResult.rows[0].id]);
+    await client.query('COMMIT');
+    return res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    return next(error);
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/auth/change-password', authenticate, async (req, res, next) => {
+  const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = req.body.newPassword;
+  if (!isValidPassword(newPassword)) {
+    return res.status(400).json({ message: 'Password baru wajib terdiri dari 12 sampai 128 karakter.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      'SELECT password_hash FROM users WHERE id = $1 FOR UPDATE',
+      [req.user.id],
+    );
+    const currentHash = result.rows[0]?.password_hash;
+    if (currentHash && !(await verifyPassword(currentPassword, currentHash))) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Password saat ini tidak sesuai.' });
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, req.user.id]);
+    await client.query(
+      'DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2',
+      [req.user.id, hash(cookieValue(req, 'ku_session') || '')],
+    );
+    await client.query('COMMIT');
+    return res.json({ message: 'Password berhasil diubah.' });
   } catch (error) {
     await client.query('ROLLBACK');
     return next(error);
@@ -956,6 +1162,89 @@ app.post('/api/auth/logout', authenticate, async (req, res, next) => {
   }
 });
 
+app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER ADMIN'), requirePermission('userManage'), requireTenant, requireActiveTenant, async (req, res, next) => {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const phone = String(req.body.phone || '').trim();
+  const role = String(req.body.role || '');
+  let branchId = req.body.branchId ? String(req.body.branchId) : null;
+  const allowedRoles = req.user.role === 'OWNER'
+    ? ['SUPER ADMIN', ...operationalTeamRoles]
+    : operationalTeamRoles;
+  if (!name || name.length > 120
+    || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || phone.length > 40
+    || !isValidPassword(req.body.password)
+    || !allowedRoles.includes(role)
+    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
+    return res.status(400).json({ message: 'Data pengguna, peran, atau password tidak valid.' });
+  }
+  try {
+    const existing = await pool.query('SELECT 1 FROM users WHERE email = $1', [email]);
+    if (existing.rowCount) return res.status(409).json({ message: 'Email tersebut sudah terdaftar.' });
+    if (branchId) {
+      const branch = await pool.query(
+        'SELECT id FROM business_branches WHERE id = $1 AND company_id = $2 AND active = true',
+        [branchId, req.user.company_id],
+      );
+      if (!branch.rowCount) return res.status(404).json({ message: 'Cabang tidak ditemukan.' });
+    } else {
+      const primaryBranch = await pool.query(
+        'SELECT id FROM business_branches WHERE company_id = $1 AND is_primary = true AND active = true',
+        [req.user.company_id],
+      );
+      branchId = primaryBranch.rows[0]?.id || null;
+    }
+    const permissions = filterPermissionsForBusiness(
+      permissionSets[role] || [],
+      req.user.business_type,
+      req.user.modules,
+    );
+    const safePermissions = role === 'SUPER ADMIN'
+      ? permissions.filter((permission) => !superAdminRestrictedPermissions.has(permission))
+      : permissions;
+    const passwordHash = await hashPassword(req.body.password);
+    const result = await pool.query(
+      `INSERT INTO users (
+         company_id, branch_id, name, email, phone, role, permissions, password_hash,
+         active, approval_status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, 'approved')
+       RETURNING id, company_id, branch_id, name, email, phone, role, permissions,
+                 active, approval_status AS "approvalStatus", created_at AS "createdAt"`,
+      [
+        req.user.company_id,
+        branchId,
+        name,
+        email,
+        phone || null,
+        role,
+        JSON.stringify(safePermissions),
+        passwordHash,
+      ],
+    );
+    const branch = branchId
+      ? await pool.query('SELECT name FROM business_branches WHERE id = $1', [branchId])
+      : { rows: [] };
+    return res.status(201).json({
+      user: {
+        ...result.rows[0],
+        branchName: branch.rows[0]?.name || null,
+        permissions: filterPermissionsForBusiness(
+          result.rows[0].permissions,
+          req.user.business_type,
+          req.user.modules,
+        ),
+      },
+    });
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ message: 'Email tersebut sudah terdaftar.' });
+    }
+    return next(error);
+  }
+});
+
 app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'), requireTenant, requireActiveTenant, async (req, res, next) => {
   const role = String(req.body.role || '');
   const industryRole = String(req.body.industryRole || '').trim();
@@ -1016,7 +1305,7 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   }
 });
 
-app.get('/api/team/members', authenticate, requireRole('OWNER', 'SUPER ADMIN', 'HRD'), requireTenant, requireActiveTenant, async (req, res, next) => {
+app.get('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER ADMIN', 'HRD'), requireTenant, requireActiveTenant, async (req, res, next) => {
   try {
     const isHrdDirectory = req.user.role === 'HRD';
     const memberColumns = isHrdDirectory

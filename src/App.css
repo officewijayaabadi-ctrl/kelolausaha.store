@@ -237,41 +237,48 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .progress-track span { display: block; width: 68%; height: 100%; border-radius: inherit; background: #39845d; }
 .target-card > small { display: block; margin-top: 7px; color: #8a9790; font-size: 9px; }
 
-.form-page { max-width: 1260px; }
+.form-page { max-width: 920px; }
 .form-heading { align-items: center; margin-bottom: 20px; }
-.spk-form { overflow: hidden; border: 1px solid #e7ece9; border-radius: 9px; background: #fff; box-shadow: 0 2px 6px #19302308; }
-.form-section { padding: 20px 22px 22px; border-bottom: 1px solid #edf1ee; }
-.section-title { display: flex; align-items: center; gap: 11px; margin-bottom: 17px; }
+.spk-form { display: grid; gap: 14px; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.spk-form .form-section { padding: 24px 26px; border: 1px solid #e5ebe7; border-radius: 12px; background: #fff; box-shadow: 0 2px 7px #19302308; }
+.spk-form .section-title { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .section-number { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border-radius: 8px; color: #28734e; background: #edf7ef; font-size: 10px; font-weight: 700; }
-.section-title h2 { color: #2a3a31; font-size: 12px; font-weight: 700; }
-.section-title p { margin-top: 4px; color: #8b9690; font-size: 9px; }
+.spk-form .section-title h2 { color: #2a3a31; font-size: 16px; font-weight: 700; }
+.spk-form .section-title p { margin-top: 5px; color: #7d8982; font-size: 12px; }
 .form-grid { display: grid; gap: 14px 15px; }
 .four-columns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.field { display: flex; min-width: 0; flex-direction: column; gap: 7px; color: #56655c; font-size: 10px; font-weight: 600; }
+.spk-form .four-columns { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.spk-form .field { display: flex; min-width: 0; flex-direction: column; gap: 9px; color: #35463b; font-size: 13px; font-weight: 600; }
 .field i, .form-footer > span i { color: #d36a56; font-style: normal; }
 .field input, .field select, .table-tools input { width: 100%; height: 35px; min-width: 0; padding: 0 10px; border: 1px solid #e1e8e3; border-radius: 5px; outline: 0; color: #35463b; background: #fff; font-size: 10px; font-weight: 400; }
+.spk-form .field input, .spk-form .field select { height: 46px; padding: 0 12px; border-color: #dfe6e1; border-radius: 8px; font-size: 14px; }
+.spk-form .field input:read-only { color: #69766e; background: #f7f9f7; }
 .field input::placeholder, .table-tools input::placeholder { color: #a8b1ac; }
 .field input:focus, .field select:focus, .table-tools input:focus { border-color: #73ad8a; box-shadow: 0 0 0 2px #dcefe2; }
 .field input:disabled { color: #64736a; background: #f7f9f7; }
 .input-prefix { display: flex; height: 35px; overflow: hidden; border: 1px solid #e1e8e3; border-radius: 5px; }
+.spk-form .input-prefix { height: 46px; border-color: #dfe6e1; border-radius: 8px; }
 .input-prefix:focus-within { border-color: #73ad8a; box-shadow: 0 0 0 2px #dcefe2; }
 .input-prefix > span { display: grid; width: 34px; flex: 0 0 auto; place-items: center; border-right: 1px solid #e7ece9; color: #829087; background: #f8faf8; font-size: 9px; font-weight: 500; }
 .input-prefix input { height: auto; border: 0; border-radius: 0; box-shadow: none !important; }
+.spk-form .input-prefix input { height: auto; border: 0; border-radius: 0; font-size: 14px; }
 .payment-toggle { display: inline-flex; gap: 3px; margin: 0 0 15px 41px; padding: 3px; border-radius: 6px; background: #f2f5f3; }
 .payment-toggle button { padding: 7px 12px; border: 0; border-radius: 4px; color: #7d8982; background: transparent; font-size: 9px; }
 .payment-toggle button.selected { color: #266d4a; background: #fff; box-shadow: 0 1px 3px #1c35230d; font-weight: 600; }
+.spk-form .payment-toggle { gap: 5px; margin: 0 0 18px; padding: 4px; border-radius: 8px; }
+.spk-form .payment-toggle button { min-height: 40px; padding: 0 14px; border-radius: 6px; font-size: 12px; }
 .payment-fields { align-items: start; }
-.upload-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-left: 41px; }
-.upload-box { position: relative; display: flex; min-height: 66px; align-items: center; gap: 9px; padding: 10px; border: 1px dashed #d4dfd8; border-radius: 6px; background: #fbfcfb; cursor: pointer; }
+.upload-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-left: 0; }
+.upload-box { position: relative; display: flex; min-height: 72px; align-items: center; gap: 12px; padding: 13px 15px; border: 1px dashed #d4dfd8; border-radius: 8px; background: #fbfcfb; cursor: pointer; }
 .upload-box:hover { border-color: #76a98a; background: #f7fbf8; }
 .upload-box input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .upload-symbol { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 6px; color: #568466; background: #edf5ef; font-size: 15px; }
 .upload-box > span:nth-of-type(2) { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
-.upload-box strong { color: #4a5b50; font-size: 9px; }
-.upload-box small { color: #99a39d; font-size: 8px; white-space: nowrap; }
-.upload-action { margin-left: auto; color: #32744f; font-size: 8px; font-weight: 600; white-space: nowrap; }
-.form-footer { display: flex; min-height: 65px; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 22px; background: #fbfcfb; }
-.form-footer > span { color: #8a9690; font-size: 9px; }
+.upload-box strong { color: #4a5b50; font-size: 12px; }
+.upload-box small { color: #89958e; font-size: 11px; white-space: nowrap; }
+.upload-action { margin-left: auto; color: #32744f; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.spk-form .form-footer { display: flex; min-height: 72px; align-items: center; justify-content: space-between; gap: 15px; padding: 14px 18px; border: 1px solid #e5ebe7; border-radius: 12px; background: #fff; box-shadow: 0 2px 7px #19302308; }
+.spk-form .form-footer > span { color: #77847c; font-size: 12px; }
 .form-footer > div { display: flex; gap: 8px; }
 .notice { margin-bottom: 16px; padding: 11px 14px; border: 1px solid #cde7d3; border-radius: 6px; color: #286541; background: #f0f9f1; font-size: 11px; }
 .full-table { margin-top: 7px; }
@@ -379,6 +386,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .upload-grid { margin-left: 0; }
   .payment-toggle { margin-left: 0; }
   .form-footer { align-items: flex-start; flex-direction: column; padding: 14px; }
+  .spk-form .form-footer { align-items: flex-start; flex-direction: column; padding: 14px; }
   .form-footer > div { width: 100%; }
   .form-footer .button { flex: 1; padding: 0 8px; font-size: 10px; }
   .table-heading { align-items: flex-start; }
@@ -703,8 +711,17 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .invite-form { display: flex; align-items: end; gap: 12px; margin-top: 18px; }
 .invite-form .field { width: min(260px, 100%); }
 .invite-form .button { min-height: 36px; }
+.create-user-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.create-user-form .field { width: 100%; }
+.create-user-form .button { justify-self: start; }
 .invite-link-field { display: grid; gap: 7px; margin-top: 16px; color: #52645a; font-size: 9px; font-weight: 600; }
 .invite-link-field input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #dfe9e1; border-radius: 6px; color: #42644e; background: #f8fbf8; font-size: 10px; }
+.account-password-form { display: grid; gap: 12px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #edf1ee; }
+.account-password-form h3 { color: #2a3a31; font-size: 14px; }
+.account-password-form > p { margin-top: -6px; color: #7d8982; font-size: 10px; line-height: 1.5; }
+.account-password-form .auth-field { font-size: 11px; }
+.account-password-form .auth-field input { height: 40px; }
+.account-password-form .button { justify-self: start; }
 
 @media (max-width: 700px) {
   .structure-list { grid-template-columns: 1fr; }
@@ -712,6 +729,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .invite-form { align-items: stretch; flex-direction: column; }
   .invite-form .field { width: 100%; }
   .invite-form .button { justify-content: center; }
+  .create-user-form { grid-template-columns: 1fr; }
+  .create-user-form .button { justify-self: stretch; }
 }
 
 .nav-section { display: grid; gap: 4px; }

@@ -121,6 +121,7 @@ const roleMenus = {
     ['Leasing', '▣'],
     ['Dokumen', '▤'],
     ['Verifikasi SPK', '✓'],
+    ['User Management', '♙'],
   ],
   SALES: [
     ['Dashboard', '▦'],
@@ -214,7 +215,7 @@ const rolePermissions = {
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
   'KEPALA TOKO': ['dashboard', 'attendanceView'],
-  ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
+  ADMIN: ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'attendanceView', 'deliveryScheduleManage', 'waybillManage'],
   SALES: ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'],
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
@@ -817,6 +818,10 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
   const [submitting, setSubmitting] = useState(false);
   const [email, setEmail] = useState('');
   const [otpPayload, setOtpPayload] = useState(null);
+  const [registrationPassword, setRegistrationPassword] = useState('');
+  const [otpLogin, setOtpLogin] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState(false);
+  const [resetOtpSent, setResetOtpSent] = useState(false);
   const isRegister = mode === 'register';
   const inviteToken = new URLSearchParams(window.location.search).get('invite') ?? '';
   const isEmployeeInvite = isRegister && Boolean(inviteToken);
@@ -863,6 +868,16 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
     setSubmitting(true);
     const formData = otpRequested ? null : new FormData(event.currentTarget.form ?? event.currentTarget);
     const emailAddress = formData?.get('email') || email;
+    if (isRegister && formData) {
+      const password = String(formData.get('password') || '');
+      if (password !== String(formData.get('passwordConfirmation') || '')) {
+        setMessage('Konfirmasi password tidak sama.');
+        setMessageIsError(true);
+        setSubmitting(false);
+        return;
+      }
+      setRegistrationPassword(password);
+    }
     const payload = otpRequested ? otpPayload : {
       email: emailAddress,
       ...(isRegister ? {
@@ -905,7 +920,12 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, inviteToken: inviteToken || undefined }),
+        body: JSON.stringify({
+          email,
+          otp,
+          inviteToken: inviteToken || undefined,
+          ...(isRegister || isEmployeeInvite ? { password: registrationPassword } : {}),
+        }),
       });
       if (!response.ok) {
         setMessage(await getApiError(response, 'Kode OTP salah atau sudah kedaluwarsa.'));
@@ -925,9 +945,116 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
         setMessageIsError(true);
         return;
       }
+      setRegistrationPassword('');
       onAuthenticated(result, otpPayload);
     } catch {
       setMessage('Layanan verifikasi tidak tersedia. Silakan coba lagi.');
+      setMessageIsError(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasswordLogin = async (event) => {
+    event.preventDefault();
+    setMessage('');
+    setMessageIsError(false);
+    setSubmitting(true);
+    const formData = new FormData(event.currentTarget);
+    const emailAddress = String(formData.get('email') || '').trim().toLowerCase();
+    setEmail(emailAddress);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailAddress,
+          password: formData.get('password'),
+        }),
+      });
+      if (!response.ok) {
+        setMessage(await getApiError(response, 'Email atau password salah.'));
+        setMessageIsError(true);
+        return;
+      }
+      const result = await response.json();
+      if (!result.user?.id || !result.user?.role) {
+        throw new Error('Respons autentikasi server tidak lengkap.');
+      }
+      onAuthenticated(result);
+    } catch (error) {
+      setMessage(error.message || 'Layanan login tidak tersedia. Silakan coba lagi.');
+      setMessageIsError(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const requestPasswordReset = async (event) => {
+    event.preventDefault();
+    setMessage('');
+    setMessageIsError(false);
+    setSubmitting(true);
+    const form = event.currentTarget.form || event.currentTarget;
+    const emailAddress = String(new FormData(form).get('email') || email).trim().toLowerCase();
+    setEmail(emailAddress);
+    try {
+      const response = await fetch('/api/auth/request-password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailAddress }),
+      });
+      if (!response.ok) {
+        setMessage(await getApiError(response, 'Kode reset tidak dapat dikirim.'));
+        setMessageIsError(true);
+        return;
+      }
+      const result = await response.json();
+      setResetOtpSent(true);
+      setMessage(result.message || 'Jika email terdaftar, kode reset akan dikirim ke email tersebut.');
+    } catch {
+      setMessage('Layanan reset password tidak tersedia. Silakan coba lagi.');
+      setMessageIsError(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resetPassword = async (event) => {
+    event.preventDefault();
+    setMessage('');
+    setMessageIsError(false);
+    setSubmitting(true);
+    const formData = new FormData(event.currentTarget);
+    const password = String(formData.get('password') || '');
+    if (password !== String(formData.get('passwordConfirmation') || '')) {
+      setMessage('Konfirmasi password tidak sama.');
+      setMessageIsError(true);
+      setSubmitting(false);
+      return;
+    }
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          otp: formData.get('otp'),
+          password,
+        }),
+      });
+      if (!response.ok) {
+        setMessage(await getApiError(response, 'Password tidak dapat diatur ulang.'));
+        setMessageIsError(true);
+        return;
+      }
+      const result = await response.json();
+      setForgotPassword(false);
+      setResetOtpSent(false);
+      setOtpLogin(false);
+      setMessage(result.message || 'Password berhasil diubah. Silakan masuk.');
+    } catch {
+      setMessage('Layanan reset password tidak tersedia. Silakan coba lagi.');
       setMessageIsError(true);
     } finally {
       setSubmitting(false);
@@ -965,35 +1092,47 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
         <div className="auth-form-side">
           <div className="auth-mobile-brand">{brandMark}<strong>{brandName}</strong></div>
           <div className="auth-form-wrap" key={`${mode}-${otpRequested}-${isEmployeeInvite}`}>
-            <div className="auth-welcome-icon">{otpRequested ? '✉' : isRegister ? '✳' : '↗'}</div>
-            <span className="auth-overline">{otpRequested ? 'VERIFIKASI EMAIL' : isRegister ? 'MULAI KELOLA USAHA' : 'SELAMAT DATANG KEMBALI'}</span>
+            <div className="auth-welcome-icon">{otpRequested || resetOtpSent ? '✉' : forgotPassword ? '⌑' : isRegister ? '✳' : '↗'}</div>
+            <span className="auth-overline">{otpRequested || resetOtpSent ? 'VERIFIKASI EMAIL' : forgotPassword ? 'PEMULIHAN AKUN' : isRegister ? 'MULAI KELOLA USAHA' : 'SELAMAT DATANG KEMBALI'}</span>
             <h2>{otpRequested
               ? 'Cek email Anda'
-              : isTenantRegistration || isEmployeeInvite
-                ? 'Daftar sebagai karyawan'
-                : isRegister
-                  ? 'Buat workspace usaha'
-                  : isTenantWorkspace
-                    ? `Masuk ke ${tenantBrandName}`
-                    : 'Masuk ke akun'}</h2>
+              : forgotPassword
+                ? resetOtpSent ? 'Buat password baru' : 'Lupa password?'
+                : isTenantRegistration || isEmployeeInvite
+                  ? 'Daftar sebagai karyawan'
+                  : isRegister
+                    ? 'Buat workspace usaha'
+                    : isTenantWorkspace
+                      ? `Masuk ke ${tenantBrandName}`
+                      : 'Masuk ke akun'}</h2>
             <p className="auth-description">{otpRequested
               ? <>Masukkan kode OTP 6 digit yang dikirim ke <strong>{email}</strong>.</>
-              : isEmployeeInvite || isTenantRegistration
-                ? `Lengkapi data diri untuk bergabung ke workspace ${tenantBrandName}. Pendaftaran menunggu persetujuan Owner atau Super Admin.`
-                : isRegister
-                  ? 'Verifikasi email terlebih dahulu. Setelah itu, Anda dapat mengisi data usaha dan menyiapkan workspace.'
-                  : isTenantWorkspace
-                    ? `Masuk ke akun workspace ${tenantBrandName}. Kami akan mengirim kode OTP untuk verifikasi.`
-                    : 'Masuk dengan email. Kami akan mengirim kode OTP untuk verifikasi.'}</p>
+              : forgotPassword
+                ? resetOtpSent
+                  ? <>Masukkan kode OTP dari email <strong>{email}</strong> dan password baru.</>
+                  : 'Masukkan email akun Anda. Kami akan mengirim kode untuk mengatur ulang password.'
+                : isEmployeeInvite || isTenantRegistration
+                  ? `Lengkapi data diri untuk bergabung ke workspace ${tenantBrandName}. Pendaftaran menunggu persetujuan Owner atau Super Admin.`
+                  : isRegister
+                    ? 'Verifikasi email dan buat password untuk akun baru Anda.'
+                    : isTenantWorkspace
+                      ? `Masuk ke akun workspace ${tenantBrandName} menggunakan email dan password.`
+                      : 'Masuk menggunakan email dan password. Akun lama tetap bisa masuk dengan OTP.'}</p>
             {tenantBrandError && <div className="auth-message" role="status">{tenantBrandError}</div>}
 
-            {!otpRequested && <div className="auth-tabs" aria-label="Masuk atau daftar">
+            {!otpRequested && !forgotPassword && <div className="auth-tabs" aria-label="Masuk atau daftar">
               <a aria-current={!isRegister ? 'page' : undefined} className={!isRegister ? 'selected' : ''} href="#masuk" onClick={(event) => {
                 event.preventDefault();
+                setOtpLogin(false);
+                setForgotPassword(false);
+                setMessage('');
                 onModeChange('login');
               }}>Masuk</a>
               <a aria-current={isRegister ? 'page' : undefined} className={isRegister ? 'selected' : ''} href="#daftar" onClick={(event) => {
                 event.preventDefault();
+                setOtpLogin(false);
+                setForgotPassword(false);
+                setMessage('');
                 onModeChange('register');
               }}>Daftar</a>
               <span className={`auth-tab-indicator ${isRegister ? 'to-register' : ''}`} />
@@ -1007,22 +1146,68 @@ function AuthScreen({ mode, onModeChange, onBack, onAuthenticated }) {
                 <button className="otp-resend" disabled={submitting} onClick={sendOtp} type="button">Kirim ulang kode</button>
                 <button className="otp-change-email" onClick={() => {
                   setOtpRequested(false);
+                  setRegistrationPassword('');
                   setMessage('');
                 }} type="button">← Ganti alamat email</button>
               </form>
-            ) : (
+            ) : forgotPassword && !resetOtpSent ? (
+              <form className="auth-form" key="reset-email" onSubmit={requestPasswordReset}>
+                <label className="auth-field"><span>Email</span><input autoComplete="email" defaultValue={email} name="email" onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required type="email" /></label>
+                {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
+                <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Mengirim…' : 'Kirim kode reset'} <span>→</span></button>
+                <button className="otp-change-email" onClick={() => {
+                  setForgotPassword(false);
+                  setMessage('');
+                }} type="button">← Kembali ke login</button>
+              </form>
+            ) : forgotPassword ? (
+              <form className="auth-form" key="reset-password" onSubmit={resetPassword}>
+                <label className="auth-field"><span>Kode OTP</span><input autoComplete="one-time-code" inputMode="numeric" maxLength="6" name="otp" pattern="[0-9]{6}" placeholder="Masukkan 6 digit kode" required /></label>
+                <label className="auth-field"><span>Password baru</span><input autoComplete="new-password" minLength={12} maxLength={128} name="password" required type="password" /></label>
+                <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" minLength={12} maxLength={128} name="passwordConfirmation" required type="password" /></label>
+                {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
+                <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Menyimpan…' : 'Simpan password baru'} <span>→</span></button>
+                <button className="otp-resend" disabled={submitting} onClick={requestPasswordReset} type="button">Kirim ulang kode reset</button>
+              </form>
+            ) : isRegister ? (
               <form className="auth-form" onSubmit={sendOtp}>
-                {isRegister && <>
-                  <label className="auth-field"><span>Nama lengkap</span><input autoComplete="name" name="name" placeholder="Contoh: Aditya Pratama" required /></label>
-                  <label className="auth-field"><span>Nomor HP</span><input autoComplete="tel" name="phone" placeholder="08xxxxxxxxxx" required type="tel" /></label>
-                </>}
+                <label className="auth-field"><span>Nama lengkap</span><input autoComplete="name" name="name" placeholder="Contoh: Aditya Pratama" required /></label>
+                <label className="auth-field"><span>Nomor HP</span><input autoComplete="tel" name="phone" placeholder="08xxxxxxxxxx" required type="tel" /></label>
                 <label className="auth-field"><span>Email</span><input autoComplete="email" name="email" placeholder="nama@email.com" required type="email" /></label>
+                <label className="auth-field"><span>Password (min. 12 karakter)</span><input autoComplete="new-password" maxLength={128} minLength={12} name="password" required type="password" /></label>
+                <label className="auth-field"><span>Ulangi password</span><input autoComplete="new-password" maxLength={128} minLength={12} name="passwordConfirmation" required type="password" /></label>
                 {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
                 <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Mengirim…' : 'Kirim kode OTP'} <span>→</span></button>
               </form>
+            ) : otpLogin ? (
+              <form className="auth-form" onSubmit={sendOtp}>
+                <label className="auth-field"><span>Email</span><input autoComplete="email" defaultValue={email} name="email" onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required type="email" /></label>
+                {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
+                <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Mengirim…' : 'Kirim kode OTP'} <span>→</span></button>
+                <button className="otp-change-email" onClick={() => {
+                  setOtpLogin(false);
+                  setMessage('');
+                }} type="button">← Masuk dengan password</button>
+              </form>
+            ) : (
+              <form className="auth-form" onSubmit={handlePasswordLogin}>
+                <label className="auth-field"><span>Email</span><input autoComplete="email" defaultValue={email} name="email" onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required type="email" /></label>
+                <label className="auth-field"><span>Password</span><input autoComplete="current-password" maxLength={128} name="password" required type="password" /></label>
+                {message && <div className={`auth-message ${messageIsError ? 'error' : ''}`} role={messageIsError ? 'alert' : 'status'}>{message}</div>}
+                <button className="auth-submit" disabled={submitting} type="submit">{submitting ? 'Masuk…' : 'Masuk'} <span>→</span></button>
+                <button className="otp-change-email" onClick={() => {
+                  setForgotPassword(true);
+                  setResetOtpSent(false);
+                  setMessage('');
+                }} type="button">Lupa password?</button>
+                <button className="otp-resend" onClick={() => {
+                  setOtpLogin(true);
+                  setMessage('');
+                }} type="button">Masuk dengan OTP</button>
+              </form>
             )}
 
-            <div className="auth-terms">Kode OTP hanya dikirim melalui server email yang terhubung. Jangan bagikan kode ini kepada siapa pun.</div>
+            <div className="auth-terms">{otpRequested || resetOtpSent || otpLogin || isRegister ? 'Kode OTP hanya dikirim melalui server email yang terhubung. Jangan bagikan kode ini kepada siapa pun.' : 'Password disimpan secara aman dan tidak dapat dilihat oleh administrator.'}</div>
             <div className="auth-secure-note"><span>✓</span> Akses aman untuk {isTenantWorkspace ? tenantBrandName : 'workspace usaha Anda'}</div>
             {isRegister && !inviteToken && isTenantWorkspace
               && <p className="auth-description">Pendaftaran melalui workspace ini akan menunggu persetujuan Owner atau Super Admin.</p>}
@@ -1206,6 +1391,8 @@ function App() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountProfileOpen, setAccountProfileOpen] = useState(false);
+  const [profilePasswordBusy, setProfilePasswordBusy] = useState(false);
+  const [profilePasswordMessage, setProfilePasswordMessage] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [businessProfile, setBusinessProfile] = useState({ name: '', address: '', phone: '', logoUrl: '', qrisUrl: '' });
@@ -1240,6 +1427,15 @@ function App() {
   const [inviteBranchId, setInviteBranchId] = useState('');
   const [inviteUrl, setInviteUrl] = useState('');
   const [inviting, setInviting] = useState(false);
+  const [newUserDraft, setNewUserDraft] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    role: 'ADMIN',
+    branchId: '',
+    password: '',
+  });
+  const [newUserSaving, setNewUserSaving] = useState(false);
   const [memberDecisionBusy, setMemberDecisionBusy] = useState('');
   const [paymentType, setPaymentType] = useState('CREDIT');
   const [priceItems, setPriceItems] = useState(priceCatalogs.dealer_motor);
@@ -2443,6 +2639,61 @@ function App() {
     setAccessDraft(null);
   };
 
+  const createTeamMember = async (event) => {
+    event.preventDefault();
+    setNotice('');
+    setNewUserSaving(true);
+    try {
+      const newUserPermissions = filterPermissionsForBusiness(
+        rolePermissions[newUserDraft.role] || [],
+        businessType,
+        workspaceModules,
+      );
+      if (demoMode || !isAuthenticated) {
+        const demoUser = {
+          id: `demo-user-${Date.now()}`,
+          name: newUserDraft.name.trim(),
+          email: newUserDraft.email.trim().toLowerCase(),
+          phone: newUserDraft.phone.trim(),
+          role: newUserDraft.role,
+          permissions: newUserDraft.role === 'SUPER ADMIN'
+            ? newUserPermissions.filter((permission) => !superAdminRestrictedPermissions.includes(permission))
+            : newUserPermissions,
+          active: true,
+          approvalStatus: 'approved',
+          branchName: workspaceBranches.find((branch) => branch.id === newUserDraft.branchId)?.name || 'Cabang Utama',
+        };
+        setUsers((current) => [...current, demoUser]);
+        setNotice(`Pengguna ${demoUser.name} berhasil dibuat pada pratinjau.`);
+      } else {
+        const response = await fetch('/api/team/members', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newUserDraft),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pengguna tidak dapat dibuat.');
+        if (!result.user?.id || result.user.email !== newUserDraft.email.trim().toLowerCase()) {
+          throw new Error('Data pengguna dari server tidak valid.');
+        }
+        setUsers((current) => [...current.filter((user) => user.id !== result.user.id), result.user]);
+        setNotice(`Pengguna ${result.user.name} berhasil dibuat.`);
+      }
+      setNewUserDraft({
+        name: '',
+        email: '',
+        phone: '',
+        role: 'ADMIN',
+        branchId: '',
+        password: '',
+      });
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setNewUserSaving(false);
+    }
+  };
+
   const createEmployeeInvite = async (event) => {
     event.preventDefault();
     setNotice('');
@@ -3097,7 +3348,7 @@ function App() {
   }, [accountMenuOpen, accountProfileOpen, workspaceMenuOpen]);
 
   useEffect(() => {
-    if (!isAuthenticated || demoMode || !['OWNER', 'SUPER ADMIN', 'HRD'].includes(activeUser.role)) return undefined;
+    if (!isAuthenticated || demoMode || !['OWNER', 'ADMIN', 'SUPER ADMIN', 'HRD'].includes(activeUser.role)) return undefined;
     let cancelled = false;
     const loadTeamMembers = async () => {
       try {
@@ -3892,6 +4143,40 @@ function App() {
   };
 
   const resetThemeDraft = () => updateThemeDraft({ ...defaultDashboardThemeSettings });
+
+  const changeAccountPassword = async (event) => {
+    event.preventDefault();
+    setProfilePasswordMessage('');
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const currentPassword = formData.get('currentPassword');
+    const newPassword = formData.get('newPassword');
+    const passwordConfirmation = formData.get('passwordConfirmation');
+    if (newPassword !== passwordConfirmation) {
+      setProfilePasswordMessage('Konfirmasi password baru tidak sama.');
+      return;
+    }
+    if (!isAuthenticated || demoMode) {
+      setProfilePasswordMessage('Ganti password tersedia setelah masuk ke akun sebenarnya.');
+      return;
+    }
+    setProfilePasswordBusy(true);
+    try {
+      const response = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Password tidak dapat diubah.');
+      form.reset();
+      setProfilePasswordMessage(result.message || 'Password berhasil diubah.');
+    } catch (error) {
+      setProfilePasswordMessage(error.message);
+    } finally {
+      setProfilePasswordBusy(false);
+    }
+  };
 
   const logoutAccount = async () => {
     setLogoutError('');
@@ -5056,10 +5341,24 @@ function App() {
             <div className="page-heading access-heading">
               <div><div className="eyebrow">WORKSPACE <span>/</span> TIM USAHA</div><h1>Manajemen karyawan</h1><p>{activeUser.role === 'HRD'
                 ? 'Direktori karyawan workspace, termasuk peran, status akun, dan cabang penempatan. Pengelolaan akses tetap dilakukan Owner.'
-                : `Bagikan link workspace ${workspaceName} atau buat link pendaftaran khusus berdasarkan peran.`}</p></div>
+                : ['OWNER', 'ADMIN', 'SUPER ADMIN'].includes(activeUser.role)
+                  ? `Buat akun pengguna untuk ${workspaceName}; password hanya disimpan sebagai hash dan tidak dapat dilihat kembali.`
+                  : `Bagikan link workspace ${workspaceName} atau buat link pendaftaran khusus berdasarkan peran.`}</p></div>
             </div>
             {notice && <div className="notice" role="status">{notice}</div>}
             {workspaceUrl && <label className="invite-link-field"><span>Link workspace untuk karyawan</span><input aria-label="Link workspace untuk karyawan" readOnly value={workspaceUrl} onFocus={(event) => event.target.select()} /></label>}
+            {['OWNER', 'ADMIN', 'SUPER ADMIN'].includes(activeUser.role) && <section className="invite-card">
+              <div><span className="invite-card-icon">＋</span><div><h2>Buat akun pengguna</h2><p>Pengguna dapat langsung login menggunakan email dan password yang dibuat di sini.</p></div></div>
+              <form className="invite-form create-user-form" onSubmit={createTeamMember}>
+                <label className="field"><span>Nama lengkap</span><input autoComplete="name" maxLength={120} onChange={(event) => setNewUserDraft((current) => ({ ...current, name: event.target.value }))} required value={newUserDraft.name} /></label>
+                <label className="field"><span>Email</span><input autoComplete="email" onChange={(event) => setNewUserDraft((current) => ({ ...current, email: event.target.value }))} required type="email" value={newUserDraft.email} /></label>
+                <label className="field"><span>Nomor HP</span><input autoComplete="tel" maxLength={40} onChange={(event) => setNewUserDraft((current) => ({ ...current, phone: event.target.value }))} type="tel" value={newUserDraft.phone} /></label>
+                <label className="field"><span>Password awal (min. 12 karakter)</span><input autoComplete="new-password" maxLength={128} minLength={12} onChange={(event) => setNewUserDraft((current) => ({ ...current, password: event.target.value }))} required type="password" value={newUserDraft.password} /></label>
+                <label className="field"><span>Peran pengguna</span><select onChange={(event) => setNewUserDraft((current) => ({ ...current, role: event.target.value }))} value={newUserDraft.role}>{getTeamRoleOptions(businessType, activeUser.role === 'OWNER').map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="field"><span>Cabang penempatan</span><select onChange={(event) => setNewUserDraft((current) => ({ ...current, branchId: event.target.value }))} value={newUserDraft.branchId}><option value="">Cabang utama otomatis</option>{workspaceBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+                <button className="button button-primary" disabled={newUserSaving} type="submit">{newUserSaving ? 'Membuat akun…' : 'Buat pengguna'} <span>→</span></button>
+              </form>
+            </section>}
             {['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <section className="invite-card">
               <div><span className="invite-card-icon">＋</span><div><h2>{activeUser.role === 'OWNER' ? 'Undang Super Admin atau karyawan' : 'Undang karyawan'}</h2><p>{activeUser.role === 'OWNER' ? 'Pendaftaran melalui link peran diverifikasi dengan OTP dan menunggu persetujuan.' : 'Super Admin hanya dapat membuat undangan tim operasional.'}</p></div></div>
               <form className="invite-form" onSubmit={createEmployeeInvite}>
@@ -5383,6 +5682,15 @@ function App() {
               <div><span>Peran</span><strong>{role.replaceAll('_', ' ')}</strong></div>
               <div><span>Workspace</span><strong>{workspaceName}</strong></div>
             </div>
+            <form className="account-password-form" onSubmit={changeAccountPassword}>
+              <h3>Ganti password</h3>
+              <p>Password baru minimal 12 karakter. Akun lama yang belum memiliki password dapat mengosongkan password saat ini.</p>
+              <label className="auth-field"><span>Password saat ini</span><input autoComplete="current-password" maxLength={128} name="currentPassword" type="password" /></label>
+              <label className="auth-field"><span>Password baru</span><input autoComplete="new-password" maxLength={128} minLength={12} name="newPassword" required type="password" /></label>
+              <label className="auth-field"><span>Ulangi password baru</span><input autoComplete="new-password" maxLength={128} minLength={12} name="passwordConfirmation" required type="password" /></label>
+              {profilePasswordMessage && <div className="auth-message" role="status">{profilePasswordMessage}</div>}
+              <button className="button button-primary" disabled={profilePasswordBusy || demoMode} type="submit">{profilePasswordBusy ? 'Menyimpan…' : 'Simpan password'}</button>
+            </form>
           </div>
           <div className="access-modal-footer">
             {['OWNER', 'SUPER ADMIN'].includes(activeUser.role)
