@@ -253,6 +253,9 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .field input, .field select, .table-tools input { width: 100%; height: 35px; min-width: 0; padding: 0 10px; border: 1px solid #e1e8e3; border-radius: 5px; outline: 0; color: #35463b; background: #fff; font-size: 10px; font-weight: 400; }
 .spk-form .field input, .spk-form .field select { height: 46px; padding: 0 12px; border-color: #dfe6e1; border-radius: 8px; font-size: 14px; }
 .spk-form .field input:read-only { color: #69766e; background: #f7f9f7; }
+.spk-radio-options { display: grid; gap: 10px; padding: 6px 0; }
+.spk-radio-option { display: flex; min-height: 28px; align-items: center; gap: 10px; color: #35463b; font-size: 14px; font-weight: 400; cursor: pointer; }
+.spk-radio-option input { width: 18px; height: 18px; margin: 0; accent-color: #39845d; }
 .field input::placeholder, .table-tools input::placeholder { color: #a8b1ac; }
 .field input:focus, .field select:focus, .table-tools input:focus { border-color: #73ad8a; box-shadow: 0 0 0 2px #dcefe2; }
 .field input:disabled { color: #64736a; background: #f7f9f7; }

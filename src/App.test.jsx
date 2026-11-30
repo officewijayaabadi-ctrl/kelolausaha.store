@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import App, {
   createPosReceiptSvg,
   getDefaultRolePermissions,
@@ -824,7 +825,7 @@ test('creates a sequential SPK draft for the selected date', () => {
     target: { value: 'user-5' },
   });
   fireEvent.click(screen.getAllByRole('button', { name: /buat spk baru/i })[0]);
-  fireEvent.change(screen.getByLabelText(/tanggal spk/i), { target: { value: '2026-11-20' } });
+  fireEvent.change(screen.getByLabelText(/tanggal/i), { target: { value: '2026-11-20' } });
   fireEvent.click(screen.getByRole('button', { name: /simpan draft/i }));
   expect(screen.getByRole('status').textContent).toContain('SPK-WAM-20261120-0004');
   expect(screen.getByRole('status').textContent).toContain('draft');
@@ -1056,7 +1057,7 @@ test('creates an employee registration link through the server', async () => {
   });
 });
 
-test('menu navigation updates the URL and exposes delivery only to drivers', () => {
+test('menu navigation updates the URL and exposes delivery and consumer maps only to drivers', async () => {
   render(<App />);
   openOwnerPreview();
   fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
@@ -1067,9 +1068,13 @@ test('menu navigation updates the URL and exposes delivery only to drivers', () 
     target: { value: 'user-6' },
   });
   expect(screen.getByRole('button', { name: 'Pengiriman' })).toBeDefined();
+  expect(await screen.findByRole('button', { name: 'Map Konsumen' })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Pengiriman' }));
   expect(window.location.hash).toBe('#/Pengiriman');
   expect(screen.getByText(/Masuk dengan akun DRIVER/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Map Konsumen' }));
+  expect(window.location.hash).toBe('#/Map%20Konsumen');
+  expect(screen.getByRole('heading', { name: 'Map Konsumen' })).toBeDefined();
 });
 
 test('does not show the OTP step when the email service rejects a request', async () => {
@@ -1265,6 +1270,7 @@ test('lets business Owners configure their own receipts without legacy theme per
 });
 
 test('creates and prints a motorcycle purchase receipt from submitted SPK data', async () => {
+  const user = userEvent.setup();
   render(<App />);
   openOwnerPreview();
   fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
@@ -1272,17 +1278,38 @@ test('creates and prints a motorcycle purchase receipt from submitted SPK data',
   });
   fireEvent.click(screen.getAllByRole('button', { name: /Buat SPK baru/ })[0]);
   await screen.findByRole('heading', { name: 'Input SPK' });
-  fireEvent.change(screen.getByLabelText(/Unit motor dari stok/), { target: { value: 'unit:preview-unit-vario-160' } });
-  fireEvent.change(screen.getByLabelText(/Sales/), { target: { value: 'Rizky Pratama' } });
-  fireEvent.change(screen.getByLabelText(/NIK/), { target: { value: '1234567890123456' } });
-  fireEvent.change(screen.getByLabelText(/Nama lengkap/), { target: { value: 'Budi Santoso' } });
-  fireEvent.change(screen.getByLabelText(/Nomor WhatsApp/), { target: { value: '081234567890' } });
-  fireEvent.change(screen.getByLabelText(/Alamat/), { target: { value: 'Jalan Merdeka 10, Bojonegoro' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Tunai / Cash' }));
-  fireEvent.change(screen.getByLabelText('Jumlah uang diterima kwitansi'), { target: { value: '25300000' } });
-  fireEvent.change(screen.getByLabelText(/Kota penerbit kwitansi/), { target: { value: 'Bojonegoro' } });
-  fireEvent.change(screen.getByLabelText('Atas nama STNK'), { target: { value: 'Budi Santoso' } });
-  fireEvent.click(screen.getByRole('button', { name: /submit spk/i }));
+  fireEvent.change(screen.getByLabelText(/^Tanggal/), { target: { value: '2026-11-20' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'KIRIM' }));
+  fireEvent.change(screen.getByLabelText(/Marketing/), { target: { value: 'Rizky Pratama' } });
+  fireEvent.change(screen.getByLabelText(/Nama Pemohon/), { target: { value: 'Budi Santoso' } });
+  fireEvent.change(screen.getByLabelText(/Alamat Lengkap/), { target: { value: 'Jalan Merdeka 10, Bojonegoro' } });
+  fireEvent.change(screen.getByLabelText(/Nama STNK/), { target: { value: 'Budi Santoso' } });
+  fireEvent.change(screen.getByLabelText(/No\. Telepon/), { target: { value: '081234567890' } });
+  fireEvent.change(screen.getByLabelText(/Pekerjaan Konsumen/), { target: { value: 'Wiraswasta' } });
+  fireEvent.change(screen.getByLabelText(/Social Media/), { target: { value: 'budi.santoso' } });
+  fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'budi@example.com' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Motor' }), {
+    target: { value: 'Vario 160 CBS' },
+  });
+  fireEvent.change(screen.getByLabelText(/Warna/), { target: { value: 'Hitam' } });
+  fireEvent.change(screen.getByLabelText(/Harga OTR/), { target: { value: '25300000' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'TUNAI' }));
+  fireEvent.change(screen.getByLabelText(/Program/), { target: { value: 'REG' } });
+  fireEvent.change(screen.getByLabelText(/Sumber Order/), { target: { value: 'Walk in Dealer' } });
+  fireEvent.change(screen.getByLabelText(/DP Pricelist/), { target: { value: '1000000' } });
+  fireEvent.change(screen.getByLabelText(/Angsuran/), { target: { value: '1500000' } });
+  fireEvent.change(screen.getByLabelText(/Tenor/), { target: { value: '24' } });
+  fireEvent.change(screen.getByLabelText(/Diskon/), { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText(/Uang Masuk \/ DP Bayar/), { target: { value: '25300000' } });
+  fireEvent.change(screen.getByLabelText(/Uang Tanda Jadi/), { target: { value: '5000000' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Tunai' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Dikirim' }));
+  fireEvent.click(screen.getByRole('radio', { name: '1' }));
+  const pdfFile = new File(['%PDF-1.4'], 'document.pdf', { type: 'application/pdf' });
+  for (const field of ['ktp', 'kk', 'paymentProof']) {
+    await user.upload(document.querySelector(`input[name="${field}"]`), pdfFile);
+  }
+  fireEvent.submit(document.querySelector('.spk-form'));
 
   fireEvent.click(await screen.findByRole('button', { name: 'Nota Digital' }));
   expect(screen.getByText('KWITANSI')).toBeDefined();

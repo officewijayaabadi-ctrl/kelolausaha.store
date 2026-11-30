@@ -55,6 +55,9 @@ const uploadDirectory = resolve(process.env.UPLOAD_DIR || 'uploads');
 const privateAttendanceDirectory = process.env.PRIVATE_ATTENDANCE_DIR
   ? resolve(process.env.PRIVATE_ATTENDANCE_DIR)
   : resolve(uploadDirectory, '..', 'attendance-private');
+const privateSpkDirectory = process.env.PRIVATE_SPK_DIRECTORY
+  ? resolve(process.env.PRIVATE_SPK_DIRECTORY)
+  : resolve(uploadDirectory, '..', 'spk-private');
 const privateDeliveryDirectory = process.env.PRIVATE_DELIVERY_DIR
   ? resolve(process.env.PRIVATE_DELIVERY_DIR)
   : resolve(uploadDirectory, '..', 'delivery-private');
@@ -523,7 +526,7 @@ app.get('/api/public/workspace', async (req, res, next) => {
 app.use('/uploads', express.static(uploadDirectory, { dotfiles: 'deny', index: false }));
 app.use('/api/dealer-motor', createDealerMotorRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requirePermission,
-  upload, privateDeliveryDirectory, fileTypeFromBuffer,
+  upload, privateSpkDirectory, privateDeliveryDirectory, fileTypeFromBuffer,
 }));
 app.use('/api/operations', createOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requireRole,

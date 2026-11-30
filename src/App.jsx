@@ -145,6 +145,7 @@ const roleMenus = {
   DRIVER: [
     ['Dashboard', '▦'],
     ['Pengiriman', '↗'],
+    ['Map Konsumen', '⌖'],
     ['Absensi', '◷'],
   ],
   PLATFORM_OWNER: [
@@ -284,6 +285,7 @@ function menuPermission(label) {
   if (['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(label)) return 'unitManage';
   if (label === 'PDI') return 'pdiManage';
   if (label === 'Pengiriman') return 'deliveryManage';
+  if (label === 'Map Konsumen') return 'deliveryManage';
   if (['Laporan Penjualan', 'Performance'].includes(label)) return 'reportsView';
   if (label === 'Target') return 'targetManage';
   if (label === 'Pembukuan') return 'financeView';
@@ -420,6 +422,18 @@ const previewDealerMotorUnits = [{
   stockStatus: 'available',
   stockEntryDate: '2026-11-20',
 }];
+
+const normalizeSpkLabel = (value) => String(value || '')
+  .toLowerCase()
+  .replace(/^honda\s+/, '')
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+const stockMatchesSpkMotor = (motor, stock) => {
+  const selectedLabel = normalizeSpkLabel(motor);
+  const stockLabel = normalizeSpkLabel(`${stock.model} ${stock.specification}`);
+  return selectedLabel === stockLabel || selectedLabel.startsWith(`${stockLabel} `);
+};
 
 const statusClass = (status) => status.toLowerCase().replaceAll(' ', '-');
 const formatLedgerEntryDate = (value) => new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' })
@@ -1437,7 +1451,6 @@ function App() {
   });
   const [newUserSaving, setNewUserSaving] = useState(false);
   const [memberDecisionBusy, setMemberDecisionBusy] = useState('');
-  const [paymentType, setPaymentType] = useState('CREDIT');
   const [priceItems, setPriceItems] = useState(priceCatalogs.dealer_motor);
   const [priceDraft, setPriceDraft] = useState({
     name: '',
@@ -1485,12 +1498,13 @@ function App() {
   });
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState({
-    date: getToday(),
+    date: '',
+    deliveryOrderStatus: '',
     unit: '',
     sales: '',
     salesUserId: '',
     stockSelection: '',
-    nik: '',
+    motorKey: '',
     customer: '',
     whatsapp: '',
     address: '',
@@ -1500,19 +1514,34 @@ function App() {
     frameNumber: '',
     engineNumber: '',
     year: '',
+    occupation: '',
+    socialMedia: '',
+    email: '',
     unitId: '',
     stockIntakeId: '',
     stnkName: '',
-    receiptAmount: '',
-    receiptCity: '',
-    receiptNote: '',
     otr: '',
-    leasing: '',
-    dp: '',
+    purchaseType: '',
+    dpPricelist: '',
     tenor: '',
     installment: '',
     promo: '',
+    orderSource: '',
     discount: '',
+    mediatorName: '',
+    mediatorFee: '',
+    depositPaid: '',
+    bookingFee: '',
+    paymentMethod: '',
+    shippingMethod: '',
+    ownershipCount: '',
+    notes: '',
+    ktpFile: null,
+    kkFile: null,
+    poLeasingFile: null,
+    paymentProofFile: null,
+    mediatorKtpFile: null,
+    shareLocation: '',
   });
 
   const counts = useMemo(() => ({
@@ -2201,16 +2230,80 @@ function App() {
     }
   };
 
+  const availableSpkStock = [
+    ...dealerMotorUnits
+      .filter((unit) => unit.stockStatus === 'available')
+      .map((unit) => ({ ...unit, selection: `unit:${unit.id}`, stockKind: 'unit' })),
+    ...dealerMotorIntakes
+      .filter((intake) => Number(intake.quantityRemaining) > 0)
+      .map((intake) => ({ ...intake, selection: `intake:${intake.id}`, stockKind: 'intake' })),
+  ];
+  const spkMotorChoices = [...new Map(availableSpkStock
+    .map((stock) => {
+      const label = [stock.model, stock.specification].filter(Boolean).join(' ').trim();
+      return [normalizeSpkLabel(label), { key: label, label }];
+    })
+    .filter(([key]) => key))
+    .values()]
+    .sort((left, right) => left.label.localeCompare(right.label, 'id'));
+
+  const updateSpkMotor = (motor) => {
+    const stock = availableSpkStock.find((item) => stockMatchesSpkMotor(motor, item));
+    setForm((current) => ({
+      ...current,
+      motorKey: motor,
+      motor,
+      type: stock?.specification || '',
+      color: '',
+      stockSelection: '',
+      unitId: '',
+      stockIntakeId: '',
+      frameNumber: '',
+      engineNumber: '',
+      year: '',
+      otr: stock ? String(stock.otrPrice) : '',
+    }));
+  };
+
+  const updateSpkColor = (color) => {
+    const stock = availableSpkStock.find((item) => (
+      stockMatchesSpkMotor(form.motor, item)
+      && normalizeSpkLabel(item.color) === normalizeSpkLabel(color)
+    ));
+    setForm((current) => ({
+      ...current,
+      color,
+      stockSelection: stock?.selection || '',
+      unitId: stock?.stockKind === 'unit' ? stock.id : '',
+      stockIntakeId: stock?.stockKind === 'intake' ? stock.id : '',
+      frameNumber: stock?.frameNumber || '',
+      engineNumber: stock?.engineNumber || '',
+      year: stock ? String(stock.modelYear) : '',
+      otr: stock ? String(stock.otrPrice) : '',
+    }));
+  };
+
+  const updateSpkAttachment = (field, event) => {
+    const file = event.target.files?.[0] || null;
+    if (file && file.size > 10 * 1024 * 1024) {
+      setNotice('Setiap dokumen SPK maksimal 10 MB.');
+      event.target.value = '';
+      return;
+    }
+    setForm((current) => ({ ...current, [field]: file }));
+  };
+
   const beginNewSpk = () => {
     setForm({
-      date: getToday(),
+      date: '',
+      deliveryOrderStatus: '',
       unit: '',
       unitId: '',
       stockIntakeId: '',
       stockSelection: '',
       sales: activeUser.role === 'SALES' ? activeUser.name : '',
       salesUserId: activeUser.role === 'SALES' ? activeUser.id : '',
-      nik: '',
+      motorKey: '',
       customer: '',
       whatsapp: '',
       address: '',
@@ -2220,19 +2313,33 @@ function App() {
       frameNumber: '',
       engineNumber: '',
       year: '',
+      occupation: '',
+      socialMedia: '',
+      email: '',
       stnkName: '',
-      receiptAmount: '',
-      receiptCity: '',
-      receiptNote: '',
       otr: '',
-      leasing: '',
-      dp: '',
+      purchaseType: '',
+      dpPricelist: '',
       tenor: '',
       installment: '',
       promo: '',
+      orderSource: '',
       discount: '',
+      mediatorName: '',
+      mediatorFee: '',
+      depositPaid: '',
+      bookingFee: '',
+      paymentMethod: '',
+      shippingMethod: '',
+      ownershipCount: '',
+      notes: '',
+      ktpFile: null,
+      kkFile: null,
+      poLeasingFile: null,
+      paymentProofFile: null,
+      mediatorKtpFile: null,
+      shareLocation: '',
     });
-    setPaymentType('CREDIT');
     openPage('Input SPK');
   };
 
@@ -2240,11 +2347,11 @@ function App() {
     const dateCode = form.date.replaceAll('-', '');
     const number = getNextSpkNumber(dateCode, spks);
     const spkNumber = `SPK-WAM-${dateCode}-${number}`;
-    const selectedUnit = dealerMotorUnits.find((unit) => unit.id === form.unitId);
-    const selectedIntake = dealerMotorIntakes.find((intake) => intake.id === form.stockIntakeId);
-    const selectedStock = selectedUnit || selectedIntake;
+    const selectedStock = availableSpkStock.find((stock) => stock.selection === form.stockSelection);
+    const selectedUnit = selectedStock?.stockKind === 'unit' ? selectedStock : null;
+    const selectedIntake = selectedStock?.stockKind === 'intake' ? selectedStock : null;
     if (status === 'SUBMITTED' && !selectedStock) {
-      setNotice('Pilih unit tersedia atau stok yang menunggu inspeksi identitas sebelum submit SPK.');
+      setNotice('Pilih motor dan warna yang tersedia sebelum submit SPK.');
       return;
     }
     const dateLabel = new Intl.DateTimeFormat('id-ID', {
@@ -2256,8 +2363,8 @@ function App() {
       id: spkNumber,
       spkNumber,
       customer: form.customer || 'Customer baru',
-      motor: [selectedStock?.brand, selectedStock?.model, selectedStock?.specification]
-        .filter(Boolean).join(' ') || [form.motor, form.type].filter(Boolean).join(' ') || 'Motor belum dipilih',
+      motor: form.motor || [selectedStock?.brand, selectedStock?.model, selectedStock?.specification]
+        .filter(Boolean).join(' ') || 'Motor belum dipilih',
       sales: activeUser.role === 'SALES'
         ? activeUser.name
         : dealerSalespeople.find((person) => person.id === form.salesUserId)?.name
@@ -2265,9 +2372,9 @@ function App() {
       salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
       unitId: selectedUnit?.id || '',
       stockIntakeId: selectedIntake?.id || '',
-      amount: selectedStock ? Number(selectedStock.otrPrice) : Number(form.otr) || 0,
-      otrPrice: selectedStock ? Number(selectedStock.otrPrice) : Number(form.otr) || 0,
-      customerNik: form.nik,
+      amount: Number(form.otr) || 0,
+      otrPrice: Number(form.otr) || 0,
+      customerNik: '',
       customerPhone: form.whatsapp,
       customerAddress: form.address,
       brand: selectedStock?.brand || '',
@@ -2279,17 +2386,38 @@ function App() {
       engineNumber: selectedUnit?.engineNumber || form.engineNumber,
       details: {
         date: form.date,
-        paymentType,
-        leasing: form.leasing,
-        downPayment: form.dp,
+        deliveryOrderStatus: form.deliveryOrderStatus,
+        occupation: form.occupation,
+        socialMedia: form.socialMedia,
+        email: form.email,
+        marketing: form.sales,
+        stnkName: form.stnkName,
+        motor: form.motor,
+        color: form.color,
+        purchaseType: form.purchaseType,
+        paymentType: form.purchaseType === 'TUNAI' ? 'CASH' : 'CREDIT',
+        leasing: form.purchaseType === 'TUNAI' ? '' : form.purchaseType,
+        program: form.promo,
+        promo: form.promo,
+        orderSource: form.orderSource,
+        otrPrice: form.otr,
+        dpPricelist: form.dpPricelist,
+        downPayment: form.depositPaid,
         tenor: form.tenor,
         installment: form.installment,
-        promo: form.promo,
         discount: form.discount,
-        receiptAmount: form.receiptAmount,
-        receiptCity: form.receiptCity,
-        stnkName: form.stnkName,
-        receiptNote: form.receiptNote,
+        mediatorName: form.mediatorName,
+        mediatorFee: form.mediatorFee,
+        depositPaid: form.depositPaid,
+        bookingFee: form.bookingFee,
+        paymentMethod: form.paymentMethod,
+        shippingMethod: form.shippingMethod,
+        ownershipCount: form.ownershipCount,
+        notes: form.notes,
+        shareLocation: form.shareLocation,
+        receiptAmount: form.depositPaid,
+        receiptCity: selectedStock?.branchName || '',
+        receiptNote: form.notes,
       },
       status,
       date: dateLabel,
@@ -2297,32 +2425,27 @@ function App() {
 
     if (status === 'SUBMITTED' && isAuthenticated) {
       try {
+        const requestBody = new FormData();
+        requestBody.append('unitId', selectedUnit?.id || '');
+        requestBody.append('stockIntakeId', selectedIntake?.id || '');
+        requestBody.append('customerName', form.customer);
+        requestBody.append('customerNik', '');
+        requestBody.append('customerPhone', form.whatsapp);
+        requestBody.append('customerAddress', form.address);
+        requestBody.append('salesUserId', activeUser.role === 'SALES' ? activeUser.id : form.salesUserId);
+        requestBody.append('details', JSON.stringify(newSpk.details));
+        [
+          ['ktpFile', 'ktp'],
+          ['kkFile', 'kk'],
+          ['poLeasingFile', 'poLeasing'],
+          ['paymentProofFile', 'paymentProof'],
+          ['mediatorKtpFile', 'mediatorKtp'],
+        ].forEach(([field, attachmentName]) => {
+          if (form[field]) requestBody.append(attachmentName, form[field]);
+        });
         const response = await fetch('/api/dealer-motor/spks', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            unitId: selectedUnit?.id || null,
-            stockIntakeId: selectedIntake?.id || null,
-            customerName: form.customer,
-            customerNik: form.nik,
-            customerPhone: form.whatsapp,
-            customerAddress: form.address,
-            salesUserId: activeUser.role === 'SALES' ? activeUser.id : form.salesUserId,
-            details: {
-              date: form.date,
-              paymentType,
-              leasing: form.leasing,
-              downPayment: form.dp,
-              tenor: form.tenor,
-              installment: form.installment,
-              promo: form.promo,
-              discount: form.discount,
-              receiptAmount: form.receiptAmount,
-              receiptCity: form.receiptCity,
-              stnkName: form.stnkName,
-              receiptNote: form.receiptNote,
-            },
-          }),
+          body: requestBody,
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'SPK tidak dapat disimpan.');
@@ -2337,18 +2460,18 @@ function App() {
           unitId: result.spk.unitId,
           date: form.date,
           dateLabel,
-          city: form.receiptCity,
+          city: selectedStock?.branchName || '',
           customer: form.customer,
           whatsapp: form.whatsapp,
-          amount: Number(form.receiptAmount),
+          amount: Number(form.depositPaid),
           motor: result.spk.motor,
           frameNumber: result.spk.frameNumber,
           engineNumber: result.spk.engineNumber,
           year: result.spk.year,
           color: result.spk.color,
-          stnkName: form.stnkName.trim() || form.customer,
+          stnkName: form.stnkName.trim(),
           address: form.address,
-          note: form.receiptNote.trim() || `Pembayaran ${form.customer}`,
+          note: form.notes.trim() || `Pembayaran ${form.customer}`,
         };
         setMotorReceipts((current) => [receipt, ...current]);
         setDealerMotorUnits((current) => current.some((unit) => unit.id === result.unit.id)
@@ -2378,18 +2501,18 @@ function App() {
         spkNumber: newSpk.id,
         date: form.date,
         dateLabel,
-        city: form.receiptCity,
+        city: selectedStock?.branchName || '',
         customer: form.customer,
         whatsapp: form.whatsapp,
-        amount: Number(form.receiptAmount),
-        motor: [form.motor, form.type].filter(Boolean).join(' '),
+        amount: Number(form.depositPaid),
+        motor: form.motor,
         frameNumber: form.frameNumber.trim(),
         engineNumber: form.engineNumber.trim(),
         year: form.year,
         color: form.color,
-        stnkName: form.stnkName.trim() || form.customer,
+        stnkName: form.stnkName.trim(),
         address: form.address,
-        note: form.receiptNote.trim() || `Pembayaran ${form.customer}`,
+        note: form.notes.trim() || `Pembayaran ${form.customer}`,
       };
       setMotorReceipts((current) => [receipt, ...current]);
     }
@@ -3002,14 +3125,14 @@ function App() {
     (!enabledMenus[label] || workspaceModules.includes(enabledMenus[label]))
     && (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
     && (label !== 'Pesanan' || businessType === 'restaurant')
-    && (label !== 'Pengiriman' || activeUser.role === 'DRIVER')
+    && (!['Pengiriman', 'Map Konsumen'].includes(label) || activeUser.role === 'DRIVER')
   )).filter(([label]) => label !== 'Aktivasi' || activeUser.role === 'OWNER')
     .filter(([label]) => !billingData?.business?.subscription
     || billingData.business.subscription.status !== 'expired'
     || ['Aktivasi', 'Dashboard', 'Profil Usaha', 'Pengaturan Nota'].includes(label));
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
@@ -5122,10 +5245,11 @@ function App() {
             spks={spks}
             units={dealerMotorUnits}
           />
-        ) : activePage === 'Pengiriman' ? (
+        ) : ['Pengiriman', 'Map Konsumen'].includes(activePage) ? (
           <DriverDeliveryWorkspace
             isAuthenticated={isAuthenticated}
             notice={notice}
+            view={activePage === 'Map Konsumen' ? 'map' : 'delivery'}
             workspaceName={workspaceName}
           />
         ) : activePage === 'Input SPK' ? (
@@ -5134,7 +5258,7 @@ function App() {
               <div>
                 <div className="eyebrow">MANAJEMEN PENJUALAN <span>/</span> SPK BARU</div>
                 <h1>Input SPK</h1>
-                <p>Lengkapi informasi penjualan untuk membuat surat pemesanan kendaraan.</p>
+                <p>Isi data konsumen dan transaksi sesuai formulir SPK.</p>
               </div>
               <button className="button button-quiet" onClick={() => openPage('Dashboard')} type="button">← Kembali</button>
             </div>
@@ -5144,138 +5268,62 @@ function App() {
               saveSpk('SUBMITTED');
             }}>
               <div className="form-section">
-                <div className="section-title"><span className="section-number">01</span><div><h2>Informasi SPK</h2><p>Informasi dasar pengajuan penjualan</p></div></div>
-                <div className="form-grid four-columns">
-                    <label className="field"><span>Nomor SPK</span><input aria-label="Nomor SPK" disabled value="Otomatis saat disimpan" /></label>
-                  <label className="field"><span>Tanggal SPK <i>*</i></span><input name="date" onChange={updateForm} required type="date" value={form.date} /></label>
-                  <label className="field"><span>Unit motor dari stok <i>*</i></span><select
-                  aria-label="Unit motor dari stok"
-                  onChange={(event) => {
-                  const [stockType, stockId] = event.target.value.split(':');
-                  const selected = stockType === 'unit'
-                    ? dealerMotorUnits.find((unit) => unit.id === stockId)
-                    : dealerMotorIntakes.find((intake) => intake.id === stockId);
+              <div className="section-title"><span className="section-number">01</span><div><h2>Data Pengajuan SPK</h2><p>Isi sesuai data konsumen dan transaksi</p></div></div>
+              <div className="form-grid four-columns">
+                <div className="field"><span>STATUS PENGIRIMAN <i>*</i></span><div aria-label="STATUS PENGIRIMAN" className="spk-radio-options" role="radiogroup">{['KIRIM', 'INDENT'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.deliveryOrderStatus === option} name="deliveryOrderStatus" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <label className="field"><span>Tanggal <i>*</i></span><input name="date" onChange={updateForm} required type="date" value={form.date} /></label>
+                <label className="field"><span>Marketing <i>*</i></span>{activeUser.role === 'SALES'
+                  ? <input autoComplete="name" maxLength="120" name="sales" readOnly required value={form.sales} />
+                  : <input autoComplete="name" maxLength="120" name="sales" onChange={(event) => {
+                    const marketing = event.target.value;
+                    const matchedSalesperson = dealerSalespeople.find((person) => (
+                      person.name.trim().toLowerCase() === marketing.trim().toLowerCase()
+                    ));
                     setForm((current) => ({
                       ...current,
-                    stockSelection: event.target.value,
-                    unitId: stockType === 'unit' ? stockId : '',
-                    stockIntakeId: stockType === 'intake' ? stockId : '',
-                    unit: selected?.branchName || '',
-                    motor: selected ? `${selected.brand} ${selected.model}` : '',
-                      type: selected?.specification || '',
-                      color: selected?.color || '',
-                    frameNumber: selected?.frameNumber || '',
-                    engineNumber: selected?.engineNumber || '',
-                      year: selected ? String(selected.modelYear) : '',
-                      otr: selected ? String(selected.otrPrice) : '',
+                      sales: marketing,
+                      salesUserId: matchedSalesperson?.id || '',
                     }));
-                  }}
-                  required
-                  value={form.stockSelection}
-                  >
-                  <option value="">Pilih unit atau stok yang menunggu inspeksi</option>
-                  <optgroup label="Unit terverifikasi">
-                    {dealerMotorUnits.filter((unit) => unit.stockStatus === 'available').map((unit) => (
-                      <option key={`unit-${unit.id}`} value={`unit:${unit.id}`}>
-                        {unit.branchName} · {unit.brand} {unit.model} {unit.specification} · {unit.color} · {unit.frameNumber}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Stok menunggu identitas">
-                    {dealerMotorIntakes.filter((intake) => Number(intake.quantityRemaining) > 0).map((intake) => (
-                      <option key={`intake-${intake.id}`} value={`intake:${intake.id}`}>
-                        {intake.branchName} · {intake.brand} {intake.model} {intake.specification} · {intake.color} · Sisa {intake.quantityRemaining}
-                      </option>
-                    ))}
-                  </optgroup>
-                  </select></label>
-                  <label className="field"><span>Sales <i>*</i></span>{activeUser.role === 'SALES'
-                    ? <input autoComplete="name" readOnly required value={activeUser.name} />
-                    : !isAuthenticated || demoMode
-                      ? <input autoComplete="name" maxLength="120" name="sales" onChange={updateForm} placeholder="Nama sales" required value={form.sales} />
-                      : <select
-                        aria-label="Sales"
-                        onChange={(event) => {
-                          const salesperson = dealerSalespeople.find((person) => person.id === event.target.value);
-                          setForm((current) => ({
-                            ...current,
-                            sales: salesperson?.name || '',
-                            salesUserId: event.target.value,
-                          }));
-                        }}
-                        required
-                        value={form.salesUserId}
-                      >
-                        <option value="">Pilih sales aktif</option>
-                        {dealerSalespeople.map((person) => <option key={person.id} value={person.id}>
-                          {person.name}{person.branchName ? ` · ${person.branchName}` : ''}
-                        </option>)}
-                      </select>}</label>
-                  {isAuthenticated && !demoMode && activeUser.role !== 'SALES'
-                    && dealerSalespeople.length === 0
-                    && <p className="field-hint">Belum ada akun Sales aktif di cabang yang dapat Anda akses. Tambahkan atau aktifkan karyawan dengan peran SALES sebelum membuat SPK.</p>}
-                </div>
+                  }} required value={form.sales} />}</label>
+                <label className="field"><span>Nama Pemohon <i>*</i></span><input autoComplete="name" maxLength="160" name="customer" onChange={updateForm} placeholder="Nama sesuai KTP" required value={form.customer} /></label>
+                <label className="field"><span>Alamat Lengkap <i>*</i></span><input autoComplete="street-address" maxLength="500" name="address" onChange={updateForm} placeholder="Isi sesuai KTP" required value={form.address} /><small>Isi sesuai KTP.</small></label>
+                <label className="field"><span>Nama STNK <i>*</i></span><input autoComplete="name" maxLength="160" name="stnkName" onChange={updateForm} placeholder="Isi sesuai KTP" required value={form.stnkName} /><small>Untuk Faktur, STNK &amp; BPKB isi sesuai KTP.</small></label>
+                <label className="field"><span>No. Telepon <i>*</i></span><input autoComplete="tel" maxLength="30" name="whatsapp" onChange={updateForm} pattern="[+]?[0-9][0-9 ()-]{7,29}" placeholder="Nomor HP konsumen yang valid" required type="tel" value={form.whatsapp} /><small>Bukan nomor HP mediator atau sales.</small></label>
+                <label className="field"><span>Pekerjaan Konsumen <i>*</i></span><input maxLength="120" name="occupation" onChange={updateForm} required value={form.occupation} /></label>
+                <label className="field"><span>Social Media <i>*</i></span><input maxLength="200" name="socialMedia" onChange={updateForm} required value={form.socialMedia} /><small>Nama user / ID Facebook, Instagram, Twitter, atau YouTube.</small></label>
+                <label className="field"><span>Email <i>*</i></span><input autoComplete="email" maxLength="254" name="email" onChange={updateForm} required type="email" value={form.email} /></label>
+                <label className="field"><span>Motor <i>*</i></span><select aria-label="Motor" onChange={(event) => updateSpkMotor(event.target.value)} required value={form.motorKey}><option value="">Pilih motor</option>{spkMotorChoices.map((motor) => <option key={motor.key} value={motor.key}>{motor.label}</option>)}</select></label>
+                <label className="field"><span>Warna <i>*</i></span><input maxLength="80" name="color" onChange={(event) => updateSpkColor(event.target.value)} required value={form.color} /></label>
+                <div className="field"><span>Jenis Pembelian <i>*</i></span><small>Diisi sesuai transaksi dengan konsumen ( Tunai atau Kredit )</small><div aria-label="Jenis Pembelian" className="spk-radio-options" role="radiogroup">{['TUNAI', 'FIF', 'ADIRA', 'OTO', 'MCF', 'Mega Finance', 'MUF', 'BCA FINANCE'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.purchaseType === option} name="purchaseType" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <label className="field"><span>Program</span><small>isi REG (Jika Tidak Ada Program) &amp; Isi POT TENOR, SCP, DLL (Jika Ada Program)</small><input maxLength="200" name="promo" onChange={updateForm} value={form.promo} /></label>
+                <label className="field"><span>Sumber Order</span><small>Diisi dari mana konsumen tersebut (Contoh : Walk in Dealer / ONLINE / Pos A, Pos B, Pos C )</small><input maxLength="200" name="orderSource" onChange={updateForm} value={form.orderSource} /></label>
+                <label className="field"><span>Harga OTR <i>*</i></span><input inputMode="numeric" name="otr" onChange={updateForm} required type="text" value={form.otr} /></label>
+                <label className="field"><span>DP Pricelist <i>*</i></span><input inputMode="numeric" name="dpPricelist" onChange={updateForm} required type="text" value={form.dpPricelist} /></label>
+                <label className="field"><span>Angsuran <i>*</i></span><input inputMode="numeric" name="installment" onChange={updateForm} required type="text" value={form.installment} /></label>
+                <label className="field"><span>Tenor <i>*</i></span><input inputMode="numeric" name="tenor" onChange={updateForm} required type="text" value={form.tenor} /></label>
+                <label className="field"><span>Diskon <i>*</i></span><input inputMode="numeric" name="discount" onChange={updateForm} required type="text" value={form.discount} /></label>
+                <label className="field"><span>Nama Mediator (Nama &amp; No.Tlp Harap Dicantumkan)</span><small>Jika Ada mediator konsumen Cantumkan (Nama &amp; No.Tlp Mediator) tsb</small><input maxLength="200" name="mediatorName" onChange={updateForm} value={form.mediatorName} /></label>
+                <label className="field"><span>Biaya Mediator</span><small>Cantumkan Biaya Mediator Konsumen (Jika Ada)</small><input inputMode="numeric" name="mediatorFee" onChange={updateForm} type="text" value={form.mediatorFee} /></label>
+                <label className="field"><span>Uang Masuk / DP Bayar <i>*</i></span><small>Uang masuk yang dibayarkan ke Kasir Dealer</small><input inputMode="numeric" name="depositPaid" onChange={updateForm} required type="text" value={form.depositPaid} /></label>
+                <label className="field"><span>Uang Tanda Jadi <i>*</i></span><input inputMode="numeric" name="bookingFee" onChange={updateForm} required type="text" value={form.bookingFee} /></label>
+                <div className="field"><span>Jenis Pembayaran <i>*</i></span><div aria-label="Jenis Pembayaran" className="spk-radio-options" role="radiogroup">{['Tunai', 'Transfer', 'Debit BCA', 'Cek / Giro'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.paymentMethod === option} name="paymentMethod" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <div className="field"><span>Pengiriman Motor <i>*</i></span><small>Motor Dikirim / Diambil Sendiri di Dealer</small><div aria-label="Pengiriman Motor" className="spk-radio-options" role="radiogroup">{['Dikirim', 'Diambil Sendiri'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.shippingMethod === option} name="shippingMethod" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <div className="field"><span>Motor Kepemilikan Ke - <i>*</i></span><div aria-label="Motor Kepemilikan Ke -" className="spk-radio-options" role="radiogroup">{['1', '2', 'Lebih Dari 2'].map((option, index) => <label className="spk-radio-option" key={option}><input checked={form.ownershipCount === option} name="ownershipCount" onChange={updateForm} required={index === 0} type="radio" value={option} /><span>{option}</span></label>)}</div></div>
+                <label className="field"><span>Keterangan</span><small>Diisi jika ada alamat kirim atau Nominal DP yang diambil di konsumen</small><input maxLength="500" name="notes" onChange={updateForm} value={form.notes} /></label>
               </div>
+            </div>
 
-              <div className="form-section">
-                <div className="section-title"><span className="section-number">02</span><div><h2>Data customer</h2><p>Identitas dan kontak pelanggan</p></div></div>
-                <div className="form-grid four-columns">
-                  <label className="field"><span>NIK <i>*</i></span><input autoComplete="off" inputMode="numeric" maxLength="16" name="nik" onChange={updateForm} pattern="[0-9]{16}" placeholder="Masukkan 16 digit NIK" required value={form.nik} /></label>
-                  <label className="field"><span>Nama lengkap <i>*</i></span><input autoComplete="name" name="customer" onChange={updateForm} placeholder="Nama sesuai KTP" required value={form.customer} /></label>
-                  <label className="field"><span>Nomor WhatsApp <i>*</i></span><input autoComplete="tel" name="whatsapp" onChange={updateForm} placeholder="08xxxxxxxxxx" required type="tel" value={form.whatsapp} /></label>
-                  <label className="field"><span>Alamat <i>*</i></span><input autoComplete="street-address" name="address" onChange={updateForm} placeholder="Alamat lengkap customer" required value={form.address} /></label>
-                </div>
+            <div className="form-section documents-section">
+              <div className="section-title"><span className="section-number">02</span><div><h2>Dokumen</h2><p>Unggah dokumen pendukung sesuai jenis file yang diterima Google Form.</p></div></div>
+              <div className="upload-grid">
+                <label className="upload-box"><input accept="application/pdf,image/*" name="ktp" onChange={(event) => updateSpkAttachment('ktpFile', event)} required type="file" /><span className="upload-symbol">↑</span><span><strong>Upload KTP <i>*</i></strong><small>UPLOAD KTP NAMA STNK. PDF, drawing, atau image. Maks 10 MB.</small>{form.ktpFile && <small>{form.ktpFile.name}</small>}</span><span className="upload-action">Pilih file</span></label>
+                <label className="upload-box"><input accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*" name="kk" onChange={(event) => updateSpkAttachment('kkFile', event)} required type="file" /><span className="upload-symbol">↑</span><span><strong>Upload Kartu Keluarga (KK) <i>*</i></strong><small>PDF, document, atau image. Maks 10 MB.</small>{form.kkFile && <small>{form.kkFile.name}</small>}</span><span className="upload-action">Pilih file</span></label>
+                <label className="upload-box"><input accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*" name="poLeasing" onChange={(event) => updateSpkAttachment('poLeasingFile', event)} type="file" /><span className="upload-symbol">↑</span><span><strong>PO Leasing</strong><small>PDF, document, drawing, atau image. Maks 10 MB.</small>{form.poLeasingFile && <small>{form.poLeasingFile.name}</small>}</span><span className="upload-action">Pilih file</span></label>
+                <label className="upload-box"><input accept="application/pdf,image/*" name="paymentProof" onChange={(event) => updateSpkAttachment('paymentProofFile', event)} required={form.purchaseType === 'TUNAI'} type="file" /><span className="upload-symbol">↑</span><span><strong>Foto Pembayaran DP / Tanda Jadi</strong><small>Jika Pembelian Tunai WAJIB Upload Tanda Jadi Pembelian. PDF, drawing, atau image. Maks 10 MB.</small>{form.paymentProofFile && <small>{form.paymentProofFile.name}</small>}</span><span className="upload-action">Pilih file</span></label>
+                <label className="upload-box"><input accept="application/pdf,image/*" name="mediatorKtp" onChange={(event) => updateSpkAttachment('mediatorKtpFile', event)} type="file" /><span className="upload-symbol">↑</span><span><strong>Upload KTP Mediator</strong><small>PDF, drawing, atau image. Maks 10 MB.</small>{form.mediatorKtpFile && <small>{form.mediatorKtpFile.name}</small>}</span><span className="upload-action">Pilih file</span></label>
+                <label className="field"><span>Share Location Alamat Konsumen (ShareLoc)</span><small>Diisi Share Link Lokasi Alamat Konsumen via Google Maps Untuk Mempermudah Pengiriman Motor Oleh Driver</small><input maxLength="1000" name="shareLocation" onChange={updateForm} type="url" value={form.shareLocation} /></label>
               </div>
-
-              <div className="form-section">
-                <div className="section-title"><span className="section-number">03</span><div><h2>Data kendaraan</h2><p>Pilih motor dan detail unit yang dipesan</p></div></div>
-                <div className="form-grid four-columns">
-                  <label className="field"><span>Model motor</span><input name="motor" readOnly value={form.motor} /></label>
-                  <label className="field"><span>Tipe / spesifikasi</span><input name="type" readOnly value={form.type} /></label>
-                  <label className="field"><span>Warna</span><input name="color" readOnly value={form.color} /></label>
-                  <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input min="0" name="otr" readOnly required type="number" value={form.otr} /></div></label>
-                  <label className="field"><span>Tahun</span><input name="year" readOnly value={form.year} /></label>
-                  <label className="field"><span>No. rangka</span><input name="frameNumber" readOnly value={form.frameNumber} /></label>
-                  <label className="field"><span>No. mesin</span><input name="engineNumber" readOnly value={form.engineNumber} /></label>
-                </div>
-              </div>
-
-              <div className="form-section">
-                <div className="section-title"><span className="section-number">04</span><div><h2>Pembayaran &amp; promo</h2><p>Atur metode pembayaran serta penawaran</p></div></div>
-                <div className="payment-toggle" role="group" aria-label="Metode pembayaran">
-                  {['CASH', 'CREDIT'].map((type) => <button className={paymentType === type ? 'selected' : ''} key={type} onClick={() => setPaymentType(type)} type="button">{type === 'CASH' ? 'Tunai / Cash' : 'Kredit / Credit'}</button>)}
-                </div>
-                <div className="form-grid four-columns payment-fields">
-                  {paymentType === 'CREDIT' && <>
-                    <label className="field"><span>Leasing <i>*</i></span><select name="leasing" onChange={updateForm} required value={form.leasing}><option value="">Pilih leasing</option><option>FIFGROUP</option><option>Adira Finance</option><option>WOM Finance</option><option>OTO Finance</option></select></label>
-                    <label className="field"><span>DP <i>*</i></span><div className="input-prefix"><span>Rp</span><input min="0" name="dp" onChange={updateForm} placeholder="0" required type="number" value={form.dp} /></div></label>
-                    <label className="field"><span>Tenor</span><select name="tenor" onChange={updateForm} value={form.tenor}><option value="">Pilih tenor</option><option>11 bulan</option><option>23 bulan</option><option>35 bulan</option><option>47 bulan</option></select></label>
-                    <label className="field"><span>Angsuran / bulan</span><div className="input-prefix"><span>Rp</span><input min="0" name="installment" onChange={updateForm} placeholder="0" type="number" value={form.installment} /></div></label>
-                  </>}
-                  <label className="field"><span>Jumlah uang diterima / kwitansi <i>*</i></span><div className="input-prefix"><span>Rp</span><input aria-label="Jumlah uang diterima kwitansi" min="1" name="receiptAmount" onChange={updateForm} placeholder="0" required type="number" value={form.receiptAmount} /></div></label>
-                  <label className="field"><span>Promo</span><select name="promo" onChange={updateForm} value={form.promo}><option value="">Tanpa promo</option><option>Promo Akhir Tahun</option><option>Potongan DP</option><option>Gratis servis</option></select></label>
-                  <label className="field"><span>Diskon</span><div className="input-prefix"><span>Rp</span><input min="0" name="discount" onChange={updateForm} placeholder="0" type="number" value={form.discount} /></div></label>
-                </div>
-              </div>
-
-              <div className="form-section">
-                <div className="section-title"><span className="section-number">05</span><div><h2>Data kwitansi pembeli</h2><p>Informasi yang akan tercetak pada bukti pembayaran motor</p></div></div>
-                <div className="form-grid four-columns">
-                  <label className="field"><span>Kota penerbit kwitansi <i>*</i></span><input autoComplete="address-level2" name="receiptCity" onChange={updateForm} placeholder="Contoh: Bojonegoro" required value={form.receiptCity} /></label>
-                  <label className="field"><span>Atas nama STNK</span><input autoComplete="name" name="stnkName" onChange={updateForm} placeholder={form.customer || 'Nama pemilik STNK'} value={form.stnkName} /></label>
-                  <label className="field"><span>Tahun kendaraan</span><input name="year" readOnly value={form.year} /></label>
-                  <label className="field"><span>No. rangka</span><input autoComplete="off" name="frameNumber" readOnly value={form.frameNumber} /></label>
-                  <label className="field"><span>No. mesin</span><input autoComplete="off" name="engineNumber" readOnly value={form.engineNumber} /></label>
-                  <label className="field"><span>Keterangan kwitansi</span><input maxLength="200" name="receiptNote" onChange={updateForm} placeholder={`Pembayaran ${form.customer || 'pembeli'}`} value={form.receiptNote} /></label>
-                </div>
-              </div>
-
-              <div className="form-section documents-section">
-                <div className="section-title"><span className="section-number">06</span><div><h2>Dokumen customer</h2><p>Unggah dokumen pendukung pengajuan SPK</p></div></div>
-                <div className="upload-grid">
-                  {['KTP', 'Kartu Keluarga', 'Dokumen lainnya'].map((label) => <label className="upload-box" key={label}><input accept="image/*,.pdf" type="file" /><span className="upload-symbol">↑</span><span><strong>{label}</strong><small>PDF atau gambar, maks. 5 MB</small></span><span className="upload-action">Pilih file</span></label>)}
-                </div>
-              </div>
+            </div>
 
               <div className="form-footer"><span><i>*</i> Wajib diisi untuk submit SPK</span><div><button className="button button-quiet" onClick={() => saveSpk('DRAFT')} type="button">Simpan draft</button><button className="button button-primary" type="submit">Submit SPK <span aria-hidden="true">→</span></button></div></div>
             </form>

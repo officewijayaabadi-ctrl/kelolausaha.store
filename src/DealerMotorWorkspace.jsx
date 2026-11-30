@@ -39,6 +39,16 @@ const dateTime = (value) => {
     : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
 };
 
+const safeMapUrl = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const url = new URL(value.trim());
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+};
+
 const movementLabels = {
   opening: 'Masuk · Stok awal',
   incoming: 'Masuk · Motor masuk',
@@ -450,7 +460,7 @@ export function DealerMotorWorkspace({
   </section>;
 }
 
-export function DriverDeliveryWorkspace({ isAuthenticated, notice, workspaceName }) {
+export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'delivery', workspaceName }) {
   const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState('');
@@ -546,14 +556,29 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, workspaceName
     }, { enableHighAccuracy: true, timeout: 15000 });
   };
 
+  const mapView = view === 'map';
+
   return <section className="content">
-    <div className="page-heading"><div><div className="eyebrow">PENJUALAN <span>/</span> PENGIRIMAN</div><h1>Pengiriman kendaraan</h1><p>Pilih sendiri tugas dari Surat Jalan yang sudah diterbitkan, lalu unggah foto serah-terima dan lokasi GPS pembeli.</p></div></div>
+    <div className="page-heading"><div><div className="eyebrow">PENJUALAN <span>/</span> {mapView ? 'MAP KONSUMEN' : 'PENGIRIMAN'}</div><h1>{mapView ? 'Map Konsumen' : 'Pengiriman kendaraan'}</h1><p>{mapView ? 'Buka tautan lokasi konsumen yang dicantumkan pada input SPK.' : 'Pilih sendiri tugas dari Surat Jalan yang sudah diterbitkan, lalu unggah foto serah-terima dan lokasi GPS pembeli.'}</p></div></div>
     {notice && <div className="notice" role="status">{notice}</div>}
     {message && <div className="notice" role="status">{message}</div>}
     {error && <div className="notice error-notice" role="alert">{error}</div>}
     {!isAuthenticated && <div className="notice">Masuk dengan akun DRIVER untuk mengambil tugas pengiriman.</div>}
     {loading && <p role="status">Memuat daftar pengiriman…</p>}
-    <div className="delivery-list">
+    {mapView ? <div className="delivery-list">
+      {deliveries.map((delivery) => {
+        const mapUrl = safeMapUrl(delivery.shareLocation);
+        return <article className="table-card delivery-card" key={delivery.id}>
+          <div className="section-heading"><div><h2>{delivery.customerName}</h2><p>{delivery.spkNumber} · {delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
+            <strong>{delivery.deliveryStatus === 'ready' ? 'Menunggu driver' : 'Dalam pengiriman'}</strong></div>
+          <p>{delivery.customerPhone} · {delivery.customerAddress}</p>
+          {mapUrl
+            ? <a className="button button-primary" href={mapUrl} rel="noreferrer" target="_blank">Buka lokasi konsumen di Google Maps <span>↗</span></a>
+            : <p className="document-share-unavailable">Lokasi konsumen belum dicantumkan pada input SPK.</p>}
+        </article>;
+      })}
+      {!loading && deliveries.length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada lokasi konsumen</h2><p>SPK pengiriman yang memiliki surat jalan akan muncul di sini.</p></section>}
+    </div> : <div className="delivery-list">
       {deliveries.map((delivery) => <article className="table-card delivery-card" key={delivery.id}>
         <div className="section-heading"><div><h2>{delivery.spkNumber} · {delivery.customerName}</h2><p>{delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
           <strong>{delivery.deliveryStatus === 'ready' ? 'Tersedia untuk diambil' : 'Tugas Anda'}</strong></div>
@@ -579,6 +604,6 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, workspaceName
           </form>}
       </article>)}
       {!loading && deliveries.length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada pengiriman</h2><p>SPK yang sudah disetujui akan muncul di sini dan dapat diambil oleh driver.</p></section>}
-    </div>
+    </div>}
   </section>;
 }

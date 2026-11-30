@@ -1,4 +1,7 @@
 import express from 'express';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createDealerMotorRouter } from './dealer-motor.js';
 
@@ -7,8 +10,14 @@ const branchId = '22222222-2222-4222-8222-222222222222';
 const otherBranchId = '33333333-3333-4333-8333-333333333333';
 const userId = '44444444-4444-4444-8444-444444444444';
 let server;
+let spkTestDirectory;
 
-async function startApi({ permissions, pool }) {
+async function startApi({
+  permissions,
+  pool,
+  fileTypeFromBuffer = async () => ({ mime: 'application/pdf' }),
+}) {
+  spkTestDirectory = await mkdtemp(join(tmpdir(), 'dealer-motor-spk-test-'));
   const app = express();
   app.use(express.json());
   const passthrough = (_req, _res, next) => next();
@@ -35,17 +44,71 @@ async function startApi({ permissions, pool }) {
     requirePermission,
     upload: { single: () => passthrough },
     privateDeliveryDirectory: '',
-    fileTypeFromBuffer: vi.fn(),
+    privateSpkDirectory: spkTestDirectory,
+    fileTypeFromBuffer,
   }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   return `http://127.0.0.1:${server.address().port}`;
 }
 
+function createSpkSubmissionForm(stockField, stockId, salesUserId) {
+  const boundary = `----spk-test-${Math.random().toString(16).slice(2)}`;
+  const parts = [];
+  const appendField = (name, value) => {
+    parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+  };
+  const fields = {
+    [stockField]: stockId,
+    customerName: 'Pelanggan A',
+    customerNik: '1234567890123456',
+    customerPhone: '081234567890',
+    customerAddress: 'Bojonegoro',
+    salesUserId,
+    details: JSON.stringify({
+      date: '2026-11-29',
+      deliveryOrderStatus: 'KIRIM',
+      marketing: 'Sales A',
+      occupation: 'Wiraswasta',
+      socialMedia: 'pelanggan-a',
+      stnkName: 'Pelanggan A',
+      motor: 'Honda Beat Deluxe',
+      color: 'Hitam',
+      purchaseType: 'TUNAI',
+      paymentMethod: 'Tunai',
+      shippingMethod: 'Dikirim',
+      ownershipCount: '1',
+      otrPrice: 20000000,
+      dpPricelist: 1000000,
+      installment: 500000,
+      tenor: 24,
+      discount: 0,
+      depositPaid: 5000000,
+      bookingFee: 500000,
+      email: 'pelanggan@example.com',
+    }),
+  };
+  Object.entries(fields).forEach(([key, value]) => appendField(key, value));
+  for (const field of ['ktp', 'kk', 'paymentProof']) {
+    parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="${field}"; filename="${field}.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\r\n`);
+  }
+  parts.push(`--${boundary}--\r\n`);
+  return {
+    headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+    body: Buffer.from(parts.join('')),
+  };
+}
+
 afterEach(async () => {
-  if (!server) return;
-  await new Promise((resolve) => server.close(resolve));
-  server = undefined;
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+    server = undefined;
+  }
+  if (spkTestDirectory) {
+    const directory = spkTestDirectory;
+    spkTestDirectory = undefined;
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('limits reports to the signed-in user branch', async () => {
@@ -229,22 +292,16 @@ test('creates an SPK for an available unit while PDI is still pending', async ()
     permissions: ['spkCreate'],
     pool: { connect: vi.fn(async () => client) },
   });
+  const submission = createSpkSubmissionForm('unitId', unitId, salesUserId);
   const response = await fetch(`${baseUrl}/api/dealer-motor/spks`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      unitId,
-      customerName: 'Pelanggan A',
-      customerNik: '1234567890123456',
-      customerPhone: '081234567890',
-      customerAddress: 'Bojonegoro',
-      salesUserId,
-      details: { date: '2026-11-29' },
-    }),
+    headers: submission.headers,
+    body: submission.body,
   });
-  const result = await response.json();
+  const responseBody = await response.text();
+  expect(response.status, responseBody).toBe(201);
+  const result = JSON.parse(responseBody);
 
-  expect(response.status).toBe(201);
   expect(result.spk.status).toBe('SUBMITTED');
   expect(client.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO dealer_motor_spks'))).toBe(true);
 });
@@ -338,22 +395,16 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
     permissions: ['spkCreate'],
     pool: { connect: vi.fn(async () => client) },
   });
+  const submission = createSpkSubmissionForm('stockIntakeId', intakeId, salesUserId);
   const response = await fetch(`${baseUrl}/api/dealer-motor/spks`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      stockIntakeId: intakeId,
-      customerName: 'Pelanggan A',
-      customerNik: '1234567890123456',
-      customerPhone: '081234567890',
-      customerAddress: 'Bojonegoro',
-      salesUserId,
-      details: { date: '2026-11-29' },
-    }),
+    headers: submission.headers,
+    body: submission.body,
   });
-  const result = await response.json();
+  const responseBody = await response.text();
+  expect(response.status, responseBody).toBe(201);
+  const result = JSON.parse(responseBody);
 
-  expect(response.status).toBe(201);
   expect(result.spk.unitId).toBe(unitId);
   expect(result.unit.frameNumber).toBeNull();
   expect(result.unit.stockStatus).toBe('reserved');

@@ -344,3 +344,32 @@ test('lets drivers print and share a waybill before claiming its delivery', asyn
   print.mockRestore();
   vi.unstubAllGlobals();
 });
+
+test('shows consumer map links from SPK details to drivers', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      deliveries: [{
+        id: 'spk-map',
+        spkNumber: 'SPK-WAM-20261123-0002',
+        customerName: 'Siti Aminah',
+        customerPhone: '081234567890',
+        customerAddress: 'Jl. Merdeka',
+        brand: 'Honda',
+        model: 'Beat',
+        specification: 'CBS',
+        color: 'Hitam',
+        deliveryStatus: 'ready',
+        shareLocation: 'https://maps.google.com/?q=-6.2,106.8',
+      }],
+    }),
+  })));
+  render(<DriverDeliveryWorkspace isAuthenticated notice="" view="map" />);
+
+  expect(await screen.findByRole('heading', { name: 'Siti Aminah' })).toBeDefined();
+  const mapLink = screen.getByRole('link', { name: /Buka lokasi konsumen di Google Maps/ });
+  expect(mapLink.href).toBe('https://maps.google.com/?q=-6.2,106.8');
+  expect(mapLink.target).toBe('_blank');
+
+  vi.unstubAllGlobals();
+});

@@ -2,9 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import express from 'express';
+import multer from 'multer';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const spkPurchaseTypes = new Set(['TUNAI', 'FIF', 'ADIRA', 'OTO', 'MCF', 'Mega Finance', 'MUF', 'BCA FINANCE']);
+const spkPaymentMethods = new Set(['Tunai', 'Transfer', 'Debit BCA', 'Cek / Giro']);
+const spkDocumentTypes = new Map([
+  ['application/pdf', 'pdf'],
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['image/gif', 'gif'],
+  ['image/heic', 'heic'],
+  ['image/heif', 'heif'],
+  ['image/tiff', 'tif'],
+  ['image/bmp', 'bmp'],
+  ['application/msword', 'doc'],
+  ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
+]);
+const spkImageDocumentTypes = new Set([
+  'application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'image/heic', 'image/heif', 'image/tiff', 'image/bmp',
+]);
+const spkOfficeDocumentTypes = new Set([
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const spkDocumentFields = ['ktp', 'kk', 'poLeasing', 'paymentProof', 'mediatorKtp'];
 const hondaCatalogCache = { products: [], fetchedAt: 0, specifications: new Map() };
 const hondaCatalogUrl = 'https://www.astra-honda.com/api/v1';
 const hondaCatalogCacheDuration = 24 * 60 * 60 * 1000;
@@ -97,6 +122,10 @@ function validDate(value) {
     && datePattern.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function normalizeSpkLabel(value) {
+  return String(value || '').toLowerCase().replace(/^honda\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 export async function allocateSpkNumber(client, companyId, spkDate) {
@@ -193,13 +222,13 @@ function shapeSpk(row) {
     brand: row.brand,
     model: row.model,
     specification: row.specification,
-    motor: [row.brand, row.model, row.specification].filter(Boolean).join(' '),
+    motor: row.details?.motor || [row.brand, row.model, row.specification].filter(Boolean).join(' '),
     type: row.specification,
-    color: row.color,
+    color: row.details?.color || row.color,
     year: row.modelYear,
     frameNumber: row.frameNumber,
     engineNumber: row.engineNumber,
-    otrPrice: Number(row.otrPrice),
+    otrPrice: Number(row.details?.otrPrice ?? row.otrPrice),
     customerNik: row.customerNik,
     branchId: row.branchId,
     customerPhone: row.customerPhone,
@@ -226,11 +255,25 @@ export function createDealerMotorRouter({
   requireActiveTenant,
   requirePermission,
   upload,
+  privateSpkDirectory,
   privateDeliveryDirectory,
   fileTypeFromBuffer,
 }) {
   const router = express.Router();
   const photoUpload = upload.single('photo');
+  const spkDocumentUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024, files: spkDocumentFields.length },
+  }).fields(spkDocumentFields.map((name) => ({ name, maxCount: 1 })));
+  const receiveSpkDocuments = (req, res, next) => {
+    spkDocumentUpload(req, res, (error) => {
+      if (!error) return next();
+      const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+      return res.status(tooLarge ? 413 : 400).json({
+        message: tooLarge ? 'Setiap dokumen SPK maksimal 10 MB.' : 'Dokumen SPK tidak valid.',
+      });
+    });
+  };
 
   router.get('/catalog', authenticate, requireTenant, requireActiveTenant,
     requirePermission('unitManage'), async (req, res) => {
@@ -1063,24 +1106,147 @@ export function createDealerMotorRouter({
     });
 
   router.post('/spks', authenticate, requireTenant, requireActiveTenant,
-    requirePermission('spkCreate'), async (req, res, next) => {
+    requirePermission('spkCreate'), receiveSpkDocuments, async (req, res, next) => {
       const {
         unitId, stockIntakeId, customerName, customerNik, customerPhone, customerAddress,
-        salesUserId, details = {},
+        salesUserId,
       } = req.body;
-      const hasUnitId = uuidPattern.test(String(unitId || ''));
-      const hasStockIntakeId = uuidPattern.test(String(stockIntakeId || ''));
-      if (hasUnitId === hasStockIntakeId
-        || typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 160
-        || typeof customerNik !== 'string' || !/^\d{16}$/.test(customerNik)
-        || typeof customerPhone !== 'string' || !customerPhone.trim() || customerPhone.trim().length > 30
-        || typeof customerAddress !== 'string' || !customerAddress.trim() || customerAddress.trim().length > 500
-        || (req.user.role !== 'SALES' && !uuidPattern.test(String(salesUserId || '')))
-        || !details || typeof details !== 'object' || Array.isArray(details)
-        || !validDate(details.date)) {
+      let details;
+      try {
+        details = typeof req.body.details === 'string'
+          ? JSON.parse(req.body.details)
+          : req.body.details;
+      } catch {
         return res.status(400).json({ message: 'Data SPK tidak valid.' });
       }
+      const hasUnitId = uuidPattern.test(String(unitId || ''));
+      const hasStockIntakeId = uuidPattern.test(String(stockIntakeId || ''));
+      const requiredTextFields = [
+        ['deliveryOrderStatus', 20],
+        ['marketing', 120],
+        ['occupation', 120],
+        ['socialMedia', 200],
+        ['stnkName', 160],
+        ['motor', 200],
+        ['color', 80],
+        ['purchaseType', 40],
+        ['paymentMethod', 40],
+        ['shippingMethod', 40],
+        ['ownershipCount', 20],
+      ];
+      const textFieldsAreValid = Array.isArray(requiredTextFields)
+        && requiredTextFields.every(([field, maxLength]) => (
+          typeof details?.[field] === 'string'
+          && details[field].trim().length > 0
+          && details[field].trim().length <= maxLength
+        ));
+      const amountFields = [
+        'otrPrice', 'dpPricelist', 'installment', 'discount', 'depositPaid', 'bookingFee',
+      ];
+      const amountsAreValid = amountFields.every((field) => {
+        const value = details?.[field];
+        if (value === '' || value === null || value === undefined) return false;
+        const amount = Number(value);
+        return Number.isSafeInteger(amount) && amount >= 0 && amount <= 1000000000;
+      });
+      const tenor = Number(details?.tenor);
+      const normalizedNik = typeof customerNik === 'string' && customerNik ? customerNik.trim() : '';
+      const email = typeof details?.email === 'string' ? details.email.trim().toLowerCase() : '';
+      const shareLocation = typeof details?.shareLocation === 'string'
+        ? details.shareLocation.trim()
+        : '';
+      let validShareLocation = !shareLocation;
+      if (shareLocation) {
+        try {
+          const parsedLocation = new URL(shareLocation);
+          validShareLocation = ['http:', 'https:'].includes(parsedLocation.protocol);
+        } catch {
+          validShareLocation = false;
+        }
+      }
+      if (hasUnitId === hasStockIntakeId
+        || typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 160
+        || (normalizedNik && !/^\d{16}$/.test(normalizedNik))
+        || typeof customerPhone !== 'string' || !/^\+?[0-9][0-9\s()-]{7,29}$/.test(customerPhone.trim())
+        || typeof customerAddress !== 'string' || !customerAddress.trim() || customerAddress.trim().length > 500
+        || (salesUserId && !uuidPattern.test(String(salesUserId)))
+        || !details || typeof details !== 'object' || Array.isArray(details)
+        || !validDate(details.date)
+        || !textFieldsAreValid
+        || !['KIRIM', 'INDENT'].includes(details.deliveryOrderStatus)
+        || !spkPurchaseTypes.has(details.purchaseType)
+        || !spkPaymentMethods.has(details.paymentMethod)
+        || !['Dikirim', 'Diambil Sendiri'].includes(details.shippingMethod)
+        || !['1', '2', 'Lebih Dari 2'].includes(details.ownershipCount)
+        || !amountsAreValid
+        || !Number.isSafeInteger(tenor) || tenor < 1 || tenor > 120
+        || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+        || !validShareLocation
+        || (details.purchaseType === 'TUNAI' && !req.files?.paymentProof?.length)) {
+        return res.status(400).json({ message: 'Data SPK tidak valid.' });
+      }
+      for (const [field, maxLength] of [
+        ['program', 200], ['orderSource', 200], ['mediatorName', 200], ['notes', 500],
+      ]) {
+        if (details[field] !== undefined
+          && (typeof details[field] !== 'string' || details[field].trim().length > maxLength)) {
+          return res.status(400).json({ message: 'Data SPK tidak valid.' });
+        }
+      }
+      if (details.mediatorFee !== undefined && details.mediatorFee !== '') {
+        const mediatorFee = Number(details.mediatorFee);
+        if (!Number.isSafeInteger(mediatorFee) || mediatorFee < 0 || mediatorFee > 1000000000) {
+          return res.status(400).json({ message: 'Data SPK tidak valid.' });
+        }
+      }
+      if (!req.files?.ktp?.length || !req.files?.kk?.length) {
+        return res.status(400).json({ message: 'Upload KTP dan Kartu Keluarga wajib diisi.' });
+      }
+
+      const storedDocumentPaths = [];
       try {
+        const documentFiles = [];
+        for (const field of spkDocumentFields) {
+          const file = req.files?.[field]?.[0];
+          if (!file) continue;
+          const detectedType = await fileTypeFromBuffer(file.buffer);
+          const extension = spkDocumentTypes.get(detectedType?.mime);
+          if (!extension || (!spkImageDocumentTypes.has(detectedType.mime)
+            && (!['kk', 'poLeasing'].includes(field)
+              || !spkOfficeDocumentTypes.has(detectedType.mime)))) {
+            throw invalid('Gunakan dokumen PDF atau gambar yang valid.');
+          }
+          documentFiles.push({ field, file, extension, mimeType: detectedType.mime });
+        }
+        const documentDirectory = resolve(privateSpkDirectory, req.user.company_id);
+        await mkdir(documentDirectory, { recursive: true });
+        const attachments = {};
+        for (const document of documentFiles) {
+          const fileName = `${randomUUID()}.${document.extension}`;
+          const storedPath = resolve(documentDirectory, fileName);
+          storedDocumentPaths.push(storedPath);
+          await writeFile(storedPath, document.file.buffer, { flag: 'wx', mode: 0o640 });
+          attachments[document.field] = { fileName, mimeType: document.mimeType };
+        }
+        details = {
+          ...details,
+          email,
+          shareLocation,
+          otrPrice: Number(details.otrPrice),
+          dpPricelist: Number(details.dpPricelist),
+          installment: Number(details.installment),
+          tenor,
+          discount: Number(details.discount),
+          depositPaid: Number(details.depositPaid),
+          bookingFee: Number(details.bookingFee),
+          mediatorFee: details.mediatorFee ? Number(details.mediatorFee) : 0,
+          paymentType: details.purchaseType === 'TUNAI' ? 'CASH' : 'CREDIT',
+          leasing: details.purchaseType === 'TUNAI' ? '' : details.purchaseType,
+          promo: details.program || '',
+          downPayment: Number(details.depositPaid),
+          receiptAmount: Number(details.depositPaid),
+          attachments,
+        };
         const result = await withTransaction(pool, async (client) => {
           let unit;
           let intake = null;
@@ -1161,20 +1327,38 @@ export function createDealerMotorRouter({
             }
             unit = unitResult.rows[0];
           }
-          const selectedSalesId = req.user.role === 'SALES' ? req.user.id : salesUserId;
-          const salesResult = await client.query(
-            `SELECT id, name, branch_id AS "branchId"
-             FROM users
-             WHERE id = $1 AND company_id = $2 AND role = 'SALES' AND active = true
-             FOR SHARE`,
-            [selectedSalesId, req.user.company_id],
-          );
-          if (!salesResult.rowCount) throw invalid('Pilih akun sales aktif dari data karyawan.', 400);
-          const salesperson = salesResult.rows[0];
-          if (!req.user.permissions.includes('branchManage')
-            && salesperson.branchId !== unit.branchId) {
-            throw invalid('Sales yang dipilih harus ditempatkan pada cabang unit SPK.', 400);
+          const selectedSalesId = req.user.role === 'SALES' ? req.user.id : (salesUserId || null);
+          let salesperson = null;
+          if (selectedSalesId) {
+            const salesResult = await client.query(
+              `SELECT id, name, branch_id AS "branchId"
+               FROM users
+               WHERE id = $1 AND company_id = $2 AND role = 'SALES' AND active = true
+               FOR SHARE`,
+              [selectedSalesId, req.user.company_id],
+            );
+            if (!salesResult.rowCount) throw invalid('Marketing yang dipilih tidak aktif.', 400);
+            salesperson = salesResult.rows[0];
+            if (!req.user.permissions.includes('branchManage')
+              && salesperson.branchId !== unit.branchId) {
+              throw invalid('Marketing yang dipilih harus ditempatkan pada cabang unit SPK.', 400);
+            }
           }
+          const submittedMotor = normalizeSpkLabel(details.motor);
+          const inventoryMotor = normalizeSpkLabel(`${unit.model} ${unit.specification}`);
+          if (submittedMotor !== inventoryMotor && !submittedMotor.startsWith(`${inventoryMotor} `)) {
+            throw invalid('Motor yang dipilih tidak sesuai dengan stok tersedia.', 409);
+          }
+          if (normalizeSpkLabel(details.color) !== normalizeSpkLabel(unit.color)) {
+            throw invalid('Warna motor yang dipilih tidak sesuai dengan stok tersedia.', 409);
+          }
+          const storedDetails = {
+            ...details,
+            marketing: req.user.role === 'SALES' ? req.user.name : details.marketing.trim(),
+            motor: details.motor.trim(),
+            color: details.color.trim(),
+            receiptCity: unit.branchName,
+          };
           const spkNumber = await allocateSpkNumber(client, req.user.company_id, details.date);
           const inserted = await client.query(
             `INSERT INTO dealer_motor_spks
@@ -1190,9 +1374,9 @@ export function createDealerMotorRouter({
                        delivery_latitude AS "deliveryLatitude",
                        delivery_longitude AS "deliveryLongitude", delivered_at AS "deliveredAt"`,
             [req.user.company_id, unit.branchId, unit.id, spkNumber, req.user.id,
-              salesperson.id, salesperson.name,
-              customerName.trim(), customerNik, customerPhone.trim(), customerAddress.trim(),
-              unit.otrPrice, JSON.stringify(details)],
+              salesperson?.id || null, storedDetails.marketing,
+              customerName.trim(), normalizedNik, customerPhone.trim(), customerAddress.trim(),
+              details.otrPrice, JSON.stringify(storedDetails)],
           );
           const reserved = await client.query(
             `UPDATE dealer_motor_units
@@ -1225,8 +1409,43 @@ export function createDealerMotorRouter({
         });
         res.status(201).json(result);
       } catch (error) {
+        await Promise.all(storedDocumentPaths.map((filePath) => unlink(filePath).catch((unlinkError) => {
+          if (unlinkError.code !== 'ENOENT') throw unlinkError;
+        })));
         if (error.code === '23505') return res.status(409).json({ message: 'Nomor SPK sudah digunakan.' });
         if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.get('/spks/:id/attachments/:field', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('spkViewAll', 'spkViewOwn'), async (req, res, next) => {
+      try {
+        const { id, field } = req.params;
+        if (!uuidPattern.test(id) || !spkDocumentFields.includes(field)) {
+          return res.status(404).json({ message: 'Dokumen SPK tidak ditemukan.' });
+        }
+        const canViewAll = req.user.permissions.includes('spkViewAll');
+        const result = await pool.query(
+          `SELECT details -> 'attachments' -> $3 AS attachment
+           FROM dealer_motor_spks
+           WHERE id = $1 AND company_id = $2
+             AND ($4::boolean OR submitted_by = $5)`,
+          [id, req.user.company_id, field, canViewAll, req.user.id],
+        );
+        const attachment = result.rows[0]?.attachment;
+        if (!attachment || typeof attachment.fileName !== 'string'
+          || !/^[0-9a-f-]{36}\.(pdf|jpg|png|webp|gif|heic|heif|tif|bmp|doc|docx)$/i.test(attachment.fileName)) {
+          return res.status(404).json({ message: 'Dokumen SPK tidak ditemukan.' });
+        }
+        const filePath = resolve(privateSpkDirectory, req.user.company_id, attachment.fileName);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.type(attachment.mimeType || 'application/octet-stream');
+        res.download(filePath, `spk-${field}.${attachment.fileName.split('.').pop()}`, (error) => {
+          if (error) next(error);
+        });
+      } catch (error) {
         next(error);
       }
     });
@@ -1487,6 +1706,7 @@ export function createDealerMotorRouter({
         const result = await pool.query(
           `SELECT s.id, s.spk_number AS "spkNumber", s.customer_name AS "customerName",
                   s.customer_phone AS "customerPhone", s.customer_address AS "customerAddress",
+                  s.details ->> 'shareLocation' AS "shareLocation",
                   s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
                   s.waybill_number AS "waybillNumber",
                   s.waybill_issued_at AS "waybillIssuedAt",
