@@ -407,6 +407,49 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .permission-heading { flex-direction: column; gap: 5px; }
   .reset-permissions { padding-left: 0; text-align: left; }
   .access-modal-footer { padding: 12px 16px; }
+  .user-manual-backdrop {
+    place-items: stretch;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .user-manual-dialog {
+    width: 100%;
+    min-height: 0;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    border-radius: 12px;
+  }
+  .user-manual-header { flex: 0 0 auto; gap: 12px; padding: 16px; }
+  .user-manual-header h2 { font-size: 19px; }
+  .user-manual-header p { max-width: 260px; font-size: 12px; line-height: 1.5; }
+  .user-manual-content {
+    min-height: 0;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .user-manual-menu {
+    display: flex;
+    max-height: none;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 9px 10px;
+    border-right: 0;
+    border-bottom: 1px solid #edf1ee;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .user-manual-menu button { flex: 0 0 auto; padding: 9px 11px; font-size: 12px; white-space: nowrap; }
+  .user-manual-article { min-height: 0; padding: 18px 20px 24px; overscroll-behavior: contain; }
+  .user-manual-context { font-size: 11px; }
+  .user-manual-article h3 { max-width: none; margin: 12px 0 18px; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; }
+  .user-manual-article ol { gap: 12px; padding-left: 22px; font-size: 14px; line-height: 1.6; }
+  .user-manual-article li { padding-left: 5px; }
+  .user-manual-article aside { margin-top: 20px; padding: 13px 14px; }
+  .user-manual-article aside strong { font-size: 12px; }
+  .user-manual-article aside p { font-size: 13px; line-height: 1.55; }
 }
 
 .auth-nav-links { display: flex; align-items: center; gap: 16px; }
