@@ -450,6 +450,41 @@ test('does not issue a waybill before PDI is complete', async () => {
   expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_spks'))).toBe(false);
 });
 
+test('rejects a submitted SPK when the request has no body', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id, unit_id AS "unitId", status')) {
+        return { rowCount: 1, rows: [{ id: spkId, unitId, status: 'SUBMITTED' }] };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return { rowCount: 1, rows: [{ id: spkId, spkNumber: 'SPK-WAM-20261129-0001', status: 'DITOLAK' }] };
+      }
+      if (sql.includes('SELECT id, stock_status AS "stockStatus"')) {
+        return { rowCount: 1, rows: [{ id: unitId, stockStatus: 'reserved' }] };
+      }
+      if (sql.includes('SELECT 1 FROM dealer_motor_spks')) return { rowCount: 0, rows: [] };
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ stockStatus: 'available', statusUpdatedAt: '2026-11-29T10:00:00.000Z' }] };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['spkVerify'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks/${spkId}/reject`, { method: 'PATCH' });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.status).toBe('DITOLAK');
+  expect(result.spk.unitStatus.stockStatus).toBe('available');
+  expect(client.query.mock.calls.some(([sql]) => sql.includes("'reservation_released'"))).toBe(true);
+});
+
 test('creates a waybill for an approved SPK after PDI is complete', async () => {
   const client = {
     query: vi.fn(async (sql) => {

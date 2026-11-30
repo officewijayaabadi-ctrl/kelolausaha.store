@@ -1471,7 +1471,7 @@ export function createDealerMotorRouter({
   router.patch('/spks/:id/reject', authenticate, requireTenant, requireActiveTenant,
     requirePermission('spkVerify', 'spkApprove'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });
-      const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
       if (reason.length > 300) return res.status(400).json({ message: 'Alasan penolakan terlalu panjang.' });
       try {
         const rejected = await withTransaction(pool, async (client) => {
