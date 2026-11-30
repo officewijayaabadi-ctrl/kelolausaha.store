@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { branchAddons } from '../shared/plans.js';
 import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
+import { getDealerMotorStockGroups, getDealerMotorStockSummary } from './DealerMotorWorkspace.jsx';
 
 const operationsUrl = '/api/workspace/operations';
 const weekdays = [
@@ -217,7 +218,17 @@ function LiveCameraField({ label, onCapture, busy }) {
   </div>;
 }
 
-export function BranchManagement({ role, isAuthenticated, businessType, isDealerPosWorkspace = false }) {
+export function BranchManagement({
+  role,
+  isAuthenticated,
+  businessType,
+  isDealerPosWorkspace = false,
+  stockUnits = [],
+  stockIntakes = [],
+  stockSummaryEnabled = false,
+  stockSummaryLoading = false,
+  stockSummaryError = '',
+}) {
   const [data, setData] = useState(null);
   const [report, setReport] = useState([]);
   const [branchName, setBranchName] = useState('');
@@ -240,6 +251,8 @@ export function BranchManagement({ role, isAuthenticated, businessType, isDealer
   const placeQuotaLabel = isDealerPosWorkspace
     ? `Batas saat ini: ${data?.branchLimit || 0} POS`
     : `Batas saat ini: ${data?.branchLimit || 0}`;
+  const stockGroups = getDealerMotorStockGroups(branches, stockUnits, stockIntakes);
+  const stockSummaryHeaders = getDealerMotorStockSummary([], []);
 
   const load = async () => {
     try {
@@ -369,6 +382,23 @@ export function BranchManagement({ role, isAuthenticated, businessType, isDealer
         {branches.map((branch) => <tr key={branch.id}><td><strong>{branch.name}</strong>{branch.isPrimary && <small>{isDealerPosWorkspace ? 'Dealer utama' : 'Cabang utama'}</small>}</td><td>{branch.code}</td><td>{branch.address || '—'}</td><td>{branch.active ? 'Aktif' : 'Nonaktif'}</td>{canManage && <><td><div className="branch-invite-actions"><select aria-label={`Peran undangan ${branch.name}`} onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(owner ? ['SUPER ADMIN', ...inviteRoles(businessType)] : inviteRoles(businessType)).map((item) => <option key={item}>{item}</option>)}</select><button className="text-button" disabled={busy || !branch.active} onClick={() => createInvite(branch.id)} type="button">Buat link</button></div></td><td>{!branch.isPrimary && <button className="text-button" disabled={busy} onClick={() => toggleBranch(branch)} type="button">{branch.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td></>}</tr>)}
       </tbody></table></div>
       {inviteLink && <label className="invite-link-field"><span>Link pendaftaran anggota {placeName}</span><input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label>}
+    </section>}
+
+    {isDealerPosWorkspace && stockSummaryEnabled && data && <section className="table-card full-table">
+      <div className="table-heading"><div><h2>Rekap stok terpisah per Dealer dan POS</h2><p>Lokasi utama ditampilkan sebagai Dealer; keterangan stok digunakan sebagai nama POS jika POS belum terdaftar.</p></div></div>
+      {stockSummaryLoading
+        ? <p className="empty-state" role="status">Memuat rekap stok POS…</p>
+        : stockSummaryError
+          ? <div className="notice error-notice" role="alert">{stockSummaryError}</div>
+          : <div className="table-scroll"><table><thead><tr>
+            <th>LOKASI</th>{stockSummaryHeaders.map(([label]) => <th key={label}>{label.toUpperCase()}</th>)}
+          </tr></thead><tbody>
+            {stockGroups.map((group) => <tr key={group.id}>
+              <td><strong>{group.name}</strong><small>{group.isPrimary ? 'Dealer utama' : group.isVirtual ? 'POS dari keterangan stok' : 'POS'}</small></td>
+              {group.stockSummary.map(([label, total]) => <td key={label}>{total}</td>)}
+            </tr>)}
+            {!stockGroups.length && <tr><td colSpan={stockSummaryHeaders.length + 1}>Belum ada lokasi Dealer atau POS.</td></tr>}
+          </tbody></table></div>}
     </section>}
 
     {owner && <section className="table-card">

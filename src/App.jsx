@@ -27,7 +27,11 @@ import {
 import DashboardThemeSettings from './DashboardThemeSettings.jsx';
 import IndustryDashboard from './IndustryDashboard.jsx';
 import { AttendanceWorkspace, BranchManagement } from './WorkspaceOperations.jsx';
-import { DealerMotorWorkspace, DriverDeliveryWorkspace } from './DealerMotorWorkspace.jsx';
+import {
+  DealerMotorStockTransfers,
+  DealerMotorWorkspace,
+  DriverDeliveryWorkspace,
+} from './DealerMotorWorkspace.jsx';
 import UserManual from './UserManual.jsx';
 import { BusinessProfileSettings } from './BusinessProfileSettings.jsx';
 import {
@@ -194,6 +198,7 @@ const accessModules = [
   { id: 'deliveryManage', label: 'Pengiriman motor', group: 'Operasional' },
   { id: 'deliveryScheduleManage', label: 'Jadwal pengiriman', group: 'Operasional' },
   { id: 'waybillManage', label: 'Terbitkan surat jalan', group: 'Operasional' },
+  { id: 'waybillApprove', label: 'Verifikasi & approval surat jalan', group: 'Operasional' },
   { id: 'leasingManage', label: 'Data leasing & promo', group: 'Data dealer' },
   { id: 'reportsView', label: 'Laporan & performa', group: 'Laporan' },
   { id: 'targetManage', label: 'Target penjualan', group: 'Laporan' },
@@ -217,9 +222,10 @@ const accessModules = [
 
 const salesRolePermissions = ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'];
 const rolePermissions = {
-  'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
+  'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage', 'waybillApprove'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   HRD: ['dashboard', 'userManage', 'attendanceView', 'attendanceManage', 'branchManage'],
+  ADH: ['dashboard', 'waybillApprove', 'attendanceView'],
   PDI: ['dashboard', 'pdiManage', 'attendanceView'],
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
@@ -240,7 +246,7 @@ function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
   const roles = [
     ...(includeSuperAdmin ? ['SUPER ADMIN'] : []),
     'HRD',
-    ...(isDealerWorkspace ? ['PDI'] : []),
+    ...(isDealerWorkspace ? ['ADH', 'PDI'] : []),
     'SVP',
     'SPV',
     'KEPALA TOKO',
@@ -268,6 +274,7 @@ const extraPermissionMenus = [
   ['Data Inden', '▤', 'indentDataView'],
   ['Verifikasi SPK', '✓', 'spkVerify'],
   ['Approval', '✓', 'spkApprove'],
+  ['Approval Surat Jalan', '✓', 'waybillApprove'],
   ['Customer', '♙', 'customerManage'],
   ['Sales', '♧', 'salesManage'],
   ['Stok', '⌂', 'unitManage'],
@@ -372,7 +379,7 @@ const businessMenuLabels = {
 const dealerOnlyMenus = new Set([
   'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up',
   'Verifikasi SPK', 'Approval', 'Sales', 'Motor', 'Leasing', 'Leasing & Promo',
-  'Dokumen', 'Pengiriman', 'Performance', 'Stok', 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
+  'Approval Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
 ]);
 
 const initialUsers = [
@@ -416,6 +423,7 @@ const initialSpks = [
     status: 'DISETUJUI',
     deliveryStatus: 'ready',
     waybillNumber: 'SJ-WAM-20261120-0001',
+    waybillStatus: 'APPROVED',
     waybillIssuedAt: '2026-11-20T08:30:00.000Z',
     date: '20 Nov 2026',
   },
@@ -1518,6 +1526,12 @@ function App() {
   const [workspaceBranches, setWorkspaceBranches] = useState([]);
   const [dealerMotorUnits, setDealerMotorUnits] = useState(previewDealerMotorUnits);
   const [dealerMotorIntakes, setDealerMotorIntakes] = useState([]);
+  const [dealerMotorStockLoading, setDealerMotorStockLoading] = useState(false);
+  const [dealerMotorStockError, setDealerMotorStockError] = useState('');
+  const [dealerMotorWorkflowSettings, setDealerMotorWorkflowSettings] = useState(null);
+  const [dealerMotorWorkflowSettingsLoading, setDealerMotorWorkflowSettingsLoading] = useState(false);
+  const [dealerMotorWorkflowSettingsSaving, setDealerMotorWorkflowSettingsSaving] = useState(false);
+  const [spkVerifierDraft, setSpkVerifierDraft] = useState('');
   const [dealerMotorMovements, setDealerMotorMovements] = useState([]);
   const [dealerMotorCatalog, setDealerMotorCatalog] = useState([]);
   const [dealerMotorCatalogLoading, setDealerMotorCatalogLoading] = useState(false);
@@ -2801,13 +2815,14 @@ function App() {
         const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill`, { method: 'POST' });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'Surat jalan tidak dapat dibuat.');
-        if (!result.spk?.waybillNumber || result.spk.deliveryStatus !== 'ready') {
+        if (!result.spk?.waybillNumber || result.spk.waybillStatus !== 'PENDING_APPROVAL'
+          || result.spk.deliveryStatus) {
           throw new Error('Data surat jalan dari server tidak valid.');
         }
         setSpks((current) => current.map((item) => (
           item.id === spk.id ? { ...item, ...result.spk } : item
         )));
-        setNotice(`Surat jalan ${result.spk.waybillNumber} berhasil dibuat.`);
+        setNotice(`Surat jalan ${result.spk.waybillNumber} menunggu approval ADH.`);
       } catch (error) {
         setNotice(error.message);
       }
@@ -2816,10 +2831,50 @@ function App() {
     const waybillNumber = (spk.spkNumber || spk.id).replace(/^SPK-/, 'SJ-');
     setSpks((current) => current.map((item) => (
       item.id === spk.id
-        ? { ...item, waybillNumber, waybillIssuedAt: new Date().toISOString(), deliveryStatus: 'ready' }
+        ? {
+          ...item,
+          waybillNumber,
+          waybillIssuedAt: new Date().toISOString(),
+          waybillStatus: 'APPROVED',
+          deliveryStatus: 'ready',
+        }
         : item
     )));
     setNotice(`Surat jalan ${waybillNumber} berhasil dibuat.`);
+  };
+
+  const reviewWaybill = async (spk, action) => {
+    let reason = '';
+    if (action === 'reject') {
+      const enteredReason = window.prompt('Alasan penolakan Surat Jalan');
+      if (enteredReason === null) return;
+      reason = enteredReason.trim();
+      if (!reason) {
+        setNotice('Alasan penolakan Surat Jalan wajib diisi.');
+        return;
+      }
+    }
+    try {
+      const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill/review`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, reason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Keputusan Surat Jalan tidak dapat disimpan.');
+      if (!result.spk?.waybillStatus
+        || !['APPROVED', 'REJECTED'].includes(result.spk.waybillStatus)) {
+        throw new Error('Status approval Surat Jalan dari server tidak valid.');
+      }
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id ? { ...item, ...result.spk } : item
+      )));
+      setNotice(action === 'approve'
+        ? `Surat Jalan ${result.spk.waybillNumber} disetujui ADH.`
+        : `Surat Jalan ${result.spk.waybillNumber} ditolak; Admin dapat mengajukan ulang.`);
+    } catch (error) {
+      setNotice(error.message);
+    }
   };
 
   const updatePdi = async (unitId, action, note) => {
@@ -2960,6 +3015,33 @@ function App() {
     )));
     setNotice(`Pengaturan akses ${accessDraft.name} berhasil disimpan.`);
     setAccessDraft(null);
+  };
+
+  const saveSpkVerifier = async (event) => {
+    event.preventDefault();
+    if (!spkVerifierDraft) {
+      setNotice('Pilih akun aktif dengan hak Verifikasi SPK.');
+      return;
+    }
+    setDealerMotorWorkflowSettingsSaving(true);
+    try {
+      const response = await fetch('/api/dealer-motor/workflow-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultSpkVerifierId: spkVerifierDraft }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Pengaturan verifikator SPK tidak dapat disimpan.');
+      if (!result.settings?.defaultSpkVerifierId) {
+        throw new Error('Server tidak mengembalikan pengaturan verifikator SPK.');
+      }
+      setDealerMotorWorkflowSettings(result.settings);
+      setNotice(`Verifikator default SPK ditetapkan kepada ${result.settings.defaultSpkVerifierName} (${result.settings.defaultSpkVerifierRole}).`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setDealerMotorWorkflowSettingsSaving(false);
+    }
   };
 
   const createTeamMember = async (event) => {
@@ -3289,10 +3371,17 @@ function App() {
   const canApproveSpk = ['dealer_motor', 'dealer_vehicle'].includes(businessType)
     && workspaceModules.includes('sales_orders')
     && activeUser.permissions.includes('spkApprove');
+  const canVerifySpk = activeUser.permissions.includes('spkVerify')
+    && (!isAuthenticated || demoMode
+      || activeUser.id === dealerMotorWorkflowSettings?.defaultSpkVerifierId);
   const pendingApprovalCount = spks.filter((item) => item.status === 'APPROVAL SVP').length;
   const canManagePdi = ['dealer_motor', 'dealer_vehicle'].includes(businessType)
     && workspaceModules.includes('pdi')
     && activeUser.permissions.includes('pdiManage');
+  const canViewDealerMotorStock = workspaceModules.includes('vehicles')
+    && ['unitManage', 'spkCreate', 'pdiManage'].some((permission) => (
+      activeUser.permissions.includes(permission)
+    ));
   const priorityPdiCount = dealerMotorUnits.filter((unit) => (
     unit.spkNumber && unit.pdiStatus !== 'completed'
   )).length;
@@ -3324,11 +3413,13 @@ function App() {
     Pengajuan: 'sales_orders',
     'Verifikasi SPK': 'sales_orders',
     Approval: 'sales_orders',
+    'Approval Surat Jalan': 'sales_orders',
     Dokumen: 'sales_orders',
   };
   const menus = getUserMenus(activeUser).filter(([label]) => (
     (!enabledMenus[label] || workspaceModules.includes(enabledMenus[label]))
     && (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
+    && (label !== 'Verifikasi SPK' || canVerifySpk)
     && (label !== 'Pesanan' || businessType === 'restaurant')
     && (!['Pengiriman', 'Map Konsumen'].includes(label) || activeUser.role === 'DRIVER')
   )).filter(([label]) => label !== 'Aktivasi' || activeUser.role === 'OWNER')
@@ -3339,7 +3430,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
@@ -3370,7 +3461,9 @@ function App() {
   const heading = isDealerPosWorkspace && activePage === 'Cabang' ? 'Pembuatan POS' : activePage;
   const visibleSpks = activePage === 'Approval'
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
-    : spks;
+    : activePage === 'Approval Surat Jalan'
+      ? spks.filter((item) => item.waybillStatus === 'PENDING_APPROVAL')
+      : spks;
   const indentGroups = [...spks
     .filter((item) => item.details?.deliveryOrderStatus === 'INDENT')
     .reduce((groups, item) => {
@@ -3733,6 +3826,43 @@ function App() {
       cancelled = true;
     };
   }, [activeUser.id, activeUser.role, businessType, isAuthenticated, demoMode, workspaceModules]);
+
+  useEffect(() => {
+    const canReadWorkflowSettings = [
+      'spkVerify', 'spkApprove', 'waybillManage', 'waybillApprove',
+    ].some((permission) => activeUser.permissions.includes(permission));
+    if (!isAuthenticated || demoMode
+      || !['dealer_motor', 'dealer_vehicle'].includes(businessType)
+      || !canReadWorkflowSettings) {
+      setDealerMotorWorkflowSettings(null);
+      setDealerMotorWorkflowSettingsLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setDealerMotorWorkflowSettingsLoading(true);
+    const loadWorkflowSettings = async () => {
+      try {
+        const response = await fetch('/api/dealer-motor/workflow-settings');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pengaturan alur dealer tidak dapat dimuat.');
+        if (!result.settings || typeof result.settings !== 'object') {
+          throw new Error('Data pengaturan alur dealer dari server tidak valid.');
+        }
+        if (!cancelled) {
+          setDealerMotorWorkflowSettings(result.settings);
+          setSpkVerifierDraft(result.settings.defaultSpkVerifierId || '');
+        }
+      } catch (error) {
+        if (!cancelled) setNotice(error.message);
+      } finally {
+        if (!cancelled) setDealerMotorWorkflowSettingsLoading(false);
+      }
+    };
+    loadWorkflowSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUser.id, activeUser.role, businessType, isAuthenticated, demoMode]);
   useEffect(() => {
     const canReadSalespeople = activeUser.permissions.includes('salesManage')
       || activeUser.permissions.includes('spkCreate');
@@ -4012,6 +4142,13 @@ function App() {
         || activeUser.permissions.includes('spkCreate')
         || activeUser.permissions.includes('pdiManage'));
     const canLoadSpks = workspaceModules.includes('sales_orders');
+    if (isAuthenticated && !needsBusinessSetup && canLoadUnits) {
+      setDealerMotorStockLoading(true);
+      setDealerMotorStockError('');
+    } else {
+      setDealerMotorStockLoading(false);
+      setDealerMotorStockError('');
+    }
     if (!isAuthenticated || needsBusinessSetup || (!canManageBranches && !canLoadUnits && !canLoadSpks)) return undefined;
     let cancelled = false;
     const loadDealerMotorData = async () => {
@@ -4025,11 +4162,19 @@ function App() {
         if (needsBranches) requests.push(fetch('/api/workspace/operations/branches'));
         const spkPermission = !canLoadSpks
           ? ''
-          : activeUser.permissions.includes('spkViewAll')
+          : activePage === 'Approval Surat Jalan' && activeUser.permissions.includes('waybillApprove')
+            ? 'waybillApproval'
+            : activePage === 'Verifikasi SPK' && activeUser.permissions.includes('spkVerify')
+              ? 'verify'
+              : activePage === 'Approval' && activeUser.permissions.includes('spkApprove')
+                ? 'approval'
+                : activeUser.permissions.includes('spkViewAll')
             ? 'all'
             : activeUser.permissions.includes('spkViewOwn')
               ? 'mine'
-              : activeUser.permissions.includes('spkVerify')
+              : activePage === 'Approval Surat Jalan' && activeUser.permissions.includes('waybillApprove')
+                ? 'waybillApproval'
+                : activeUser.permissions.includes('spkVerify')
                 ? 'verify'
                 : activeUser.permissions.includes('spkApprove') ? 'approval' : '';
         const spksIndex = spkPermission ? requests.length : -1;
@@ -4052,11 +4197,19 @@ function App() {
           setDealerMotorUnits(unitsResult.units);
           setDealerMotorIntakes(unitsResult.intakes);
           setDealerMotorMovements(unitsResult.movements);
+          setDealerMotorStockLoading(false);
+          setDealerMotorStockError('');
         }
         if (branchesResult) setWorkspaceBranches(branchesResult.branches);
         if (spksResult) setSpks(spksResult.spks);
       } catch (error) {
-        if (!cancelled) setNotice(error.message);
+        if (!cancelled) {
+          setNotice(error.message);
+          if (canLoadUnits) {
+            setDealerMotorStockLoading(false);
+            setDealerMotorStockError(error.message);
+          }
+        }
       }
     };
     loadDealerMotorData();
@@ -5463,14 +5616,33 @@ function App() {
           </section>
         ) : activePage === 'PDI' || ['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(activePage) ? (
           <DealerMotorWorkspace
+            activeBranchId={activeUser.branchId || activeUser.branch_id}
             branches={workspaceBranches}
             canManage={isAuthenticated && activeUser.permissions.includes('unitManage')}
+            canCreateTransfers={isAuthenticated
+              && activeUser.permissions.includes('unitManage')
+              && activeUser.permissions.includes('waybillManage')}
+            canApproveTransfers={isAuthenticated && activeUser.permissions.includes('waybillApprove')}
             canInspectPdi={canManagePdi}
             isDealerPosWorkspace={isDealerPosWorkspace}
             intakes={dealerMotorIntakes}
             movements={dealerMotorMovements}
             notice={notice}
             onUpdatePdi={updatePdi}
+            onTransferReceived={(transfer) => {
+              const targetBranch = workspaceBranches.find((branch) => branch.id === transfer.toBranchId);
+              setDealerMotorUnits((current) => current.map((unit) => (
+                unit.id === transfer.unit.id
+                  ? {
+                    ...unit,
+                    branchId: transfer.unit.branchId,
+                    branchName: targetBranch?.name || unit.branchName,
+                    stockStatus: transfer.unit.stockStatus,
+                    statusUpdatedAt: transfer.receivedAt,
+                  }
+                  : unit
+              )));
+            }}
             pdiOnly={activePage === 'PDI'}
             onCreate={async (unit) => {
               if (!isAuthenticated) throw new Error('Masuk ke workspace untuk menyimpan stok kendaraan.');
@@ -5684,6 +5856,32 @@ function App() {
               <div><strong>Akses per pengguna</strong><p>Hak akses tiap akun dapat disesuaikan satu per satu, terpisah dari peran pengguna.</p></div>
               <span className="access-summary-count">{users.filter((user) => user.active).length} AKTIF</span>
             </div>
+            {activeUser.role === 'SUPER ADMIN' && ['dealer_motor', 'dealer_vehicle'].includes(businessType) && <section className="table-card">
+              <div className="table-heading"><div><h2>Verifikator default SPK</h2><p>Super Admin memilih satu akun aktif untuk memverifikasi semua SPK sebelum masuk ke tahap approval SPV/OWNER.</p></div></div>
+              {dealerMotorWorkflowSettingsLoading
+                ? <p className="empty-state" role="status">Memuat pengaturan alur SPK…</p>
+                : <form className="invite-form" onSubmit={saveSpkVerifier}>
+                  <label className="field"><span>Akun verifikator <i>*</i></span>
+                    <select
+                      aria-label="Akun verifikator SPK"
+                      onChange={(event) => setSpkVerifierDraft(event.target.value)}
+                      required
+                      value={spkVerifierDraft}
+                    >
+                      <option value="">Pilih akun dengan hak Verifikasi SPK</option>
+                      {users.filter((user) => user.active
+                        && user.permissions.includes('spkVerify')).map((user) => (
+                        <option key={user.id} value={user.id}>{user.name} · {user.role}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="button button-primary" disabled={dealerMotorWorkflowSettingsSaving} type="submit">
+                    {dealerMotorWorkflowSettingsSaving ? 'Menyimpan…' : 'Simpan verifikator'}
+                  </button>
+                </form>}
+              {dealerMotorWorkflowSettings?.defaultSpkVerifierName
+                && <p className="field-hint">Verifikator saat ini: {dealerMotorWorkflowSettings.defaultSpkVerifierName} · {dealerMotorWorkflowSettings.defaultSpkVerifierRole}</p>}
+            </section>}
             <section className="table-card access-table">
               <div className="table-heading"><div><h2>Pengguna &amp; hak akses</h2><p>{users.length} pengguna terdaftar</p></div></div>
               <div className="table-scroll"><table><thead><tr><th>PENGGUNA</th><th>PERAN</th><th>HAK AKSES</th><th>STATUS</th><th /></tr></thead><tbody>
@@ -5779,6 +5977,12 @@ function App() {
                 {!users.length && <tr><td colSpan="6">Belum ada karyawan terdaftar.</td></tr>}
               </tbody></table></div>
             </section>
+            {activePage === 'Approval Surat Jalan' && isAuthenticated
+              && activeUser.permissions.includes('waybillApprove')
+              && <DealerMotorStockTransfers
+                activeBranchId={activeUser.branchId || activeUser.branch_id}
+                canApprove
+              />}
           </section>
         ) : activePage === 'Cabang' ? (
           <BranchManagement
@@ -5786,6 +5990,11 @@ function App() {
             isAuthenticated={isAuthenticated}
             isDealerPosWorkspace={isDealerPosWorkspace}
             role={activeUser.role}
+            stockUnits={dealerMotorUnits}
+            stockIntakes={dealerMotorIntakes}
+            stockSummaryEnabled={canViewDealerMotorStock}
+            stockSummaryLoading={dealerMotorStockLoading}
+            stockSummaryError={dealerMotorStockError}
           />
         ) : activePage === 'Absensi' ? (
           <AttendanceWorkspace isAuthenticated={isAuthenticated} role={activeUser.role} />
@@ -5839,8 +6048,14 @@ function App() {
         ) : activePage === 'Dashboard' && isAuthenticated && activeUser.role !== 'PLATFORM_OWNER' ? (
           <IndustryDashboard
             businessType={businessType}
+            branches={workspaceBranches}
+            units={dealerMotorUnits}
+            intakes={dealerMotorIntakes}
             onActivate={() => openPage('Aktivasi')}
             role={activeUser.role}
+            stockSummaryEnabled={canViewDealerMotorStock}
+            stockSummaryLoading={dealerMotorStockLoading}
+            stockSummaryError={dealerMotorStockError}
             trialCountdown={ownerTrialCountdown}
             trialEndsAt={ownerTrialEnd}
             workspaceName={workspaceName}
@@ -6008,7 +6223,7 @@ function App() {
                     {getSpkWhatsAppUrl(item, workspaceName)
                       ? <a aria-label={`Bagikan SPK ${item.spkNumber || item.id} via WhatsApp`} className="button button-quiet" href={getSpkWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan SPK via WhatsApp</a>
                       : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
-                    {item.waybillNumber && <>
+                    {item.waybillNumber && item.waybillStatus === 'APPROVED' && <>
                       <button aria-label={`Cetak surat jalan ${item.waybillNumber}`} className="button button-quiet" onClick={() => printWaybillDocument(item)} type="button">Cetak surat jalan</button>
                       {getWaybillWhatsAppUrl(item, workspaceName)
                         ? <a aria-label={`Bagikan surat jalan ${item.waybillNumber} via WhatsApp`} className="button button-quiet" href={getWaybillWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan surat jalan via WhatsApp</a>
@@ -6052,24 +6267,28 @@ function App() {
                         >{spkStockAssignmentSavingId === item.id ? 'Menautkan…' : 'Tautkan unit stok'}</button>}
                       {spkStockAssignmentError[item.id] && <small role="alert">{spkStockAssignmentError[item.id]}</small>}
                     </div>}
-                  {activeUser.permissions.includes('spkVerify') && ['SUBMITTED', 'VERIFIKASI ADMIN'].includes(item.status) && <button aria-label={`Verifikasi SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => verifySpk(item)} type="button">Verifikasi SPK</button>}
-                  {activeUser.permissions.includes('spkVerify') && item.status === 'SUBMITTED' && <button aria-label={`Tolak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => rejectSpk(item)} type="button">Tolak SPK</button>}
+                  {canVerifySpk && ['SUBMITTED', 'VERIFIKASI ADMIN'].includes(item.status) && <button aria-label={`Verifikasi SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => verifySpk(item)} type="button">Verifikasi SPK</button>}
+                  {canVerifySpk && item.status === 'SUBMITTED' && <button aria-label={`Tolak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => rejectSpk(item)} type="button">Tolak SPK</button>}
                   {activeUser.permissions.includes('spkApprove') && item.status === 'APPROVAL SVP' && <button aria-label={`Setujui SPK ${item.spkNumber || item.id}`} className="button button-primary" onClick={() => approveSpk(item)} type="button">Setujui SPK</button>}
                   {activeUser.permissions.includes('spkApprove') && item.status === 'APPROVAL SVP' && <button aria-label={`Tolak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => rejectSpk(item)} type="button">Tolak SPK</button>}
+                  {activeUser.permissions.includes('waybillApprove') && item.waybillStatus === 'PENDING_APPROVAL' && <>
+                    <button className="button button-primary" onClick={() => void reviewWaybill(item, 'approve')} type="button">Setujui Surat Jalan</button>
+                    <button className="button button-quiet" onClick={() => void reviewWaybill(item, 'reject')} type="button">Tolak Surat Jalan</button>
+                  </>}
                   {activeUser.permissions.includes('waybillManage')
                     && item.status === 'DISETUJUI'
                     && item.unitId
-                    && !item.waybillNumber
+                    && (!item.waybillNumber || item.waybillStatus === 'REJECTED')
                     && <div>
                       <button
                         aria-label={`Buat surat jalan ${item.spkNumber || item.id}`}
                         className="button button-primary"
                         onClick={() => void issueWaybill(item)}
                         type="button"
-                      >Buat surat jalan</button>
-                      {item.pdiStatus !== 'completed'
-                        && <span className="document-share-unavailable"> Driver baru dapat mengambil setelah PDI selesai.</span>}
+                      >Input surat jalan</button>
                     </div>}
+                  {item.waybillStatus === 'PENDING_APPROVAL' && <small>Menunggu approval ADH</small>}
+                  {item.waybillStatus === 'REJECTED' && <small>Ditolak ADH: {item.waybillRejectionReason}</small>}
                   {activeUser.permissions.includes('deliveryScheduleManage')
                     && item.deliveryStatus === 'ready'
                     && item.waybillNumber

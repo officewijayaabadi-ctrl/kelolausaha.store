@@ -222,7 +222,7 @@ const movementLabels = {
   delivered: 'Keluar · Terkirim/terjual',
 };
 
-function StockSummary({ units, intakes }) {
+export function getDealerMotorStockSummary(units, intakes) {
   const count = (predicate) => units.filter(predicate).length;
   const intakeQuantity = (predicate) => intakes
     .filter((intake) => intake.stockOrigin === predicate)
@@ -240,6 +240,75 @@ function StockSummary({ units, intakes }) {
     ['Motor keluar', count((unit) => unit.stockStatus === 'delivered')],
     ['Stok akhir', count((unit) => unit.stockStatus === 'available')],
   ];
+  return cards;
+}
+
+export function getDealerMotorStockGroups(branches = [], units = [], intakes = []) {
+  const primaryBranch = branches.find((branch) => branch.isPrimary);
+  const groups = new Map(branches.map((branch) => [branch.id, {
+    id: branch.id,
+    name: branch.name,
+    isPrimary: branch.isPrimary,
+    isVirtual: false,
+    units: [],
+    intakes: [],
+  }]));
+  const virtualGroups = new Map();
+  let unassignedGroup = null;
+  const locationFor = (record) => {
+    const branch = branches.find((item) => item.id === record.branchId);
+    if (branch && !branch.isPrimary) return groups.get(branch.id);
+
+    const note = String(record.stockNote || '').trim();
+    const noteKey = normalizeHeader(note);
+    if (noteKey) {
+      const namedPos = branches.find((item) => !item.isPrimary
+        && normalizeHeader(item.name) === noteKey);
+      if (namedPos) return groups.get(namedPos.id);
+    }
+
+    const isDealerNote = !noteKey || ['dealer', 'dealerutama', 'utama'].includes(noteKey)
+      || (primaryBranch && noteKey === normalizeHeader(primaryBranch.name));
+    if (isDealerNote) {
+      if (primaryBranch) return groups.get(primaryBranch.id);
+      if (!unassignedGroup) {
+        unassignedGroup = {
+          id: 'unassigned-stock',
+          name: 'Belum dialokasikan',
+          isPrimary: false,
+          isVirtual: true,
+          units: [],
+          intakes: [],
+        };
+      }
+      return unassignedGroup;
+    }
+
+    if (!virtualGroups.has(noteKey)) {
+      virtualGroups.set(noteKey, {
+        id: `stock-note-${noteKey}`,
+        name: note,
+        isPrimary: false,
+        isVirtual: true,
+        units: [],
+        intakes: [],
+      });
+    }
+    return virtualGroups.get(noteKey);
+  };
+
+  units.forEach((unit) => locationFor(unit).units.push(unit));
+  intakes.forEach((intake) => locationFor(intake).intakes.push(intake));
+
+  return [...groups.values(), ...virtualGroups.values(), ...(unassignedGroup ? [unassignedGroup] : [])]
+    .map(({ units: locationUnits, intakes: locationIntakes, ...group }) => ({
+      ...group,
+      stockSummary: getDealerMotorStockSummary(locationUnits, locationIntakes),
+    }));
+}
+
+function StockSummary({ units, intakes }) {
+  const cards = getDealerMotorStockSummary(units, intakes);
   return <div className="activation-summary-grid finance-summary-grid">
     {cards.map(([label, total]) => <article className="stat-card" key={label}>
       <div className="stat-top"><span>{label}</span></div>
@@ -264,6 +333,10 @@ export function DealerMotorWorkspace({
   onCompleteInspection,
   onCompleteUnitInspection,
   onUpdatePdi,
+  activeBranchId,
+  canCreateTransfers = false,
+  canApproveTransfers = false,
+  onTransferReceived,
 }) {
   const [draft, setDraft] = useState(emptyUnit);
   const priceInputRef = useRef(null);
@@ -770,6 +843,7 @@ export function DealerMotorWorkspace({
           <td className="amount">{unit.otrPrice == null ? '—' : rupiah(unit.otrPrice)}</td>
           {!pdiOnly && <><td>{unit.stockStatus === 'available' ? 'Tersedia'
             : unit.stockStatus === 'reserved' ? 'SPK diproses'
+            : unit.stockStatus === 'in_transfer' ? 'Menunggu / dalam transfer'
             : unit.stockStatus === 'approved_for_delivery' ? 'Menunggu driver'
               : unit.stockStatus === 'in_delivery' ? 'Dalam proses kirim' : 'Terkirim'}</td>
           <td>{dateTime(unit.statusUpdatedAt)}</td></>}
@@ -786,6 +860,10 @@ export function DealerMotorWorkspace({
                   setIdentityError('');
                 }} type="button">Lengkapi identitas</button>}
               </>
+              : unit.pdiStatus !== 'completed'
+                && (unit.spkNumber || spks.find((spk) => spk.unitId === unit.id)?.spkNumber)
+                && unit.waybillStatus !== 'APPROVED'
+              ? <small>PDI menunggu SPK disetujui dan Surat Jalan disetujui ADH.</small>
               : unit.pdiStatus === 'in_progress'
               ? <form className="pdi-action" onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}>
                 <input
@@ -852,6 +930,15 @@ export function DealerMotorWorkspace({
         {!intakes.some((intake) => intake.quantityRemaining > 0) && <tr><td colSpan="10">Tidak ada penerimaan yang menunggu inspeksi.</td></tr>}
       </tbody></table></div>
     </section>}
+    {!pdiOnly && <DealerMotorStockTransfers
+      activeBranchId={activeBranchId}
+      branches={branches}
+      canApprove={canApproveTransfers}
+      canCreate={canCreateTransfers}
+      canReceive={canManage}
+      onTransferReceived={onTransferReceived}
+      units={units}
+    />}
     {!pdiOnly && <section className="table-card full-table">
       <div className="table-heading"><div><h2>Riwayat stok masuk/keluar</h2><p>{movements.length} mutasi terakhir</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>ARUS STOK</th><th>CABANG</th><th>MOTOR</th><th>JUMLAH</th><th>NO. RANGKA</th><th>SPK</th><th>PETUGAS</th><th>KETERANGAN</th></tr></thead><tbody>
@@ -869,6 +956,187 @@ export function DealerMotorWorkspace({
         {!movements.length && <tr><td colSpan="9">Belum ada mutasi stok.</td></tr>}
       </tbody></table></div>
     </section>}
+  </section>;
+}
+
+export function DealerMotorStockTransfers({
+  activeBranchId,
+  branches = [],
+  canApprove = false,
+  canCreate = false,
+  canReceive = false,
+  onTransferReceived,
+  units = [],
+}) {
+  const [transfers, setTransfers] = useState([]);
+  const [unitId, setUnitId] = useState('');
+  const [toBranchId, setToBranchId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const loadTransfers = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/dealer-motor/stock-transfers');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Daftar transfer stok tidak dapat dimuat.');
+      if (!Array.isArray(result.transfers)) throw new Error('Data transfer stok dari server tidak valid.');
+      setTransfers(result.transfers);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (canApprove || canCreate || canReceive) void loadTransfers();
+  }, [canApprove, canCreate, canReceive]);
+
+  const submitTransfer = async (event) => {
+    event.preventDefault();
+    if (!unitId || !toBranchId) {
+      setError('Pilih unit dan lokasi tujuan transfer.');
+      return;
+    }
+    setBusyId('new');
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/dealer-motor/stock-transfers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unitId, toBranchId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Surat Jalan transfer tidak dapat dibuat.');
+      if (!result.transfer?.id) throw new Error('Data Surat Jalan transfer dari server tidak valid.');
+      setMessage(`Surat Jalan ${result.transfer.waybillNumber} dibuat dan menunggu approval ADH.`);
+      setUnitId('');
+      setToBranchId('');
+      await loadTransfers();
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const reviewTransfer = async (transfer, action) => {
+    const reason = action === 'reject'
+      ? window.prompt(`Alasan menolak Surat Jalan ${transfer.waybillNumber}?`)?.trim() || ''
+      : '';
+    if (action === 'reject' && !reason) return;
+    setBusyId(transfer.id);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch(`/api/dealer-motor/stock-transfers/${transfer.id}/review`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, reason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Approval transfer stok tidak dapat disimpan.');
+      setMessage(action === 'approve'
+        ? `Surat Jalan ${transfer.waybillNumber} disetujui ADH.`
+        : `Surat Jalan ${transfer.waybillNumber} ditolak.`);
+      await loadTransfers();
+    } catch (reviewError) {
+      setError(reviewError.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const receiveTransfer = async (transfer) => {
+    if (!window.confirm(`Konfirmasi unit pada ${transfer.waybillNumber} sudah diterima di ${transfer.toBranchName}?`)) return;
+    setBusyId(transfer.id);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch(`/api/dealer-motor/stock-transfers/${transfer.id}/receive`, { method: 'PATCH' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Penerimaan transfer tidak dapat dikonfirmasi.');
+      if (!result.transfer?.unit?.id) throw new Error('Data penerimaan transfer dari server tidak valid.');
+      onTransferReceived?.(result.transfer);
+      setMessage(`Unit ${result.transfer.waybillNumber} masuk ke stok ${transfer.toBranchName}.`);
+      await loadTransfers();
+    } catch (receiveError) {
+      setError(receiveError.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const availableUnits = units.filter((unit) => unit.stockStatus === 'available'
+    && unit.frameNumber && unit.engineNumber);
+  const targets = branches.filter((branch) => branch.id !== units.find((unit) => unit.id === unitId)?.branchId);
+  const visibleTransfers = transfers.filter((transfer) => (
+    (canApprove && transfer.status === 'PENDING_APPROVAL')
+    || (canReceive && transfer.status === 'DELIVERED'
+      && transfer.toBranchId === activeBranchId)
+    || (canCreate && ['PENDING_APPROVAL', 'APPROVED', 'IN_DELIVERY', 'DELIVERED', 'RECEIVED', 'REJECTED'].includes(transfer.status))
+  ));
+
+  if (!canApprove && !canCreate && !canReceive) return null;
+  return <section className="table-card full-table">
+    <div className="table-heading"><div><h2>Transfer stok antar Dealer / POS</h2><p>Surat Jalan transfer harus disetujui ADH; stok berpindah setelah lokasi tujuan mengonfirmasi penerimaan.</p></div>
+      <button className="button button-quiet" disabled={loading} onClick={() => void loadTransfers()} type="button">Muat ulang</button>
+    </div>
+    {message && <p className="notice" role="status">{message}</p>}
+    {error && <p className="notice error-notice" role="alert">{error}</p>}
+    {canCreate && <form className="form-grid four-columns" onSubmit={submitTransfer}>
+      <label className="field"><span>Unit stok tersedia <i>*</i></span>
+        <select onChange={(event) => setUnitId(event.target.value)} required value={unitId}>
+          <option value="">Pilih unit</option>
+          {availableUnits.map((unit) => <option key={unit.id} value={unit.id}>
+            {[unit.branchName, unit.model, unit.specification, unit.color, unit.frameNumber].filter(Boolean).join(' · ')}
+          </option>)}
+        </select>
+      </label>
+      <label className="field"><span>Lokasi tujuan <i>*</i></span>
+        <select onChange={(event) => setToBranchId(event.target.value)} required value={toBranchId}>
+          <option value="">Pilih Dealer / POS</option>
+          {targets.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </select>
+      </label>
+      <div className="form-actions"><button className="button button-primary" disabled={busyId === 'new' || !availableUnits.length || !targets.length} type="submit">
+        {busyId === 'new' ? 'Membuat…' : 'Buat Surat Jalan transfer'}
+      </button></div>
+      {!availableUnits.length && <small>Tidak ada unit tersedia dengan nomor rangka dan mesin lengkap.</small>}
+    </form>}
+    <div className="table-scroll"><table><thead><tr>
+      <th>SURAT JALAN</th><th>UNIT</th><th>ASAL</th><th>TUJUAN</th><th>STATUS</th><th>DRIVER</th><th>AKSI</th>
+    </tr></thead><tbody>
+      {visibleTransfers.map((transfer) => <tr key={transfer.id}>
+        <td>{transfer.waybillNumber}<small>{dateTime(transfer.createdAt)}</small></td>
+        <td>{transfer.brand} {transfer.model} {transfer.specification}<small>{transfer.frameNumber} · {transfer.engineNumber}</small></td>
+        <td>{transfer.fromBranchName}</td><td>{transfer.toBranchName}</td>
+        <td>{transfer.status === 'PENDING_APPROVAL' ? 'Menunggu approval ADH'
+          : transfer.status === 'APPROVED' ? 'Disetujui · menunggu driver'
+            : transfer.status === 'IN_DELIVERY' ? 'Dalam pengiriman'
+              : transfer.status === 'DELIVERED' ? 'Menunggu konfirmasi penerimaan'
+                : transfer.status === 'RECEIVED' ? 'Diterima'
+                  : transfer.status === 'REJECTED' ? `Ditolak${transfer.rejectionReason ? `: ${transfer.rejectionReason}` : ''}`
+                    : transfer.status}</td>
+        <td>{transfer.driverName || '—'}</td>
+        <td className="spk-actions">
+          {canApprove && transfer.status === 'PENDING_APPROVAL' && <>
+            <button className="button button-primary" disabled={busyId === transfer.id} onClick={() => void reviewTransfer(transfer, 'approve')} type="button">Setujui</button>
+            <button className="button button-quiet" disabled={busyId === transfer.id} onClick={() => void reviewTransfer(transfer, 'reject')} type="button">Tolak</button>
+          </>}
+          {canReceive && transfer.status === 'DELIVERED'
+            && transfer.toBranchId === activeBranchId
+            && <button className="button button-primary" disabled={busyId === transfer.id} onClick={() => void receiveTransfer(transfer)} type="button">Konfirmasi diterima</button>}
+          {!['PENDING_APPROVAL', 'DELIVERED'].includes(transfer.status) && <span>—</span>}
+        </td>
+      </tr>)}
+      {!loading && visibleTransfers.length === 0 && <tr><td colSpan="7">Tidak ada transfer stok untuk ditampilkan.</td></tr>}
+    </tbody></table></div>
   </section>;
 }
 
@@ -896,7 +1164,10 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
       if (!response.ok) throw new Error(await response.json().then((result) => result.message || 'Daftar pengiriman tidak dapat dimuat.'));
       const result = await response.json();
       if (!Array.isArray(result.deliveries)) throw new Error('Data pengiriman dari server tidak valid.');
-      setDeliveries(result.deliveries);
+      if (result.stockTransfers !== undefined && !Array.isArray(result.stockTransfers)) {
+        throw new Error('Data transfer stok untuk pengiriman dari server tidak valid.');
+      }
+      setDeliveries([...result.deliveries, ...(result.stockTransfers || [])]);
     } catch (loadError) {
       setError(loadError.message);
     } finally {
@@ -913,7 +1184,10 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
     setError('');
     setMessage('');
     try {
-      const response = await fetch(`/api/dealer-motor/spks/${delivery.id}/claim-delivery`, { method: 'PATCH' });
+      const path = delivery.isStockTransfer
+        ? `/api/dealer-motor/stock-transfers/${delivery.id}/claim`
+        : `/api/dealer-motor/spks/${delivery.id}/claim-delivery`;
+      const response = await fetch(path, { method: 'PATCH' });
       if (!response.ok) throw new Error(await response.json().then((result) => result.message || 'Pengiriman tidak dapat diambil.'));
       setMessage(`${delivery.spkNumber} berhasil diambil untuk dikirim.`);
       await load();
@@ -949,12 +1223,17 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
         body.append('photo', photo);
         body.append('latitude', String(coords.latitude));
         body.append('longitude', String(coords.longitude));
-        const response = await fetch(`/api/dealer-motor/spks/${delivery.id}/delivery-proof`, {
+        const path = delivery.isStockTransfer
+          ? `/api/dealer-motor/stock-transfers/${delivery.id}/delivery-proof`
+          : `/api/dealer-motor/spks/${delivery.id}/delivery-proof`;
+        const response = await fetch(path, {
           method: 'POST',
           body,
         });
         if (!response.ok) throw new Error(await response.json().then((result) => result.message || 'Bukti serah-terima tidak dapat disimpan.'));
-        setMessage(`${delivery.spkNumber} terkirim. Foto dan lokasi GPS tersimpan.`);
+        setMessage(delivery.isStockTransfer
+          ? `${delivery.waybillNumber} tiba di ${delivery.toBranchName}. Menunggu konfirmasi penerimaan lokasi tujuan.`
+          : `${delivery.spkNumber} terkirim. Foto dan lokasi GPS tersimpan.`);
         setProofFiles((current) => ({ ...current, [delivery.id]: null }));
         await load();
       } catch (proofError) {
@@ -978,7 +1257,7 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
     {!isAuthenticated && <div className="notice">Masuk dengan akun DRIVER untuk mengambil tugas pengiriman.</div>}
     {loading && <p role="status">Memuat daftar pengiriman…</p>}
     {mapView ? <div className="delivery-list">
-      {deliveries.map((delivery) => {
+      {deliveries.filter((delivery) => !delivery.isStockTransfer).map((delivery) => {
         const mapUrl = safeMapUrl(delivery.shareLocation);
         return <article className="table-card delivery-card" key={delivery.id}>
           <div className="section-heading"><div><h2>{delivery.customerName}</h2><p>{delivery.spkNumber} · {delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
@@ -989,19 +1268,21 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
             : <p className="document-share-unavailable">Lokasi konsumen belum dicantumkan pada input SPK.</p>}
         </article>;
       })}
-      {!loading && deliveries.length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada lokasi konsumen</h2><p>SPK pengiriman yang memiliki surat jalan akan muncul di sini.</p></section>}
+      {!loading && deliveries.filter((delivery) => !delivery.isStockTransfer).length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada lokasi konsumen</h2><p>SPK pengiriman yang memiliki surat jalan akan muncul di sini.</p></section>}
     </div> : <div className="delivery-list">
       {deliveries.map((delivery) => <article className="table-card delivery-card" key={delivery.id}>
-        <div className="section-heading"><div><h2>{delivery.spkNumber} · {delivery.customerName}</h2><p>{delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
+        <div className="section-heading"><div><h2>{delivery.isStockTransfer ? delivery.waybillNumber : `${delivery.spkNumber} · ${delivery.customerName}`}</h2><p>{delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
           <strong>{delivery.deliveryStatus === 'ready' ? 'Tersedia untuk diambil' : 'Tugas Anda'}</strong></div>
-        <p>{delivery.customerPhone} · {delivery.customerAddress}</p>
-        <p><strong>Surat Jalan:</strong> {delivery.waybillNumber || '—'} · <strong>SPK:</strong> {delivery.spkNumber}</p>
+        <p>{delivery.isStockTransfer
+          ? `${delivery.fromBranchName} → ${delivery.toBranchName}${delivery.toBranchAddress ? ` · ${delivery.toBranchAddress}` : ''}`
+          : `${delivery.customerPhone} · ${delivery.customerAddress}`}</p>
+        <p><strong>Surat Jalan:</strong> {delivery.waybillNumber || '—'}{!delivery.isStockTransfer && <> · <strong>SPK:</strong> {delivery.spkNumber}</>}</p>
         {delivery.deliveryScheduledAt && <p><strong>Jadwal pengiriman:</strong> {dateTime(delivery.deliveryScheduledAt)}</p>}
         <div className="delivery-document-actions">
           <button className="button button-quiet" onClick={() => printWaybill(delivery)} type="button">Cetak surat jalan</button>
-          {getWaybillWhatsAppUrl(delivery, workspaceName)
+          {!delivery.isStockTransfer && getWaybillWhatsAppUrl(delivery, workspaceName)
             ? <a className="button button-primary" href={getWaybillWhatsAppUrl(delivery, workspaceName)} rel="noreferrer" target="_blank">Bagikan surat jalan via WhatsApp</a>
-            : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
+            : !delivery.isStockTransfer && <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
         </div>
         <WaybillPrintDocument
           delivery={delivery}
@@ -1011,8 +1292,8 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
         {delivery.deliveryStatus === 'ready'
           ? <button className="button button-primary" disabled={busyId === delivery.id} onClick={() => claim(delivery)} type="button">Ambil tugas sendiri <span>→</span></button>
           : <form onSubmit={(event) => submitProof(event, delivery)}>
-            <label className="field"><span>Foto serah-terima pembeli <i>*</i></span><input accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setProofFiles((current) => ({ ...current, [delivery.id]: event.target.files?.[0] || null }))} required type="file" /></label>
-            <button className="button button-primary" disabled={busyId === delivery.id} type="submit">{busyId === delivery.id ? 'Menyimpan…' : 'Kirim bukti & lokasi GPS'}</button>
+            <label className="field"><span>{delivery.isStockTransfer ? 'Foto unit tiba di lokasi tujuan' : 'Foto serah-terima pembeli'} <i>*</i></span><input accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setProofFiles((current) => ({ ...current, [delivery.id]: event.target.files?.[0] || null }))} required type="file" /></label>
+            <button className="button button-primary" disabled={busyId === delivery.id} type="submit">{busyId === delivery.id ? 'Menyimpan…' : delivery.isStockTransfer ? 'Kirim bukti tiba & lokasi GPS' : 'Kirim bukti & lokasi GPS'}</button>
           </form>}
       </article>)}
       {!loading && deliveries.length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada pengiriman</h2><p>SPK yang sudah disetujui akan muncul di sini dan dapat diambil oleh driver.</p></section>}

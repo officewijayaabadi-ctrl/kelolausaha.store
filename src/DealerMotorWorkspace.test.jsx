@@ -564,6 +564,7 @@ test('prioritizes SPK units in PDI while leaving other stock available for inspe
           stockStatus: 'reserved',
           pdiStatus: 'pending',
           spkNumber: 'SPK-WAM-20261123-0001',
+          waybillStatus: 'APPROVED',
           stockEntryDate: '2026-11-22',
           brand: 'Honda',
           model: 'Vario',

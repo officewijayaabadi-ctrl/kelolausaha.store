@@ -234,6 +234,7 @@ const permissionBusinessModules = {
   deliveryManage: 'delivery',
   deliveryScheduleManage: 'delivery',
   waybillManage: 'delivery',
+  waybillApprove: 'delivery',
   leasingManage: 'financing',
   reportsView: 'sales_reports',
   targetManage: 'targets',

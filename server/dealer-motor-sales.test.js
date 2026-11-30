@@ -14,6 +14,7 @@ let spkTestDirectory;
 
 async function startApi({
   permissions,
+  role = 'OWNER',
   pool,
   fileTypeFromBuffer = async () => ({ mime: 'application/pdf' }),
 }) {
@@ -26,6 +27,7 @@ async function startApi({
       id: userId,
       company_id: companyId,
       branch_id: branchId,
+      role,
       permissions,
     };
     next();
@@ -36,12 +38,17 @@ async function startApi({
     }
     next();
   };
+  const requireRole = (...required) => (req, res, next) => {
+    if (!required.includes(req.user.role)) return res.status(403).json({ message: 'Akses tidak diizinkan.' });
+    next();
+  };
   app.use('/api/dealer-motor', createDealerMotorRouter({
     pool,
     authenticate,
     requireTenant: passthrough,
     requireActiveTenant: passthrough,
     requirePermission,
+    requireRole,
     upload: { single: () => passthrough },
     privateDeliveryDirectory: '',
     privateSpkDirectory: spkTestDirectory,
@@ -368,6 +375,7 @@ test('starts a branch-scoped PDI and records the unit event', async () => {
           rows: [{ id: '55555555-5555-4555-8555-555555555555', branchId, stockStatus: 'reserved', pdiStatus: 'in_progress' }],
         };
       }
+      if (sql.includes('FROM dealer_motor_spks')) return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     }),
     release: vi.fn(),
@@ -741,7 +749,7 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
   expect(unitInsert[1][10]).toBe('DEALER');
 });
 
-test('allows an approved SPK to get a waybill before PDI is complete', async () => {
+test('creates a waybill that waits for ADH approval before delivery is ready', async () => {
   const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber"')) {
@@ -752,6 +760,7 @@ test('allows an approved SPK to get a waybill before PDI is complete', async () 
             spkNumber: 'SPK-WAM-20261123-0001',
             status: 'DISETUJUI',
             waybillNumber: null,
+            waybillStatus: null,
             pdiStatus: 'in_progress',
             frameNumber: 'FRAME-1',
             engineNumber: 'ENGINE-1',
@@ -765,9 +774,10 @@ test('allows an approved SPK to get a waybill before PDI is complete', async () 
             id: '66666666-6666-4666-8666-666666666666',
             spkNumber: 'SPK-WAM-20261123-0001',
             status: 'DISETUJUI',
-            deliveryStatus: 'ready',
+            deliveryStatus: null,
             waybillNumber: 'SJ-WAM-20261123-0001',
             waybillIssuedAt: '2026-11-23T12:00:00.000Z',
+            waybillStatus: 'PENDING_APPROVAL',
           }],
         };
       }
@@ -787,6 +797,8 @@ test('allows an approved SPK to get a waybill before PDI is complete', async () 
 
   expect(response.status).toBe(200);
   expect(result.spk.waybillNumber).toBe('SJ-WAM-20261123-0001');
+  expect(result.spk.waybillStatus).toBe('PENDING_APPROVAL');
+  expect(result.spk.deliveryStatus).toBeNull();
   expect(result.spk.pdiStatus).toBe('in_progress');
   expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_spks'))).toBe(true);
 });
@@ -865,6 +877,9 @@ test('rejects a submitted SPK when the request has no body', async () => {
   const unitId = '55555555-5555-4555-8555-555555555555';
   const client = {
     query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT default_spk_verifier_id')) {
+        return { rowCount: 1, rows: [{ defaultSpkVerifierId: userId }] };
+      }
       if (sql.includes('SELECT id, unit_id AS "unitId", status')) {
         return { rowCount: 1, rows: [{ id: spkId, unitId, status: 'SUBMITTED' }] };
       }
@@ -899,6 +914,9 @@ test('rejects an indent without a unit without querying stock', async () => {
   const spkId = '66666666-6666-4666-8666-666666666666';
   const client = {
     query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT default_spk_verifier_id')) {
+        return { rowCount: 1, rows: [{ defaultSpkVerifierId: userId }] };
+      }
       if (sql.includes('SELECT id, unit_id AS "unitId", status')) {
         return { rowCount: 1, rows: [{ id: spkId, unitId: null, status: 'SUBMITTED' }] };
       }
@@ -1149,7 +1167,7 @@ test('rejects invalid indent purchase-order dates before starting a transaction'
   expect(query).not.toHaveBeenCalled();
 });
 
-test('creates a waybill for an approved SPK after PDI is complete', async () => {
+test('creates a waybill for an approved SPK that still needs ADH approval', async () => {
   const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber"')) {
@@ -1160,6 +1178,7 @@ test('creates a waybill for an approved SPK after PDI is complete', async () => 
             spkNumber: 'SPK-WAM-20261123-0002',
             status: 'DISETUJUI',
             waybillNumber: null,
+            waybillStatus: null,
             pdiStatus: 'completed',
             frameNumber: 'FRAME-1',
             engineNumber: 'ENGINE-1',
@@ -1173,9 +1192,10 @@ test('creates a waybill for an approved SPK after PDI is complete', async () => 
             id: '77777777-7777-4777-8777-777777777777',
             spkNumber: 'SPK-WAM-20261123-0002',
             status: 'DISETUJUI',
-            deliveryStatus: 'ready',
+            deliveryStatus: null,
             waybillNumber: 'SJ-WAM-20261123-0002',
             waybillIssuedAt: '2026-11-23T12:00:00.000Z',
+            waybillStatus: 'PENDING_APPROVAL',
           }],
         };
       }
@@ -1195,5 +1215,104 @@ test('creates a waybill for an approved SPK after PDI is complete', async () => 
 
   expect(response.status).toBe(200);
   expect(result.spk.waybillNumber).toBe('SJ-WAM-20261123-0002');
-  expect(result.spk.deliveryStatus).toBe('ready');
+  expect(result.spk.waybillStatus).toBe('PENDING_APPROVAL');
+  expect(result.spk.deliveryStatus).toBeNull();
+});
+
+test('confirms stock transfer receipt with parameterized branch and unit updates', async () => {
+  const transferId = '55555555-5555-4555-8555-555555555555';
+  const unitId = '66666666-6666-4666-8666-666666666666';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rowCount: 0, rows: [] };
+      if (sql.includes('SELECT t.id, t.unit_id AS "unitId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: transferId,
+            unitId,
+            fromBranchId: otherBranchId,
+            toBranchId: branchId,
+            status: 'DELIVERED',
+            stockStatus: 'in_delivery',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_stock_transfers')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: transferId,
+            unitId,
+            fromBranchId: otherBranchId,
+            toBranchId: branchId,
+            status: 'RECEIVED',
+            receivedAt: '2026-11-29T10:00:00.000Z',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: unitId, branchId, stockStatus: 'available' }],
+        };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_unit_events')) return { rowCount: 1, rows: [] };
+      throw new Error('Unexpected transfer receipt query.');
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/stock-transfers/${transferId}/receive`,
+    { method: 'PATCH' },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.transfer.status).toBe('RECEIVED');
+  expect(result.transfer.unit).toEqual({ id: unitId, branchId, stockStatus: 'available' });
+  expect(client.query).toHaveBeenCalledWith(
+    expect.stringContaining('SET branch_id = $1, stock_status = \'available\''),
+    [branchId, unitId, companyId],
+  );
+});
+
+test('prevents a non-destination branch from confirming stock transfer receipt', async () => {
+  const transferId = '55555555-5555-4555-8555-555555555555';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql === 'BEGIN' || sql === 'ROLLBACK') return { rowCount: 0, rows: [] };
+      if (sql.includes('SELECT t.id, t.unit_id AS "unitId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: transferId,
+            unitId: '66666666-6666-4666-8666-666666666666',
+            fromBranchId: branchId,
+            toBranchId: otherBranchId,
+            status: 'DELIVERED',
+            stockStatus: 'in_delivery',
+          }],
+        };
+      }
+      throw new Error('Transfer receipt must stop before any update.');
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/stock-transfers/${transferId}/receive`,
+    { method: 'PATCH' },
+  );
+
+  expect(response.status).toBe(403);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_'))).toBe(false);
+  expect(client.query).toHaveBeenCalledWith('ROLLBACK');
 });

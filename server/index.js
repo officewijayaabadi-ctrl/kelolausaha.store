@@ -71,9 +71,10 @@ const themeIds = dashboardThemeIds;
 const imageExtensions = new Set(['png', 'jpg', 'webp', 'ico']);
 const salesPermissions = ['dashboard', 'spkCreate', 'spkViewOwn', 'customerManage', 'attendanceView'];
 const permissionSets = {
-  'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
+  'SUPER ADMIN': ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'attendanceView', 'branchManage', 'deliveryScheduleManage', 'waybillManage', 'waybillApprove'],
   OWNER: ['dashboard', 'spkCreate', 'spkViewAll', 'spkViewOwn', 'spkVerify', 'spkApprove', 'customerManage', 'salesManage', 'unitManage', 'pdiManage', 'leasingManage', 'reportsView', 'targetManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'userManage', 'accessManage', 'themeManage', 'activationManage', 'financeView', 'financeManage', 'attendanceView', 'attendanceManage', 'branchManage', 'deliveryScheduleManage', 'waybillManage'],
   HRD: ['dashboard', 'userManage', 'attendanceView', 'attendanceManage'],
+  ADH: ['dashboard', 'waybillApprove', 'attendanceView'],
   PDI: ['dashboard', 'pdiManage', 'attendanceView'],
   SVP: ['dashboard', 'spkViewAll', 'unitManage', 'salesManage', 'spkApprove', 'reportsView', 'attendanceView'],
   SPV: ['dashboard', 'attendanceView', 'unitManage'],
@@ -89,7 +90,7 @@ const permissionSets = {
   PLATFORM_OWNER: ['dashboard', 'platformBusinesses', 'platformBilling'],
   'Customer': ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView']
 };
-const operationalTeamRoles = ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
+const operationalTeamRoles = ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
 const platformPermissionIds = new Set(['platformBusinesses', 'platformBilling', 'supportManage']);
 const superAdminRestrictedPermissions = new Set([
   'reportsView', 'targetManage', 'financeView', 'financeManage', 'activationManage',
@@ -296,7 +297,7 @@ function requireTenant(req, res, next) {
 }
 
 function requireActiveTenant(req, res, next) {
-  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'PDI', ...dealerSalesRoles, 'KASIR', 'DRIVER'].includes(req.user.role)) {
+  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'ADH', 'PDI', ...dealerSalesRoles, 'KASIR', 'DRIVER'].includes(req.user.role)) {
     return res.status(403).json({ message: 'Hanya pengelola workspace yang dapat melanjutkan.' });
   }
   const status = subscriptionStatus({
@@ -531,7 +532,7 @@ app.get('/api/public/workspace', async (req, res, next) => {
 });
 app.use('/uploads', express.static(uploadDirectory, { dotfiles: 'deny', index: false }));
 app.use('/api/dealer-motor', createDealerMotorRouter({
-  pool, authenticate, requireTenant, requireActiveTenant, requirePermission,
+  pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole,
   upload, privateSpkDirectory, privateDeliveryDirectory, fileTypeFromBuffer,
 }));
 app.use('/api/operations', createOperationsRouter({
@@ -1153,6 +1154,7 @@ app.get('/api/auth/session', authenticate, async (req, res, next) => {
         email: req.user.email,
         role: req.user.role,
         permissions: req.user.permissions,
+        branchId: req.user.branch_id,
       },
       ...(company ? { business: publicBusiness(company, req) } : {}),
     });
@@ -1186,7 +1188,7 @@ app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER
     || !isValidPassword(req.body.password)
     || !allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
-    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Data pengguna, peran, atau password tidak valid.' });
   }
@@ -1260,8 +1262,8 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   const industryRole = String(req.body.industryRole || '').trim();
   const industryRoles = getIndustryRoles(req.user.business_type);
   const legacyRoles = req.user.role === 'OWNER'
-    ? ['SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER']
-    : ['HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
+    ? ['SUPER ADMIN', 'HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER']
+    : ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
   const allowedRoles = [...new Set([...legacyRoles, ...industryRoles])];
   const industryPermissions = industryRole
     ? flattenRolePermissions(req.user.business_type, industryRole)
@@ -1275,7 +1277,7 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   let branchId = req.body.branchId ? String(req.body.branchId) : null;
   if (!allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
-    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Peran undangan tidak valid.' });
   }
@@ -1358,7 +1360,7 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)
     || !allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
-    || (role === 'PDI' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || !Array.isArray(permissions)
     || permissions.length > editablePermissionIds.size
     || permissions.some((permission) => typeof permission !== 'string' || !editablePermissionIds.has(permission))

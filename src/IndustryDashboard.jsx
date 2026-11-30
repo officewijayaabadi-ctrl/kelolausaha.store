@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { industryWorkflows } from '../shared/industry-workflows.js';
+import { getDealerMotorStockGroups, getDealerMotorStockSummary } from './DealerMotorWorkspace.jsx';
 
 const currency = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -34,6 +35,12 @@ export default function IndustryDashboard({
   trialCountdown,
   trialEndsAt,
   onActivate,
+  branches = [],
+  units = [],
+  intakes = [],
+  stockSummaryEnabled = false,
+  stockSummaryLoading = false,
+  stockSummaryError = '',
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -80,6 +87,10 @@ export default function IndustryDashboard({
 
   const summary = data?.summary || {};
   const isDealer = ['dealer_motor', 'dealer_vehicle'].includes(businessType);
+  const stockGroups = isDealer && stockSummaryEnabled
+    ? getDealerMotorStockGroups(branches, units, intakes)
+    : [];
+  const stockSummaryHeaders = getDealerMotorStockSummary([], []);
   const dealer = data?.dealerMetrics || {};
   const statuses = new Map((data?.statuses || []).map((item) => [item.status, item.count]));
   const statusLabels = new Map(workflow.statuses);
@@ -146,6 +157,23 @@ export default function IndustryDashboard({
             {!isOwner && <article className="stat-card stat-shadow"><div className="stat-top"><span>Transaksi belum lunas</span><span className="stat-icon orange">◷</span></div><strong>{summary.unpaidOrders || 0}</strong><div className="stat-foot"><span>Perlu tindak lanjut kasir</span></div></article>}
           </>}
         </div>
+
+        {isDealer && stockSummaryEnabled && <section className="table-card full-table dealer-stock-location-recap">
+          <div className="table-heading"><div><h2>Rekap stok Dealer dan masing-masing POS</h2><p>Lokasi utama adalah Dealer. Keterangan stok menjadi nama POS jika POS belum terdaftar.</p></div></div>
+          {stockSummaryLoading
+            ? <p className="empty-state" role="status">Memuat rekap stok POS…</p>
+            : stockSummaryError
+              ? <div className="notice error-notice" role="alert">{stockSummaryError}</div>
+              : <div className="table-scroll"><table><thead><tr>
+                <th>LOKASI</th>{stockSummaryHeaders.map(([label]) => <th key={label}>{label.toUpperCase()}</th>)}
+              </tr></thead><tbody>
+                {stockGroups.map((group) => <tr key={group.id}>
+                  <td><strong>{group.name}</strong><small>{group.isPrimary ? 'Dealer utama' : group.isVirtual ? 'POS dari keterangan stok' : 'POS'}</small></td>
+                  {group.stockSummary.map(([label, total]) => <td key={label}>{total}</td>)}
+                </tr>)}
+                {!stockGroups.length && <tr><td colSpan={stockSummaryHeaders.length + 1}>Belum ada lokasi Dealer atau POS.</td></tr>}
+              </tbody></table></div>}
+        </section>}
 
         <div className="dashboard-insights">
           <section className="table-card dashboard-chart">

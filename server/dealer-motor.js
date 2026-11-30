@@ -256,6 +256,8 @@ function shapeSpk(row) {
     details: row.details,
     waybillNumber: row.waybillNumber,
     waybillIssuedAt: row.waybillIssuedAt,
+    waybillStatus: row.waybillStatus,
+    waybillRejectionReason: row.waybillRejectionReason,
     deliveryScheduledAt: row.deliveryScheduledAt,
     deliveryScheduleHistory: row.deliveryScheduleHistory || [],
     deliveryStatus: row.deliveryStatus,
@@ -274,6 +276,7 @@ export function createDealerMotorRouter({
   requireTenant,
   requireActiveTenant,
   requirePermission,
+  requireRole,
   upload,
   privateSpkDirectory,
   privateDeliveryDirectory,
@@ -294,6 +297,67 @@ export function createDealerMotorRouter({
       });
     });
   };
+
+  router.get('/workflow-settings', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('spkVerify', 'spkApprove', 'waybillManage', 'waybillApprove'), async (req, res, next) => {
+      try {
+        const result = await pool.query(
+          `SELECT settings.default_spk_verifier_id AS "defaultSpkVerifierId",
+                  verifier.name AS "defaultSpkVerifierName",
+                  verifier.role AS "defaultSpkVerifierRole"
+           FROM companies company
+           LEFT JOIN dealer_motor_workflow_settings settings ON settings.company_id = company.id
+           LEFT JOIN users verifier
+             ON verifier.id = settings.default_spk_verifier_id
+            AND verifier.company_id = company.id
+           WHERE company.id = $1`,
+          [req.user.company_id],
+        );
+        if (!result.rowCount) throw invalid('Workspace usaha tidak ditemukan.', 404);
+        res.json({ settings: result.rows[0] });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+  router.put('/workflow-settings', authenticate, requireTenant, requireActiveTenant,
+    requireRole('SUPER ADMIN'), async (req, res, next) => {
+      const verifierId = String(req.body?.defaultSpkVerifierId || '');
+      if (!uuidPattern.test(verifierId)) {
+        return res.status(400).json({ message: 'Pilih akun verifikator SPK yang valid.' });
+      }
+      try {
+        const verifier = await pool.query(
+          `SELECT id, name, role
+           FROM users
+           WHERE id = $1 AND company_id = $2 AND active = true
+             AND COALESCE(permissions, '[]'::jsonb) @> '["spkVerify"]'::jsonb`,
+          [verifierId, req.user.company_id],
+        );
+        if (!verifier.rowCount) {
+          return res.status(400).json({ message: 'Verifikator harus berupa akun aktif di workspace yang memiliki hak Verifikasi SPK.' });
+        }
+        await pool.query(
+          `INSERT INTO dealer_motor_workflow_settings
+             (company_id, default_spk_verifier_id, updated_by, updated_at)
+           VALUES ($1, $2, $3, now())
+           ON CONFLICT (company_id) DO UPDATE
+             SET default_spk_verifier_id = EXCLUDED.default_spk_verifier_id,
+                 updated_by = EXCLUDED.updated_by,
+                 updated_at = now()`,
+          [req.user.company_id, verifierId, req.user.id],
+        );
+        res.json({
+          settings: {
+            defaultSpkVerifierId: verifier.rows[0].id,
+            defaultSpkVerifierName: verifier.rows[0].name,
+            defaultSpkVerifierRole: verifier.rows[0].role,
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
 
   router.get('/catalog', authenticate, requireTenant, requireActiveTenant,
     requirePermission('unitManage', 'spkCreate'), async (req, res) => {
@@ -349,12 +413,13 @@ export function createDealerMotorRouter({
                   u.handover_status AS "handoverStatus",
                   active_spk.spk_number AS "spkNumber",
                   active_spk.status AS "spkStatus",
+                  active_spk.waybill_status AS "waybillStatus",
                   to_char(u.stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                   u.status_updated_at AS "statusUpdatedAt", u.created_at AS "createdAt"
            FROM dealer_motor_units u
            JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
            LEFT JOIN LATERAL (
-             SELECT s.spk_number, s.status
+             SELECT s.spk_number, s.status, s.waybill_status
              FROM dealer_motor_spks s
              WHERE s.company_id = u.company_id AND s.unit_id = u.id
                AND s.status IN ('SUBMITTED', 'APPROVAL SVP', 'DISETUJUI')
@@ -479,6 +544,20 @@ export function createDealerMotorRouter({
           const allowedStockStatuses = ['available', 'reserved', 'approved_for_delivery'];
           if (!allowedStockStatuses.includes(existing.stockStatus)) {
             throw invalid('PDI hanya dapat dilakukan pada unit stok yang belum dikirim.', 409);
+          }
+          const activeSpk = await client.query(
+            `SELECT status, waybill_status AS "waybillStatus"
+             FROM dealer_motor_spks
+             WHERE company_id = $1 AND unit_id = $2
+               AND status IN ('SUBMITTED', 'APPROVAL SVP', 'DISETUJUI')
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [req.user.company_id, req.params.id],
+          );
+          if (activeSpk.rowCount
+            && (activeSpk.rows[0].status !== 'DISETUJUI'
+              || activeSpk.rows[0].waybillStatus !== 'APPROVED')) {
+            throw invalid('PDI dapat dimulai setelah Surat Jalan disetujui ADH.', 409);
           }
           if (action === 'start' && existing.pdiStatus !== 'pending') {
             throw invalid('PDI hanya dapat dimulai dari status menunggu.', 409);
@@ -1030,6 +1109,7 @@ export function createDealerMotorRouter({
       mine: 'spkViewOwn',
       verify: 'spkVerify',
       approval: 'spkApprove',
+      waybillApproval: 'waybillApprove',
     }[scope];
     if (!requiredPermission) return res.status(400).json({ message: 'Filter SPK tidak valid.' });
     if (!req.user.permissions.includes(requiredPermission)) {
@@ -1040,8 +1120,19 @@ export function createDealerMotorRouter({
       mine: 's.submitted_by = $2',
       verify: "s.status = 'SUBMITTED'",
       approval: "s.status = 'APPROVAL SVP'",
+      waybillApproval: "s.waybill_status = 'PENDING_APPROVAL'",
     }[scope];
     try {
+      if (scope === 'verify') {
+        const settings = await pool.query(
+          `SELECT default_spk_verifier_id AS "defaultSpkVerifierId"
+           FROM dealer_motor_workflow_settings WHERE company_id = $1`,
+          [req.user.company_id],
+        );
+        if (settings.rows[0]?.defaultSpkVerifierId !== req.user.id) {
+          return res.status(403).json({ message: 'Akun ini bukan verifikator default SPK.' });
+        }
+      }
       const result = await pool.query(
         `SELECT s.id, s.spk_number AS "spkNumber", s.customer_name AS "customerName",
                 s.customer_nik AS "customerNik",
@@ -1052,6 +1143,8 @@ export function createDealerMotorRouter({
                 s.unit_id AS "unitId", s.branch_id AS "branchId", b.name AS "branchName", s.details,
                 s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
                 s.waybill_number AS "waybillNumber", s.waybill_issued_at AS "waybillIssuedAt",
+                s.waybill_status AS "waybillStatus",
+                s.waybill_rejection_reason AS "waybillRejectionReason",
                 s.delivery_scheduled_at AS "deliveryScheduledAt",
                 u.pdi_status AS "pdiStatus",
                 COALESCE((
@@ -1081,7 +1174,18 @@ export function createDealerMotorRouter({
          ORDER BY s.created_at DESC LIMIT 1000`,
         scope === 'mine' ? [req.user.company_id, req.user.id] : [req.user.company_id],
       );
-      res.json({ spks: result.rows.map(shapeSpk) });
+      const spks = result.rows.map(shapeSpk);
+      res.json({
+        spks: scope === 'waybillApproval'
+          ? spks.map((spk) => ({
+            ...spk,
+            customerNik: '',
+            customerPhone: '',
+            customerAddress: '',
+            details: {},
+          }))
+          : spks,
+      });
     } catch (error) {
       next(error);
     }
@@ -1759,6 +1863,14 @@ export function createDealerMotorRouter({
     requirePermission('spkVerify'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });
       try {
+        const settings = await pool.query(
+          `SELECT default_spk_verifier_id AS "defaultSpkVerifierId"
+           FROM dealer_motor_workflow_settings WHERE company_id = $1`,
+          [req.user.company_id],
+        );
+        if (settings.rows[0]?.defaultSpkVerifierId !== req.user.id) {
+          throw invalid('Super Admin belum menetapkan akun ini sebagai verifikator default SPK.', 403);
+        }
         const result = await pool.query(
           `UPDATE dealer_motor_spks
            SET status = 'APPROVAL SVP', verified_by = $1, updated_at = now()
@@ -1789,6 +1901,16 @@ export function createDealerMotorRouter({
           );
           if (!result.rowCount) throw invalid('SPK tidak ditemukan.', 404);
           const spk = result.rows[0];
+          if (spk.status === 'SUBMITTED') {
+            const settings = await client.query(
+              `SELECT default_spk_verifier_id AS "defaultSpkVerifierId"
+               FROM dealer_motor_workflow_settings WHERE company_id = $1`,
+              [req.user.company_id],
+            );
+            if (settings.rows[0]?.defaultSpkVerifierId !== req.user.id) {
+              throw invalid('Hanya verifikator default yang dapat menolak SPK pada tahap ini.', 403);
+            }
+          }
           const canReject = (spk.status === 'SUBMITTED' && req.user.permissions.includes('spkVerify'))
             || (spk.status === 'APPROVAL SVP' && req.user.permissions.includes('spkApprove'));
           if (!canReject) throw invalid('SPK tidak dapat ditolak pada tahap ini.', 403);
@@ -2094,7 +2216,8 @@ export function createDealerMotorRouter({
           const canViewAllBranches = req.user.permissions.includes('unitManage')
             || req.user.permissions.includes('branchManage');
           const current = await client.query(
-            `SELECT s.id, s.spk_number AS "spkNumber", s.status, s.waybill_number AS "waybillNumber",
+            `SELECT s.id, s.spk_number AS "spkNumber", s.status,
+                    s.waybill_number AS "waybillNumber", s.waybill_status AS "waybillStatus",
                     u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
                     u.pdi_status AS "pdiStatus"
              FROM dealer_motor_spks s
@@ -2112,24 +2235,350 @@ export function createDealerMotorRouter({
           if (!row.frameNumber || !row.engineNumber) {
             throw invalid('Lengkapi nomor rangka dan nomor mesin unit sebelum membuat surat jalan.', 409);
           }
-          if (row.waybillNumber) throw invalid('Surat jalan untuk SPK ini sudah dibuat.', 409);
+          if (row.waybillStatus === 'PENDING_APPROVAL' || row.waybillStatus === 'APPROVED') {
+            throw invalid('Surat jalan untuk SPK ini sudah dibuat atau telah disetujui.', 409);
+          }
           const updated = await client.query(
             `UPDATE dealer_motor_spks
-             SET delivery_status = 'ready',
-                 waybill_number = 'SJ-' || substring(spk_number FROM 5),
-                 waybill_issued_at = now(), waybill_issued_by = $1, updated_at = now()
+             SET delivery_status = NULL, waybill_status = 'PENDING_APPROVAL',
+                 waybill_number = COALESCE(waybill_number, 'SJ-' || substring(spk_number FROM 5)),
+                 waybill_issued_at = now(), waybill_issued_by = $1,
+                 waybill_approved_by = NULL, waybill_approved_at = NULL,
+                 waybill_rejected_by = NULL, waybill_rejected_at = NULL,
+                 waybill_rejection_reason = NULL, updated_at = now()
              WHERE id = $2 AND company_id = $3
-               AND status = 'DISETUJUI' AND waybill_number IS NULL
+               AND status = 'DISETUJUI'
+               AND (waybill_status IS NULL OR waybill_status = 'REJECTED')
              RETURNING id, spk_number AS "spkNumber", status,
                        delivery_status AS "deliveryStatus",
                        waybill_number AS "waybillNumber",
-                       waybill_issued_at AS "waybillIssuedAt"`,
+                       waybill_issued_at AS "waybillIssuedAt",
+                       waybill_status AS "waybillStatus"`,
             [req.user.id, req.params.id, req.user.company_id],
           );
           if (!updated.rowCount) throw invalid('SPK sudah berubah atau surat jalan telah dibuat.', 409);
           return { ...updated.rows[0], pdiStatus: row.pdiStatus };
         });
         res.json({ spk });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/spks/:id/waybill/review', authenticate, requireTenant, requireActiveTenant,
+    requireRole('ADH', 'SUPER ADMIN'), requirePermission('waybillApprove'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });
+      const action = req.body?.action;
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (!['approve', 'reject'].includes(action)) {
+        return res.status(400).json({ message: 'Keputusan Surat Jalan tidak valid.' });
+      }
+      if (action === 'reject' && (!reason || reason.length > 300)) {
+        return res.status(400).json({ message: 'Alasan penolakan Surat Jalan wajib diisi, maksimal 300 karakter.' });
+      }
+      try {
+        const spk = await withTransaction(pool, async (client) => {
+          const current = await client.query(
+            `SELECT id, spk_number AS "spkNumber", status, waybill_number AS "waybillNumber",
+                    waybill_status AS "waybillStatus"
+             FROM dealer_motor_spks
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE`,
+            [req.params.id, req.user.company_id],
+          );
+          if (!current.rowCount) throw invalid('SPK tidak ditemukan.', 404);
+          if (current.rows[0].status !== 'DISETUJUI'
+            || !current.rows[0].waybillNumber
+            || current.rows[0].waybillStatus !== 'PENDING_APPROVAL') {
+            throw invalid('Surat Jalan tidak sedang menunggu verifikasi ADH.', 409);
+          }
+          const approved = action === 'approve';
+          const updated = await client.query(
+            `UPDATE dealer_motor_spks
+             SET waybill_status = $1,
+                 delivery_status = CASE WHEN $1 = 'APPROVED' THEN 'ready' ELSE NULL END,
+                 waybill_approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE NULL END,
+                 waybill_approved_at = CASE WHEN $1 = 'APPROVED' THEN now() ELSE NULL END,
+                 waybill_rejected_by = CASE WHEN $1 = 'REJECTED' THEN $2 ELSE NULL END,
+                 waybill_rejected_at = CASE WHEN $1 = 'REJECTED' THEN now() ELSE NULL END,
+                 waybill_rejection_reason = CASE WHEN $1 = 'REJECTED' THEN $3 ELSE NULL END,
+                 updated_at = now()
+             WHERE id = $4 AND company_id = $5
+               AND waybill_status = 'PENDING_APPROVAL'
+             RETURNING id, spk_number AS "spkNumber", status,
+                       waybill_number AS "waybillNumber",
+                       waybill_status AS "waybillStatus",
+                       waybill_rejection_reason AS "waybillRejectionReason",
+                       delivery_status AS "deliveryStatus"`,
+            [approved ? 'APPROVED' : 'REJECTED', req.user.id, reason || null, req.params.id, req.user.company_id],
+          );
+          if (!updated.rowCount) throw invalid('Status Surat Jalan sudah berubah.', 409);
+          return updated.rows[0];
+        });
+        res.json({ spk });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.get('/stock-transfers', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('unitManage', 'waybillManage', 'waybillApprove', 'deliveryManage'), async (req, res, next) => {
+      try {
+        const canViewAllBranches = ['unitManage', 'branchManage', 'waybillApprove'].some((permission) => (
+          req.user.permissions.includes(permission)
+        ));
+        const result = await pool.query(
+          `SELECT t.id, t.unit_id AS "unitId", t.waybill_number AS "waybillNumber",
+                  t.status, t.rejection_reason AS "rejectionReason",
+                  t.created_at AS "createdAt", t.approved_at AS "approvedAt",
+                  t.delivered_at AS "deliveredAt", t.received_at AS "receivedAt",
+                  t.driver_id AS "driverId", driver.name AS "driverName",
+                  source.id AS "fromBranchId", source.name AS "fromBranchName",
+                  target.id AS "toBranchId", target.name AS "toBranchName",
+                  target.address AS "toBranchAddress",
+                  u.brand, u.model, u.specification, u.model_year AS "modelYear",
+                  u.color, u.frame_number AS "frameNumber", u.engine_number AS "engineNumber"
+           FROM dealer_motor_stock_transfers t
+           JOIN business_branches source
+             ON source.id = t.from_branch_id AND source.company_id = t.company_id
+           JOIN business_branches target
+             ON target.id = t.to_branch_id AND target.company_id = t.company_id
+           JOIN dealer_motor_units u ON u.id = t.unit_id AND u.company_id = t.company_id
+           LEFT JOIN users driver ON driver.id = t.driver_id AND driver.company_id = t.company_id
+           WHERE t.company_id = $1
+             AND ($2::boolean OR t.from_branch_id = $3 OR t.to_branch_id = $3 OR t.driver_id = $4)
+           ORDER BY t.created_at DESC LIMIT 500`,
+          [req.user.company_id, canViewAllBranches, req.user.branch_id, req.user.id],
+        );
+        res.json({ transfers: result.rows });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+  router.post('/stock-transfers', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('unitManage', 'waybillManage'), async (req, res, next) => {
+      if (!req.user.permissions.includes('unitManage') || !req.user.permissions.includes('waybillManage')) {
+        return res.status(403).json({ message: 'Akun ini memerlukan hak kelola stok dan terbitkan Surat Jalan.' });
+      }
+      const unitId = String(req.body?.unitId || '');
+      const toBranchId = String(req.body?.toBranchId || '');
+      if (!uuidPattern.test(unitId) || !uuidPattern.test(toBranchId)) {
+        return res.status(400).json({ message: 'Unit dan POS tujuan wajib dipilih.' });
+      }
+      try {
+        const transfer = await withTransaction(pool, async (client) => {
+          const unitResult = await client.query(
+            `SELECT u.id, u.branch_id AS "branchId", u.stock_status AS "stockStatus",
+                    u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                    source.is_primary AS "sourceIsPrimary", source.active AS "sourceActive"
+             FROM dealer_motor_units u
+             JOIN business_branches source
+               ON source.id = u.branch_id AND source.company_id = u.company_id
+             WHERE u.id = $1 AND u.company_id = $2
+             FOR UPDATE OF u`,
+            [unitId, req.user.company_id],
+          );
+          if (!unitResult.rowCount) throw invalid('Unit stok tidak ditemukan.', 404);
+          const unit = unitResult.rows[0];
+          if (!req.user.permissions.includes('branchManage') && unit.branchId !== req.user.branch_id) {
+            throw invalid('Unit transfer harus berasal dari cabang akun Anda.', 403);
+          }
+          if (!unit.sourceActive || unit.stockStatus !== 'available') {
+            throw invalid('Hanya unit tersedia di lokasi aktif yang dapat ditransfer.', 409);
+          }
+          if (!unit.frameNumber || !unit.engineNumber) {
+            throw invalid('Lengkapi nomor rangka dan nomor mesin sebelum membuat Surat Jalan transfer.', 409);
+          }
+          const target = await client.query(
+            `SELECT id, name FROM business_branches
+             WHERE id = $1 AND company_id = $2 AND active = true`,
+            [toBranchId, req.user.company_id],
+          );
+          if (!target.rowCount) throw invalid('Lokasi tujuan tidak ditemukan atau tidak aktif.', 404);
+          if (unit.branchId === toBranchId) throw invalid('Lokasi tujuan harus berbeda dari lokasi stok saat ini.', 400);
+          const activeSpk = await client.query(
+            `SELECT id FROM dealer_motor_spks
+             WHERE company_id = $1 AND unit_id = $2
+               AND status IN ('SUBMITTED', 'APPROVAL SVP', 'DISETUJUI', 'DALAM PENGIRIMAN')
+             LIMIT 1`,
+            [req.user.company_id, unitId],
+          );
+          if (activeSpk.rowCount) throw invalid('Unit yang terikat SPK tidak dapat dialihkan melalui transfer POS.', 409);
+          const updatedUnit = await client.query(
+            `UPDATE dealer_motor_units
+             SET stock_status = 'in_transfer', status_updated_at = now(), updated_at = now()
+             WHERE id = $1 AND company_id = $2 AND stock_status = 'available'
+             RETURNING id`,
+            [unitId, req.user.company_id],
+          );
+          if (!updatedUnit.rowCount) throw invalid('Unit stok sudah berubah; muat ulang lalu coba lagi.', 409);
+          const waybillNumber = `SJ-TRF-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
+          const inserted = await client.query(
+            `INSERT INTO dealer_motor_stock_transfers
+               (company_id, unit_id, from_branch_id, to_branch_id, waybill_number, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, status, waybill_number AS "waybillNumber", created_at AS "createdAt"`,
+            [req.user.company_id, unitId, unit.branchId, toBranchId, waybillNumber, req.user.id],
+          );
+          await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note, details)
+             VALUES ($1, $2, $3, 'transfer_created', $4, $5)`,
+            [
+              req.user.company_id,
+              unitId,
+              req.user.id,
+              `Surat Jalan transfer ke ${target.rows[0].name} menunggu approval ADH`,
+              JSON.stringify({ transferId: inserted.rows[0].id, toBranchId }),
+            ],
+          );
+          return {
+            ...inserted.rows[0],
+            unitId,
+            fromBranchId: unit.branchId,
+            toBranchId,
+            toBranchName: target.rows[0].name,
+          };
+        });
+        res.status(201).json({ transfer });
+      } catch (error) {
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Unit ini sudah memiliki transfer aktif.' });
+        }
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/stock-transfers/:id/review', authenticate, requireTenant, requireActiveTenant,
+    requireRole('ADH', 'SUPER ADMIN'), requirePermission('waybillApprove'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Transfer stok tidak valid.' });
+      const action = req.body?.action;
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (!['approve', 'reject'].includes(action)) {
+        return res.status(400).json({ message: 'Keputusan Surat Jalan transfer tidak valid.' });
+      }
+      if (action === 'reject' && (!reason || reason.length > 300)) {
+        return res.status(400).json({ message: 'Alasan penolakan wajib diisi, maksimal 300 karakter.' });
+      }
+      try {
+        const transfer = await withTransaction(pool, async (client) => {
+          const current = await client.query(
+            `SELECT id, unit_id AS "unitId", status
+             FROM dealer_motor_stock_transfers
+             WHERE id = $1 AND company_id = $2
+             FOR UPDATE`,
+            [req.params.id, req.user.company_id],
+          );
+          if (!current.rowCount || current.rows[0].status !== 'PENDING_APPROVAL') {
+            throw invalid('Surat Jalan transfer tidak menunggu approval ADH.', 409);
+          }
+          const approved = action === 'approve';
+          const updated = await client.query(
+            `UPDATE dealer_motor_stock_transfers
+             SET status = $1,
+                 approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE NULL END,
+                 approved_at = CASE WHEN $1 = 'APPROVED' THEN now() ELSE NULL END,
+                 rejected_by = CASE WHEN $1 = 'REJECTED' THEN $2 ELSE NULL END,
+                 rejected_at = CASE WHEN $1 = 'REJECTED' THEN now() ELSE NULL END,
+                 rejection_reason = CASE WHEN $1 = 'REJECTED' THEN $3 ELSE NULL END,
+                 updated_at = now()
+             WHERE id = $4 AND company_id = $5 AND status = 'PENDING_APPROVAL'
+             RETURNING id, unit_id AS "unitId", status, waybill_number AS "waybillNumber"`,
+            [approved ? 'APPROVED' : 'REJECTED', req.user.id, reason || null, req.params.id, req.user.company_id],
+          );
+          if (!updated.rowCount) throw invalid('Status transfer sudah berubah.', 409);
+          if (!approved) {
+            const released = await client.query(
+              `UPDATE dealer_motor_units
+               SET stock_status = 'available', status_updated_at = now(), updated_at = now()
+               WHERE id = $1 AND company_id = $2 AND stock_status = 'in_transfer'
+               RETURNING id`,
+              [current.rows[0].unitId, req.user.company_id],
+            );
+            if (!released.rowCount) throw invalid('Unit transfer tidak dapat dikembalikan ke stok.', 409);
+          }
+          await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note, details)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              req.user.company_id,
+              current.rows[0].unitId,
+              req.user.id,
+              approved ? 'transfer_approved' : 'transfer_rejected',
+              approved ? 'Surat Jalan transfer disetujui ADH' : `Transfer ditolak ADH: ${reason}`,
+              JSON.stringify({ transferId: req.params.id }),
+            ],
+          );
+          return updated.rows[0];
+        });
+        res.json({ transfer });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/stock-transfers/:id/receive', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('unitManage'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Transfer stok tidak valid.' });
+      try {
+        const transfer = await withTransaction(pool, async (client) => {
+          const current = await client.query(
+            `SELECT t.id, t.unit_id AS "unitId", t.from_branch_id AS "fromBranchId",
+                    t.to_branch_id AS "toBranchId", t.status,
+                    u.stock_status AS "stockStatus"
+             FROM dealer_motor_stock_transfers t
+             JOIN dealer_motor_units u ON u.id = t.unit_id AND u.company_id = t.company_id
+             WHERE t.id = $1 AND t.company_id = $2
+             FOR UPDATE OF t, u`,
+            [req.params.id, req.user.company_id],
+          );
+          if (!current.rowCount || current.rows[0].status !== 'DELIVERED') {
+            throw invalid('Transfer belum tiba atau sudah dikonfirmasi.', 409);
+          }
+          const row = current.rows[0];
+          if (row.toBranchId !== req.user.branch_id) {
+            throw invalid('Konfirmasi penerimaan hanya dapat dilakukan oleh cabang tujuan.', 403);
+          }
+          if (row.stockStatus !== 'in_delivery') {
+            throw invalid('Status stok unit tidak sesuai dengan penerimaan transfer.', 409);
+          }
+          const updated = await client.query(
+            `UPDATE dealer_motor_stock_transfers
+             SET status = 'RECEIVED', received_by = $1, received_at = now(), updated_at = now()
+             WHERE id = $2 AND company_id = $3 AND status = 'DELIVERED'
+             RETURNING id, unit_id AS "unitId", from_branch_id AS "fromBranchId",
+                       to_branch_id AS "toBranchId", status,
+                       received_at AS "receivedAt"`,
+            [req.user.id, req.params.id, req.user.company_id],
+          );
+          if (!updated.rowCount) throw invalid('Status transfer sudah berubah.', 409);
+          const unit = await client.query(
+            `UPDATE dealer_motor_units
+             SET branch_id = $1, stock_status = 'available',
+                 status_updated_at = now(), updated_at = now()
+             WHERE id = $2 AND company_id = $3 AND stock_status = 'in_delivery'
+             RETURNING id, branch_id AS "branchId", stock_status AS "stockStatus"`,
+            [row.toBranchId, row.unitId, req.user.company_id],
+          );
+          if (!unit.rowCount) throw invalid('Unit tidak dapat dipindahkan ke stok cabang tujuan.', 409);
+          await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note, details)
+             VALUES ($1, $2, $3, 'transfer_received',
+                     'Penerimaan transfer dikonfirmasi; unit masuk stok cabang tujuan',
+                     jsonb_build_object('transferId', $4::text,
+                                        'fromBranchId', $5::text, 'toBranchId', $6::text))`,
+            [req.user.company_id, row.unitId, req.user.id, req.params.id, row.fromBranchId, row.toBranchId],
+          );
+          return { ...updated.rows[0], unit: unit.rows[0] };
+        });
+        res.json({ transfer });
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
         next(error);
@@ -2150,6 +2599,7 @@ export function createDealerMotorRouter({
             `SELECT delivery_scheduled_at AS "previousScheduledAt"
              FROM dealer_motor_spks
              WHERE id = $1 AND company_id = $2 AND status = 'DISETUJUI'
+               AND waybill_status = 'APPROVED'
                AND delivery_status = 'ready' AND driver_id IS NULL
                AND waybill_number IS NOT NULL
              FOR UPDATE`,
@@ -2204,6 +2654,7 @@ export function createDealerMotorRouter({
            JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
            LEFT JOIN users driver ON driver.id = s.driver_id AND driver.company_id = s.company_id
            WHERE s.company_id = $1 AND s.waybill_number IS NOT NULL
+           AND s.waybill_status = 'APPROVED'
              AND s.delivery_status IN ('ready', 'in_delivery')
              AND u.pdi_status = 'completed'
              AND (s.driver_id IS NULL OR s.driver_id = $2)
@@ -2211,7 +2662,34 @@ export function createDealerMotorRouter({
            ORDER BY s.created_at`,
           [req.user.company_id, req.user.id, canViewAllBranches, req.user.branch_id],
         );
-        res.json({ deliveries: result.rows });
+        const transfers = await pool.query(
+          `SELECT t.id, t.id AS "transferId", true AS "isStockTransfer",
+                  'Transfer ' || t.waybill_number AS "spkNumber",
+                  ('Transfer stok ke ' || target.name) AS "customerName",
+                  NULL::text AS "customerPhone", COALESCE(target.address, '') AS "customerAddress",
+                  NULL::text AS "shareLocation",
+                  CASE WHEN t.status = 'APPROVED' THEN 'ready' ELSE 'in_delivery' END AS "deliveryStatus",
+                  t.driver_id AS "driverId", t.waybill_number AS "waybillNumber",
+                  t.created_at AS "waybillIssuedAt", t.created_at AS "createdAt",
+                  source.name AS "fromBranchName", target.name AS "toBranchName",
+                  target.address AS "toBranchAddress",
+                  u.brand, u.model, u.specification, u.model_year AS "modelYear",
+                  u.color, u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                  driver.name AS "driverName"
+           FROM dealer_motor_stock_transfers t
+           JOIN business_branches source
+             ON source.id = t.from_branch_id AND source.company_id = t.company_id
+           JOIN business_branches target
+             ON target.id = t.to_branch_id AND target.company_id = t.company_id
+           JOIN dealer_motor_units u ON u.id = t.unit_id AND u.company_id = t.company_id
+           LEFT JOIN users driver ON driver.id = t.driver_id AND driver.company_id = t.company_id
+           WHERE t.company_id = $1 AND t.status IN ('APPROVED', 'IN_DELIVERY')
+             AND (t.driver_id IS NULL OR t.driver_id = $2)
+             AND ($3::boolean OR t.from_branch_id = $4)
+           ORDER BY t.created_at`,
+          [req.user.company_id, req.user.id, canViewAllBranches, req.user.branch_id],
+        );
+        res.json({ deliveries: result.rows, stockTransfers: transfers.rows });
       } catch (error) {
         next(error);
       }
@@ -2229,6 +2707,7 @@ export function createDealerMotorRouter({
              FROM dealer_motor_spks s
              JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
              WHERE s.id = $1 AND s.company_id = $2 AND s.delivery_status = 'ready'
+               AND s.waybill_status = 'APPROVED'
                AND s.waybill_number IS NOT NULL AND s.driver_id IS NULL
                AND ($3::boolean OR s.branch_id = $4)
              FOR UPDATE OF s, u`,
@@ -2238,6 +2717,10 @@ export function createDealerMotorRouter({
           if (result.rows[0].pdiStatus !== 'completed') {
             throw invalid('Selesaikan PDI sebelum driver mengambil unit yang sudah memiliki surat jalan.', 409);
           }
+          await client.query(
+            'SELECT id FROM users WHERE id = $1 AND company_id = $2 FOR UPDATE',
+            [req.user.id, req.user.company_id],
+          );
           const activeTask = await client.query(
             `SELECT id FROM dealer_motor_spks
              WHERE company_id = $1 AND driver_id = $2 AND delivery_status = 'in_delivery'
@@ -2268,6 +2751,75 @@ export function createDealerMotorRouter({
           return { id: req.params.id, status: 'DALAM PENGIRIMAN', deliveryStatus: 'in_delivery' };
         });
         res.json({ delivery });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/stock-transfers/:id/claim', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('deliveryManage'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Transfer stok tidak valid.' });
+      try {
+        const canViewAllBranches = req.user.permissions.includes('branchManage')
+          || req.user.permissions.includes('unitManage');
+        const transfer = await withTransaction(pool, async (client) => {
+          const current = await client.query(
+            `SELECT t.id, t.unit_id AS "unitId", t.from_branch_id AS "fromBranchId"
+             FROM dealer_motor_stock_transfers t
+             WHERE t.id = $1 AND t.company_id = $2 AND t.status = 'APPROVED'
+               AND t.driver_id IS NULL
+               AND ($3::boolean OR t.from_branch_id = $4)
+             FOR UPDATE`,
+            [req.params.id, req.user.company_id, canViewAllBranches, req.user.branch_id],
+          );
+          if (!current.rowCount) throw invalid('Transfer sudah diambil atau tidak tersedia di cabang Anda.', 409);
+          await client.query(
+            'SELECT id FROM users WHERE id = $1 AND company_id = $2 FOR UPDATE',
+            [req.user.id, req.user.company_id],
+          );
+          const activeTask = await client.query(
+            `SELECT id FROM dealer_motor_spks
+             WHERE company_id = $1 AND driver_id = $2 AND delivery_status = 'in_delivery'
+             UNION ALL
+             SELECT id FROM dealer_motor_stock_transfers
+             WHERE company_id = $1 AND driver_id = $2 AND status = 'IN_DELIVERY'
+             LIMIT 1`,
+            [req.user.company_id, req.user.id],
+          );
+          if (activeTask.rowCount) {
+            throw invalid('Selesaikan tugas pengiriman yang sedang Anda tangani sebelum mengambil tugas baru.', 409);
+          }
+          const updated = await client.query(
+            `UPDATE dealer_motor_stock_transfers
+             SET status = 'IN_DELIVERY', driver_id = $1, updated_at = now()
+             WHERE id = $2 AND company_id = $3 AND status = 'APPROVED' AND driver_id IS NULL
+             RETURNING id, status, waybill_number AS "waybillNumber"`,
+            [req.user.id, req.params.id, req.user.company_id],
+          );
+          if (!updated.rowCount) throw invalid('Status transfer sudah berubah.', 409);
+          const unit = await client.query(
+            `UPDATE dealer_motor_units
+             SET stock_status = 'in_delivery', status_updated_at = now(), updated_at = now()
+             WHERE id = $1 AND company_id = $2 AND stock_status = 'in_transfer'
+             RETURNING id`,
+            [current.rows[0].unitId, req.user.company_id],
+          );
+          if (!unit.rowCount) throw invalid('Status stok unit tidak sesuai dengan transfer.', 409);
+          await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note, details)
+             VALUES ($1, $2, $3, 'transfer_in_delivery', 'Driver mengambil transfer stok', $4)`,
+            [
+              req.user.company_id,
+              current.rows[0].unitId,
+              req.user.id,
+              JSON.stringify({ transferId: req.params.id }),
+            ],
+          );
+          return updated.rows[0];
+        });
+        res.json({ transfer });
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
         next(error);
@@ -2336,6 +2888,74 @@ export function createDealerMotorRouter({
           );
         });
         res.json({ status: 'SELESAI', deliveryStatus: 'delivered' });
+      } catch (error) {
+        if (storedPath) {
+          try {
+            await unlink(storedPath);
+          } catch (unlinkError) {
+            return next(unlinkError);
+          }
+        }
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.post('/stock-transfers/:id/delivery-proof', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('deliveryManage'), photoUpload, async (req, res, next) => {
+      let storedPath = '';
+      try {
+        if (!uuidPattern.test(req.params.id)) throw invalid('Transfer stok tidak valid.');
+        if (!req.file || req.file.size > 2 * 1024 * 1024) {
+          throw invalid('Foto bukti pengiriman wajib diunggah dan maksimal 2 MB.');
+        }
+        const fileType = await fileTypeFromBuffer(req.file.buffer);
+        const extension = new Map([
+          ['image/jpeg', 'jpg'],
+          ['image/png', 'png'],
+          ['image/webp', 'webp'],
+        ]).get(fileType?.mime);
+        if (!extension) throw invalid('Gunakan foto JPG, PNG, atau WebP yang valid.');
+        const latitude = Number(req.body.latitude);
+        const longitude = Number(req.body.longitude);
+        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
+          || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+          throw invalid('Lokasi GPS tidak valid. Izinkan akses lokasi lalu coba lagi.');
+        }
+        const current = await pool.query(
+          `SELECT unit_id AS "unitId" FROM dealer_motor_stock_transfers
+           WHERE id = $1 AND company_id = $2 AND status = 'IN_DELIVERY' AND driver_id = $3`,
+          [req.params.id, req.user.company_id, req.user.id],
+        );
+        if (!current.rowCount) throw invalid('Transfer ini tidak sedang ditangani akun Anda.', 403);
+        const directory = resolve(privateDeliveryDirectory, req.user.company_id);
+        await mkdir(directory, { recursive: true });
+        const fileName = `${randomUUID()}.${extension}`;
+        storedPath = resolve(directory, fileName);
+        await writeFile(storedPath, req.file.buffer, { flag: 'wx', mode: 0o640 });
+        await withTransaction(pool, async (client) => {
+          const result = await client.query(
+            `UPDATE dealer_motor_stock_transfers
+             SET status = 'DELIVERED', delivery_photo_path = $1,
+                 delivery_latitude = $2, delivery_longitude = $3,
+                 delivered_at = now(), updated_at = now()
+             WHERE id = $4 AND company_id = $5 AND status = 'IN_DELIVERY'
+               AND driver_id = $6
+             RETURNING unit_id AS "unitId"`,
+            [fileName, latitude, longitude, req.params.id, req.user.company_id, req.user.id],
+          );
+          if (!result.rowCount) throw invalid('Status transfer sudah berubah.', 409);
+          await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, created_by, event_type, note, details)
+             VALUES ($1, $2, $3, 'transfer_delivered',
+                     'Unit tiba di lokasi tujuan dan menunggu konfirmasi penerimaan',
+                     jsonb_build_object('latitude', $4::numeric, 'longitude', $5::numeric,
+                                        'transferId', $6::text))`,
+            [req.user.company_id, result.rows[0].unitId, req.user.id, latitude, longitude, req.params.id],
+          );
+        });
+        res.json({ status: 'DELIVERED' });
       } catch (error) {
         if (storedPath) {
           try {

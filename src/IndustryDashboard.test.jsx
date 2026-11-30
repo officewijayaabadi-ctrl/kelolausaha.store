@@ -68,3 +68,66 @@ test('shows dealer stock totals and keeps inventory actions out of the dashboard
   expect(processCounts).toEqual(['2', '8', '4', '1']);
   expect(screen.queryByRole('button', { name: /Input stok tambahan/ })).toBeNull();
 });
+
+test('shows dashboard stock totals separately for the dealer and each POS', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      summary: {},
+      statuses: [],
+      weeklySales: [],
+      recentOrders: [],
+    }),
+  }));
+  render(
+    <IndustryDashboard
+      businessType="dealer_motor"
+      workspaceName="Wijaya Abadi Mulia"
+      role="OWNER"
+      stockSummaryEnabled
+      branches={[
+        { id: 'dealer', name: 'Dealer Wijaya Abadi Mulia', isPrimary: true },
+        { id: 'pos-bandung', name: 'POS Bandung', isPrimary: false },
+      ]}
+      units={[
+        {
+          branchId: 'dealer',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+          frameNumber: 'FRAME-MAIN',
+          engineNumber: 'ENGINE-MAIN',
+        },
+        {
+          branchId: 'dealer',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'PAMERAN KANTOR DINAS SOSIAL PR',
+          frameNumber: 'FRAME-FAIR',
+          engineNumber: 'ENGINE-FAIR',
+        },
+        {
+          branchId: 'pos-bandung',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+          frameNumber: 'FRAME-POS',
+          engineNumber: 'ENGINE-POS',
+        },
+      ]}
+      intakes={[]}
+    />,
+  );
+
+  const recap = await screen.findByRole(
+    'heading',
+    { name: 'Rekap stok Dealer dan masing-masing POS' },
+    { timeout: 5000 },
+  );
+  const rows = Array.from(recap.closest('section').querySelectorAll('tbody tr'));
+  expect(rows).toHaveLength(3);
+  expect(rows[0].textContent).toContain('Dealer utama');
+  expect(rows[1].textContent).toContain('POS Bandung');
+  expect(rows[2].textContent).toContain('PAMERAN KANTOR DINAS SOSIAL PR');
+  expect(rows[2].textContent).toContain('POS dari keterangan stok');
+});

@@ -85,13 +85,78 @@ test('creates a POS location with POS-specific labels for the Wijaya Abadi works
   render(<BranchManagement isAuthenticated isDealerPosWorkspace role="OWNER" />);
 
   expect(await screen.findAllByRole('heading', { name: 'Pembuatan POS' })).toHaveLength(2);
-  expect(await screen.findByText('Dealer utama')).toBeDefined();
+  expect((await screen.findAllByText('Dealer utama')).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByRole('textbox', { name: 'Nama POS' }), { target: { value: 'POS Dealer' } });
   await user.click(screen.getByRole('button', { name: 'Buat POS' }));
 
   expect((await screen.findByRole('status')).textContent).toContain('POS Dealer berhasil dibuat sebagai POS.');
   const createRequest = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
   expect(JSON.parse(createRequest[1].body)).toEqual({ name: 'POS Dealer', address: '' });
+});
+
+test('shows stock recaps separately for the main dealer, named POS, and an unregistered POS note', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({
+    ok: true,
+    json: async () => url.endsWith('/branches/report')
+      ? { branches: [] }
+      : {
+        branches: [
+          { id: 'dealer', name: 'Dealer Wijaya Abadi Mulia', isPrimary: true, active: true },
+          { id: 'pos-bandung', name: 'POS Bandung', isPrimary: false, active: true },
+        ],
+        branchLimit: 3,
+        activeBranches: 2,
+      },
+  })));
+  render(
+    <BranchManagement
+      isAuthenticated
+      isDealerPosWorkspace
+      role="OWNER"
+      stockSummaryEnabled
+      stockUnits={[
+        {
+          branchId: 'dealer',
+          stockOrigin: 'opening',
+          stockStatus: 'reserved',
+          stockNote: 'DEALER',
+          frameNumber: 'FRAME-MAIN',
+          engineNumber: 'ENGINE-MAIN',
+        },
+        {
+          branchId: 'dealer',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'PAMERAN KANTOR DINAS SOSIAL PR',
+          frameNumber: 'FRAME-FAIR',
+          engineNumber: 'ENGINE-FAIR',
+        },
+        {
+          branchId: 'pos-bandung',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+          frameNumber: 'FRAME-POS',
+          engineNumber: 'ENGINE-POS',
+        },
+      ]}
+      stockIntakes={[{
+        branchId: 'dealer',
+        stockOrigin: 'incoming',
+        stockNote: 'PAMERAN KANTOR DINAS SOSIAL PR',
+        quantityRemaining: 2,
+      }]}
+    />,
+  );
+
+  const recap = await screen.findByRole('heading', { name: 'Rekap stok terpisah per Dealer dan POS' });
+  const rows = Array.from(recap.closest('section').querySelectorAll('tbody tr'))
+    .map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent.trim()));
+  expect(rows).toEqual([
+    ['Dealer Wijaya Abadi MuliaDealer utama', '1', '0', '0', '1', '0', '0', '0', '0'],
+    ['POS BandungPOS', '0', '1', '0', '0', '0', '0', '0', '1'],
+    ['PAMERAN KANTOR DINAS SOSIAL PRPOS dari keterangan stok', '0', '3', '2', '0', '0', '0', '0', '1'],
+  ]);
 });
 
 test('exports filtered attendance data as safe CSV rows', () => {
