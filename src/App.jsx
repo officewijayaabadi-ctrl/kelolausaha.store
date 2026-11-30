@@ -1448,6 +1448,7 @@ function App() {
   const [users, setUsers] = useState(initialUsers);
   const [workspaceName, setWorkspaceName] = useState('KelolaUsaha.store');
   const [workspaceUrl, setWorkspaceUrl] = useState('');
+  const [workspaceSlug, setWorkspaceSlug] = useState('');
   const [accessDraft, setAccessDraft] = useState(null);
   const [accessSaving, setAccessSaving] = useState(false);
   const [inviteRole, setInviteRole] = useState('SUPER ADMIN');
@@ -2915,6 +2916,7 @@ function App() {
     const businessName = result.business?.name || (user.role === 'PLATFORM_OWNER' ? 'KelolaUsaha.store' : workspaceName);
     const orderWorkspaceKey = result.business?.id || businessName;
     setWorkspaceName(businessName);
+    setWorkspaceSlug(result.business?.slug || new URL(targetWorkspaceUrl || window.location.href).hostname.split('.')[0]);
     setBusinessProfile({
       name: businessName,
       address: '',
@@ -3147,6 +3149,8 @@ function App() {
     .filter(([label]) => !billingData?.business?.subscription
     || billingData.business.subscription.status !== 'expired'
     || ['Aktivasi', 'Dashboard', 'Profil Usaha', 'Pengaturan Nota'].includes(label));
+  const isDealerPosWorkspace = workspaceSlug === 'wijaya-abadi-mulia'
+    || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
     { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Pengiriman', 'Map Konsumen'] },
@@ -3169,10 +3173,15 @@ function App() {
     { page: 'Stok', label: 'Stok Unit', description: 'Lihat dan kelola stok barang atau unit', icon: '▦' },
     { page: 'User Management', label: 'Pengguna & Tim', description: 'Anggota, undangan, dan peran tim', icon: '♧' },
     { page: 'Pengelolaan Akses', label: 'Hak Akses', description: 'Izin dan akses pengguna', icon: '♙' },
-    { page: 'Cabang', label: 'Cabang & Lokasi', description: 'Kelola lokasi usaha', icon: '⌖' },
+    {
+      page: 'Cabang',
+      label: isDealerPosWorkspace ? 'Pembuatan POS' : 'Cabang & Lokasi',
+      description: isDealerPosWorkspace ? 'Buat dan kelola lokasi POS' : 'Kelola lokasi usaha',
+      icon: '⌖',
+    },
     { page: 'Aktivasi', label: 'Paket & Aktivasi', description: 'Status dan paket workspace', icon: '◷' },
   ].filter(({ page }) => menus.some(([label]) => label === page));
-  const heading = activePage;
+  const heading = isDealerPosWorkspace && activePage === 'Cabang' ? 'Pembuatan POS' : activePage;
   const visibleSpks = activePage === 'Approval'
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : spks;
@@ -4380,6 +4389,7 @@ function App() {
       setPlatformData(null);
       setWorkspaceName('KelolaUsaha.store');
       setWorkspaceUrl('');
+      setWorkspaceSlug('');
       setSpks(initialSpks);
       setDealerMotorUnits([]);
       setDealerMotorIntakes([]);
@@ -4562,7 +4572,7 @@ function App() {
                   type="button"
                 >
                   <span className="nav-icon" aria-hidden="true">{icon}</span>
-                  <span>{businessMenuLabels[businessType]?.[label] || label}</span>
+                  <span>{isDealerPosWorkspace && label === 'Cabang' ? 'POS' : businessMenuLabels[businessType]?.[label] || label}</span>
                   {label === 'Approval' && pendingApprovalCount > 0 && <span className="nav-count">{pendingApprovalCount}</span>}
                   {label === 'PDI' && priorityPdiCount > 0 && <span className="nav-count">{priorityPdiCount}</span>}
                 </button>
@@ -4766,7 +4776,7 @@ function App() {
                   {!supportOwnerTickets.length && <div className="support-empty">Belum ada tiket bantuan.</div>}
                 </div>
               </section>
-              <section className="support-conversation">
+              <section className={`support-conversation${supportOwnerTicket ? '' : ' support-conversation-empty-state'}`}>
                 {supportOwnerTicket ? (
                   <>
                     <div className="support-conversation-header"><div><strong>{supportOwnerTicket.ticket_number}</strong><h2>{supportOwnerTicket.subject}</h2><p>{supportOwnerTicket.requester_name} · {supportOwnerTicket.requester_email}</p></div><span aria-live="polite" className={`support-realtime-status${supportRealtimeConnected ? ' connected' : ''}`}>{supportRealtimeConnected ? '● Chat real-time aktif' : '○ Menghubungkan chat...'}</span></div>
@@ -4815,7 +4825,7 @@ function App() {
                   ))}
                 </div>
               </aside>
-              <section className="support-conversation">
+              <section className={`support-conversation${supportActiveTicket ? '' : ' support-conversation-empty-state'}`}>
                 {supportActiveTicket ? (
                   <>
                     <div className="support-conversation-header"><div><strong>{supportActiveTicket.ticket_number}</strong><h2>{supportActiveTicket.subject}</h2></div><span aria-live="polite" className={`support-realtime-status${supportRealtimeConnected ? ' connected' : ''}`}>{supportRealtimeConnected ? '● Chat real-time aktif' : '○ Menghubungkan chat...'}</span></div>
@@ -5235,6 +5245,7 @@ function App() {
             branches={workspaceBranches}
             canManage={isAuthenticated && activeUser.permissions.includes('unitManage')}
             canInspectPdi={canManagePdi}
+            isDealerPosWorkspace={isDealerPosWorkspace}
             intakes={dealerMotorIntakes}
             movements={dealerMotorMovements}
             notice={notice}
@@ -5543,7 +5554,12 @@ function App() {
             </section>
           </section>
         ) : activePage === 'Cabang' ? (
-          <BranchManagement businessType={businessType} isAuthenticated={isAuthenticated} role={activeUser.role} />
+          <BranchManagement
+            businessType={businessType}
+            isAuthenticated={isAuthenticated}
+            isDealerPosWorkspace={isDealerPosWorkspace}
+            role={activeUser.role}
+          />
         ) : activePage === 'Absensi' ? (
           <AttendanceWorkspace isAuthenticated={isAuthenticated} role={activeUser.role} />
         ) : activePage === 'Struktur Workspace' ? (

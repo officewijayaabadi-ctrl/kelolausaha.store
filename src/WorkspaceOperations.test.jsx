@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { AttendanceWorkspace, BranchManagement, buildAttendanceCsv } from './WorkspaceOperations';
 
 const mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
@@ -57,6 +58,40 @@ test('keeps branch add-on checkout hidden while quota remains', async () => {
   await waitFor(() => expect(screen.getByText(/Buat cabang dan bagikan link undangan/)).toBeDefined());
   expect(screen.queryByRole('heading', { name: 'Tambah kuota cabang' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Bayar dengan Midtrans' })).toBeNull();
+});
+
+test('creates a POS location with POS-specific labels for the Wijaya Abadi workspace', async () => {
+  const fetchMock = vi.fn(async (url, options = {}) => ({
+    ok: true,
+    json: async () => options.method === 'POST'
+      ? { branch: { id: 'pos-new', name: 'POS Dealer' } }
+      : url.endsWith('/branches/report')
+        ? { branches: [] }
+        : {
+          branches: [{
+            id: 'branch-primary',
+            name: 'Dealer Wijaya Abadi Mulia',
+            code: 'PUSAT',
+            active: true,
+            isPrimary: true,
+          }],
+          branchLimit: 3,
+          activeBranches: 1,
+          canManage: true,
+        },
+  }));
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', fetchMock);
+  render(<BranchManagement isAuthenticated isDealerPosWorkspace role="OWNER" />);
+
+  expect(await screen.findAllByRole('heading', { name: 'Pembuatan POS' })).toHaveLength(2);
+  expect(await screen.findByText('Dealer utama')).toBeDefined();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nama POS' }), { target: { value: 'POS Dealer' } });
+  await user.click(screen.getByRole('button', { name: 'Buat POS' }));
+
+  expect((await screen.findByRole('status')).textContent).toContain('POS Dealer berhasil dibuat sebagai POS.');
+  const createRequest = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
+  expect(JSON.parse(createRequest[1].body)).toEqual({ name: 'POS Dealer', address: '' });
 });
 
 test('exports filtered attendance data as safe CSV rows', () => {

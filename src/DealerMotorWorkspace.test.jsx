@@ -169,6 +169,78 @@ test('captures stock sheet codes, age, notes, and known unit identifiers', async
   vi.unstubAllGlobals();
 });
 
+test('uses the CSV stock field order and defaults for the Wijaya Abadi Mulia workspace', async () => {
+  const onCreate = vi.fn(async () => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ products: [] }),
+  })));
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'branch-1', name: 'Dealer Wijaya Abadi Mulia' }]}
+      canManage
+      isDealerPosWorkspace
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={onCreate}
+      units={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Input stok tambahan/ }));
+
+  const form = document.querySelector('#dealer-stock-entry-form');
+  expect(screen.getByRole('heading', { name: 'Input stok motor' })).toBeDefined();
+  expect(Array.from(form.querySelectorAll('.form-grid > .field > span'), (label) => label.textContent.replace('*', '').trim()))
+    .toEqual(['No Mesin', 'No Rangka', 'Tahun', 'DAY', 'Kode Motor', 'Nama Motor', 'Kode Warna', 'Nama Warna', 'Supplier', 'Keterangan', 'Harga OTR']);
+  expect(form.querySelector('input[name="engineNumber"]').required).toBe(true);
+  expect(form.querySelector('input[name="frameNumber"]').required).toBe(true);
+  expect(form.querySelector('input[name="stockEntryDate"]')).toBeNull();
+  expect(form.querySelector('input[name="quantity"]')).toBeNull();
+  expect(form.querySelector('select[name="stockOrigin"]')).toBeNull();
+
+  const expectedEntryDate = new Date();
+  expectedEntryDate.setHours(0, 0, 0, 0);
+  expectedEntryDate.setDate(expectedEntryDate.getDate() - 8);
+  const expectedDate = [
+    expectedEntryDate.getFullYear(),
+    String(expectedEntryDate.getMonth() + 1).padStart(2, '0'),
+    String(expectedEntryDate.getDate()).padStart(2, '0'),
+  ].join('-');
+  fireEvent.change(form.querySelector('input[name="engineNumber"]'), { target: { value: 'ENGINE-CSV-1' } });
+  fireEvent.change(form.querySelector('input[name="frameNumber"]'), { target: { value: 'FRAME-CSV-1' } });
+  fireEvent.change(form.querySelector('input[name="modelYear"]'), { target: { value: '2026' } });
+  fireEvent.change(form.querySelector('input[name="stockAgeDays"]'), { target: { value: '8' } });
+  fireEvent.change(form.querySelector('input[name="modelCode"]'), { target: { value: 'N1N2Q033L2A/T' } });
+  fireEvent.change(form.querySelector('input[name="model"]'), { target: { value: 'ADV160 ABS' } });
+  fireEvent.change(form.querySelector('input[name="colorCode"]'), { target: { value: 'BK' } });
+  fireEvent.change(form.querySelector('input[name="color"]'), { target: { value: 'Hitam' } });
+  fireEvent.change(form.querySelector('input[name="supplierName"]'), { target: { value: 'Main Dealer' } });
+  fireEvent.change(form.querySelector('input[name="stockNote"]'), { target: { value: 'Keterangan unit' } });
+  fireEvent.change(form.querySelector('input[name="otrPrice"]'), { target: { value: '37000000' } });
+  fireEvent.submit(form);
+
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({
+    branchId: 'branch-1',
+    brand: 'Honda',
+    model: 'ADV160 ABS',
+    specification: 'ADV160 ABS',
+    modelCode: 'N1N2Q033L2A/T',
+    color: 'Hitam',
+    colorCode: 'BK',
+    supplierName: 'Main Dealer',
+    stockNote: 'Keterangan unit',
+    stockEntryDate: expectedDate,
+    stockOrigin: 'incoming',
+    vehicleCategory: 'motor',
+    quantity: 1,
+    frameNumber: 'FRAME-CSV-1',
+    engineNumber: 'ENGINE-CSV-1',
+    identifiersPending: false,
+  })));
+  vi.unstubAllGlobals();
+});
+
 test('previews CSV stock and imports units using an exact Honda catalog match', async () => {
   const onCreateBulk = vi.fn(async () => {});
   vi.stubGlobal('fetch', vi.fn(async () => ({
@@ -206,15 +278,25 @@ test('previews CSV stock and imports units using an exact Honda catalog match', 
   fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [file] } });
 
   await waitFor(() => expect(screen.getByText(/0 baris perlu diperbaiki/)).toBeDefined());
+  expect(screen.getByText('2026 / 10')).toBeDefined();
   expect(screen.getByText('Honda Beat')).toBeDefined();
   expect(screen.getByText(/19\.000\.000/)).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Impor 1 unit' }));
 
+  const expectedEntryDate = new Date();
+  expectedEntryDate.setHours(0, 0, 0, 0);
+  expectedEntryDate.setDate(expectedEntryDate.getDate() - 10);
+  const expectedDate = [
+    expectedEntryDate.getFullYear(),
+    String(expectedEntryDate.getMonth() + 1).padStart(2, '0'),
+    String(expectedEntryDate.getDate()).padStart(2, '0'),
+  ].join('-');
   await waitFor(() => expect(onCreateBulk).toHaveBeenCalledWith([
     expect.objectContaining({
       branchId: 'branch-1',
       model: 'Honda Beat',
       otrPrice: 19000000,
+      stockEntryDate: expectedDate,
       frameNumber: 'FRAME-1',
       engineNumber: 'ENGINE-1',
       identifiersPending: false,

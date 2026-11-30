@@ -233,6 +233,7 @@ export function DealerMotorWorkspace({
   units,
   branches,
   canManage,
+  isDealerPosWorkspace = false,
   canInspectPdi = false,
   pdiOnly = false,
   spks = [],
@@ -351,7 +352,10 @@ export function DealerMotorWorkspace({
       setDraft((current) => ({
         ...current,
         model: value,
-        modelCode: '',
+        modelCode: isDealerPosWorkspace
+          && !catalogProducts.some((item) => item.name === current.model)
+          ? current.modelCode
+          : '',
         specification: '',
         color: '',
         colorCode: '',
@@ -392,24 +396,38 @@ export function DealerMotorWorkspace({
     setSaving(true);
     setFormError('');
     try {
-      if (!/^\d+$/.test(draft.stockAgeDays) || Number(draft.stockAgeDays) > 36500
-        || !draft.stockEntryDate) {
+      const stockDraft = isDealerPosWorkspace
+        ? {
+          ...draft,
+          branchId: branches.length === 1 ? branches[0].id : draft.branchId,
+          vehicleCategory: 'motor',
+          brand: draft.brand || 'Honda',
+          specification: draft.specification || draft.model.trim(),
+          stockOrigin: 'incoming',
+          quantity: '1',
+        }
+        : draft;
+      if (!/^\d+$/.test(stockDraft.stockAgeDays) || Number(stockDraft.stockAgeDays) > 36500
+        || !stockDraft.stockEntryDate) {
         throw new Error('Usia stok harus antara 0 sampai 36.500 hari.');
       }
-      const hasFrameNumber = Boolean(draft.frameNumber.trim());
-      const hasEngineNumber = Boolean(draft.engineNumber.trim());
+      const hasFrameNumber = Boolean(stockDraft.frameNumber.trim());
+      const hasEngineNumber = Boolean(stockDraft.engineNumber.trim());
+      if (isDealerPosWorkspace && (!hasFrameNumber || !hasEngineNumber)) {
+        throw new Error('Nomor rangka dan nomor mesin wajib diisi sesuai format stok.');
+      }
       if (hasFrameNumber !== hasEngineNumber) {
         throw new Error('Isi nomor rangka dan nomor mesin bersama-sama.');
       }
-      if (hasFrameNumber && Number(draft.quantity) !== 1) {
+      if (hasFrameNumber && Number(stockDraft.quantity) !== 1) {
         throw new Error('Jumlah harus 1 jika nomor rangka dan mesin diisi langsung.');
       }
-      const { stockAgeDays, ...stockFields } = draft;
+      const { stockAgeDays, ...stockFields } = stockDraft;
       await onCreate({
         ...stockFields,
-        modelYear: Number(draft.modelYear),
-        otrPrice: Number(draft.otrPrice),
-        quantity: Number(draft.quantity),
+        modelYear: Number(stockDraft.modelYear),
+        otrPrice: Number(stockDraft.otrPrice),
+        quantity: Number(stockDraft.quantity),
         identifiersPending: !hasFrameNumber,
       });
       setDraft({ ...emptyUnit(), branchId: branches.length === 1 ? branches[0].id : '' });
@@ -668,32 +686,51 @@ export function DealerMotorWorkspace({
     </section>}
     {!pdiOnly && canManage && stockFormOpen && <form className="spk-form" id="dealer-stock-entry-form" onSubmit={submit}>
       <div className="form-section">
-        <div className="section-title"><span className="section-number">01</span><div><h2>Tambah unit motor</h2><p>Pilih model Honda atau ketik nama secara manual, lalu catat jumlah penerimaan.</p></div></div>
+        <div className="section-title"><span className="section-number">01</span><div><h2>{isDealerPosWorkspace ? 'Input stok motor' : 'Tambah unit motor'}</h2><p>{isDealerPosWorkspace ? 'Isi data motor mengikuti kolom template CSV. Satu formulir mencatat satu unit.' : 'Pilih model Honda atau ketik nama secara manual, lalu catat jumlah penerimaan.'}</p></div></div>
         {catalogError && <p className="notice" role="status">{catalogError}</p>}
         <div className="form-grid four-columns">
-          <label className="field"><span>Cabang <i>*</i></span><select name="branchId" onChange={update} required value={draft.branchId}><option value="">Pilih cabang</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-          <label className="field"><span>Jenis kendaraan <i>*</i></span><select name="vehicleCategory" onChange={update} value={draft.vehicleCategory}><option value="motor">Sepeda motor</option><option value="mobil">Mobil</option></select></label>
-          <label className="field"><span>No. faktur penerimaan</span><input maxLength="100" name="receivingInvoice" onChange={update} value={draft.receivingInvoice} /></label>
-          <label className="field"><span>Supplier / main dealer</span><input maxLength="160" name="supplierName" onChange={update} value={draft.supplierName} /></label>
-          <label className="field"><span>Jenis pencatatan <i>*</i></span><select name="stockOrigin" onChange={update} value={draft.stockOrigin}><option value="opening">Stok awal</option><option value="incoming">Kendaraan masuk</option></select></label>
-          <label className="field"><span>Usia stok (hari) <i>*</i></span><input max="36500" min="0" name="stockAgeDays" onChange={update} required type="number" value={draft.stockAgeDays} /></label>
-          <label className="field"><span>Tanggal masuk <i>*</i></span><input name="stockEntryDate" onChange={update} required type="date" value={draft.stockEntryDate} /></label>
-          <label className="field"><span>Nama unit motor <i>*</i></span><input autoComplete="off" list="dealer-honda-models" maxLength="120" name="model" onChange={(event) => selectModel(event.target.value)} placeholder="Pilih katalog atau ketik manual" required value={draft.model} /><datalist id="dealer-honda-models">{catalogProducts.map((product) => <option key={product.id} value={product.name} />)}</datalist></label>
-          <label className="field"><span>Kode motor</span><input maxLength="80" name="modelCode" onChange={update} value={draft.modelCode} /></label>
-          <label className="field"><span>Merek <i>*</i></span><input maxLength="80" name="brand" onChange={update} required value={draft.brand} /></label>
-          <label className="field"><span>Tipe / spesifikasi <i>*</i></span><input maxLength="120" name="specification" onChange={update} required value={draft.specification} /></label>
-          <label className="field"><span>Tahun <i>*</i></span><input max="2100" min="1980" name="modelYear" onChange={update} required type="number" value={draft.modelYear} /></label>
-          <label className="field"><span>Warna <i>*</i></span>
-            {selectedCatalogProduct?.colors?.length
-              ? <select name="color" onChange={update} required value={draft.color}>{selectedCatalogProduct.colors.map((color) => <option key={color} value={color}>{color}</option>)}</select>
-              : <input maxLength="80" name="color" onChange={update} required value={draft.color} />}
-          </label>
-          <label className="field"><span>Kode warna</span><input maxLength="80" name="colorCode" onChange={update} value={draft.colorCode} /></label>
-          <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
-          <label className="field"><span>Jumlah unit masuk <i>*</i></span><input max="1000" min="1" name="quantity" onChange={update} required type="number" value={draft.quantity || '1'} /></label>
-          <label className="field"><span>Nomor rangka</span><input autoComplete="off" maxLength="80" name="frameNumber" onChange={update} value={draft.frameNumber} /></label>
-          <label className="field"><span>Nomor mesin</span><input autoComplete="off" maxLength="80" name="engineNumber" onChange={update} value={draft.engineNumber} /></label>
-          <label className="field"><span>Keterangan stok</span><input maxLength="500" name="stockNote" onChange={update} value={draft.stockNote} /></label>
+          {isDealerPosWorkspace ? <>
+            {branches.length > 1 && <label className="field"><span>Dealer / POS tujuan <i>*</i></span><select name="branchId" onChange={update} required value={draft.branchId}><option value="">Pilih dealer / POS</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>}
+            <label className="field"><span>No Mesin <i>*</i></span><input autoComplete="off" maxLength="80" name="engineNumber" onChange={update} required value={draft.engineNumber} /></label>
+            <label className="field"><span>No Rangka <i>*</i></span><input autoComplete="off" maxLength="80" name="frameNumber" onChange={update} required value={draft.frameNumber} /></label>
+            <label className="field"><span>Tahun <i>*</i></span><input max="2100" min="1980" name="modelYear" onChange={update} required type="number" value={draft.modelYear} /></label>
+            <label className="field"><span>DAY <i>*</i></span><input max="36500" min="0" name="stockAgeDays" onChange={update} required type="number" value={draft.stockAgeDays} /></label>
+            <label className="field"><span>Kode Motor</span><input maxLength="80" name="modelCode" onChange={update} value={draft.modelCode} /></label>
+            <label className="field"><span>Nama Motor <i>*</i></span><input autoComplete="off" list="dealer-honda-models" maxLength="120" name="model" onChange={(event) => selectModel(event.target.value)} placeholder="Pilih katalog atau ketik manual" required value={draft.model} /><datalist id="dealer-honda-models">{catalogProducts.map((product) => <option key={product.id} value={product.name} />)}</datalist></label>
+            <label className="field"><span>Kode Warna</span><input maxLength="80" name="colorCode" onChange={update} value={draft.colorCode} /></label>
+            <label className="field"><span>Nama Warna <i>*</i></span>
+              {selectedCatalogProduct?.colors?.length
+                ? <select name="color" onChange={update} required value={draft.color}>{selectedCatalogProduct.colors.map((color) => <option key={color} value={color}>{color}</option>)}</select>
+                : <input maxLength="80" name="color" onChange={update} required value={draft.color} />}
+            </label>
+            <label className="field"><span>Supplier</span><input maxLength="160" name="supplierName" onChange={update} value={draft.supplierName} /></label>
+            <label className="field"><span>Keterangan</span><input maxLength="500" name="stockNote" onChange={update} value={draft.stockNote} /></label>
+            <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
+          </> : <>
+            <label className="field"><span>Cabang <i>*</i></span><select name="branchId" onChange={update} required value={draft.branchId}><option value="">Pilih cabang</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+            <label className="field"><span>Jenis kendaraan <i>*</i></span><select name="vehicleCategory" onChange={update} value={draft.vehicleCategory}><option value="motor">Sepeda motor</option><option value="mobil">Mobil</option></select></label>
+            <label className="field"><span>No. faktur penerimaan</span><input maxLength="100" name="receivingInvoice" onChange={update} value={draft.receivingInvoice} /></label>
+            <label className="field"><span>Supplier / main dealer</span><input maxLength="160" name="supplierName" onChange={update} value={draft.supplierName} /></label>
+            <label className="field"><span>Jenis pencatatan <i>*</i></span><select name="stockOrigin" onChange={update} value={draft.stockOrigin}><option value="opening">Stok awal</option><option value="incoming">Kendaraan masuk</option></select></label>
+            <label className="field"><span>Usia stok (hari) <i>*</i></span><input max="36500" min="0" name="stockAgeDays" onChange={update} required type="number" value={draft.stockAgeDays} /></label>
+            <label className="field"><span>Tanggal masuk <i>*</i></span><input name="stockEntryDate" onChange={update} required type="date" value={draft.stockEntryDate} /></label>
+            <label className="field"><span>Nama unit motor <i>*</i></span><input autoComplete="off" list="dealer-honda-models" maxLength="120" name="model" onChange={(event) => selectModel(event.target.value)} placeholder="Pilih katalog atau ketik manual" required value={draft.model} /><datalist id="dealer-honda-models">{catalogProducts.map((product) => <option key={product.id} value={product.name} />)}</datalist></label>
+            <label className="field"><span>Kode motor</span><input maxLength="80" name="modelCode" onChange={update} value={draft.modelCode} /></label>
+            <label className="field"><span>Merek <i>*</i></span><input maxLength="80" name="brand" onChange={update} required value={draft.brand} /></label>
+            <label className="field"><span>Tipe / spesifikasi <i>*</i></span><input maxLength="120" name="specification" onChange={update} required value={draft.specification} /></label>
+            <label className="field"><span>Tahun <i>*</i></span><input max="2100" min="1980" name="modelYear" onChange={update} required type="number" value={draft.modelYear} /></label>
+            <label className="field"><span>Warna <i>*</i></span>
+              {selectedCatalogProduct?.colors?.length
+                ? <select name="color" onChange={update} required value={draft.color}>{selectedCatalogProduct.colors.map((color) => <option key={color} value={color}>{color}</option>)}</select>
+                : <input maxLength="80" name="color" onChange={update} required value={draft.color} />}
+            </label>
+            <label className="field"><span>Kode warna</span><input maxLength="80" name="colorCode" onChange={update} value={draft.colorCode} /></label>
+            <label className="field"><span>Harga OTR <i>*</i></span><div className="input-prefix"><span>Rp</span><input inputMode="numeric" name="otrPrice" onChange={updatePrice} ref={priceInputRef} required type="text" value={formatNumberInput(draft.otrPrice)} /></div></label>
+            <label className="field"><span>Jumlah unit masuk <i>*</i></span><input max="1000" min="1" name="quantity" onChange={update} required type="number" value={draft.quantity || '1'} /></label>
+            <label className="field"><span>Nomor rangka</span><input autoComplete="off" maxLength="80" name="frameNumber" onChange={update} value={draft.frameNumber} /></label>
+            <label className="field"><span>Nomor mesin</span><input autoComplete="off" maxLength="80" name="engineNumber" onChange={update} value={draft.engineNumber} /></label>
+            <label className="field"><span>Keterangan stok</span><input maxLength="500" name="stockNote" onChange={update} value={draft.stockNote} /></label>
+          </>}
         </div>
         <div className="form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan penerimaan stok'} <span>＋</span></button></div>
       </div>

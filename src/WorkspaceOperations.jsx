@@ -217,7 +217,7 @@ function LiveCameraField({ label, onCapture, busy }) {
   </div>;
 }
 
-export function BranchManagement({ role, isAuthenticated, businessType }) {
+export function BranchManagement({ role, isAuthenticated, businessType, isDealerPosWorkspace = false }) {
   const [data, setData] = useState(null);
   const [report, setReport] = useState([]);
   const [branchName, setBranchName] = useState('');
@@ -234,6 +234,12 @@ export function BranchManagement({ role, isAuthenticated, businessType }) {
   const selectedAddon = branchAddons.find((item) => item.months === Number(months));
   const total = (selectedAddon?.pricePerBranch || 0) * (Number(quantity) || 0);
   const branches = data?.branches || [];
+  const placeName = isDealerPosWorkspace ? 'POS' : 'cabang';
+  const pageTitle = isDealerPosWorkspace ? 'Pembuatan POS' : 'Cabang usaha';
+  const activePlaceLabel = isDealerPosWorkspace ? 'POS aktif' : 'Cabang aktif';
+  const placeQuotaLabel = isDealerPosWorkspace
+    ? `Batas saat ini: ${data?.branchLimit || 0} POS`
+    : `Batas saat ini: ${data?.branchLimit || 0}`;
 
   const load = async () => {
     try {
@@ -266,7 +272,9 @@ export function BranchManagement({ role, isAuthenticated, businessType }) {
       });
       setBranchName('');
       setBranchAddress('');
-      setMessage(`Cabang ${result.branch.name} berhasil dibuat.`);
+      setMessage(isDealerPosWorkspace
+        ? `${result.branch.name} berhasil dibuat sebagai POS.`
+        : `Cabang ${result.branch.name} berhasil dibuat.`);
       await load();
     } catch (createError) {
       setError(createError.message);
@@ -286,7 +294,7 @@ export function BranchManagement({ role, isAuthenticated, businessType }) {
         body: JSON.stringify({ role: inviteRole }),
       });
       setInviteLink(result.inviteUrl);
-      setMessage('Link undangan cabang berhasil dibuat dan berlaku selama 7 hari.');
+      setMessage(`Link undangan ${placeName} berhasil dibuat dan berlaku selama 7 hari.`);
     } catch (inviteError) {
       setError(inviteError.message);
     } finally {
@@ -308,7 +316,7 @@ export function BranchManagement({ role, isAuthenticated, businessType }) {
           active: !branch.active,
         }),
       });
-      setMessage(`Cabang ${branch.name} berhasil ${branch.active ? 'dinonaktifkan' : 'diaktifkan'}.`);
+      setMessage(`${isDealerPosWorkspace ? 'POS' : 'Cabang'} ${branch.name} berhasil ${branch.active ? 'dinonaktifkan' : 'diaktifkan'}.`);
       await load();
     } catch (toggleError) {
       setError(toggleError.message);
@@ -334,45 +342,45 @@ export function BranchManagement({ role, isAuthenticated, businessType }) {
     }
   };
 
-  if (!isAuthenticated) return <section className="content"><div className="page-heading"><div><div className="eyebrow">WORKSPACE <span>/</span> ORGANISASI</div><h1>Cabang usaha</h1></div></div><div className="notice">Pratinjau saja. Masuk sebagai Owner atau Super Admin workspace untuk mengelola cabang dan pembayaran.</div></section>;
+  if (!isAuthenticated) return <section className="content"><div className="page-heading"><div><div className="eyebrow">WORKSPACE <span>/</span> ORGANISASI</div><h1>{pageTitle}</h1></div></div><div className="notice">Pratinjau saja. Masuk sebagai Owner atau Super Admin workspace untuk mengelola {placeName} dan pembayaran.</div></section>;
 
   return <section className="content workspace-branches">
-    <div className="page-heading"><div><div className="eyebrow">WORKSPACE <span>/</span> ORGANISASI</div><h1>Cabang usaha</h1><p>Kelola cabang dalam satu workspace. Laporan setiap cabang tetap terpisah dan Owner dapat melihat rekap gabungan.</p></div></div>
+    <div className="page-heading"><div><div className="eyebrow">WORKSPACE <span>/</span> ORGANISASI</div><h1>{pageTitle}</h1><p>{isDealerPosWorkspace ? 'Buat POS untuk memisahkan lokasi transaksi dan mengelola timnya.' : 'Kelola cabang dalam satu workspace. Laporan setiap cabang tetap terpisah dan Owner dapat melihat rekap gabungan.'}</p></div></div>
     {message && <div className="notice" role="status">{message}</div>}
     {error && <div className="notice error-notice" role="alert">{error}</div>}
     {data && <div className="branch-summary-grid">
-      <article className="stat-card stat-shadow"><div className="stat-top"><span>Cabang aktif</span><span className="stat-icon blue">⌂</span></div><strong>{data.activeBranches || 0}</strong><div className="stat-foot"><span>Batas saat ini: {data.branchLimit}</span></div></article>
+      <article className="stat-card stat-shadow"><div className="stat-top"><span>{activePlaceLabel}</span><span className="stat-icon blue">⌂</span></div><strong>{data.activeBranches || 0}</strong><div className="stat-foot"><span>{placeQuotaLabel}</span></div></article>
       <article className="stat-card stat-shadow"><div className="stat-top"><span>Sisa kuota</span><span className="stat-icon green">＋</span></div><strong>{Math.max(0, (data.branchLimit || 0) - (data.activeBranches || 0))}</strong><div className="stat-foot"><span>Termasuk tambahan aktif</span></div></article>
     </div>}
 
     {canManage && <section className="table-card branch-create-card">
-      <div className="table-heading"><div><h2>Tambah cabang</h2><p>{data?.activeBranches >= data?.branchLimit ? 'Kuota saat ini sudah maksimal.' : 'Buat cabang dan bagikan link undangan khusus untuk timnya.'}</p></div></div>
+      <div className="table-heading"><div><h2>{isDealerPosWorkspace ? 'Pembuatan POS' : 'Tambah cabang'}</h2><p>{data?.activeBranches >= data?.branchLimit ? 'Kuota saat ini sudah maksimal.' : isDealerPosWorkspace ? 'Buat POS sebagai lokasi transaksi dan bagikan link undangan khusus untuk timnya.' : 'Buat cabang dan bagikan link undangan khusus untuk timnya.'}</p></div></div>
       <form className="branch-create-form" onSubmit={createBranch}>
-        <label className="field"><span>Nama cabang</span><input onChange={(event) => setBranchName(event.target.value)} placeholder="Contoh: Cabang Bandung" required value={branchName} /></label>
-        <label className="field"><span>Alamat (opsional)</span><input onChange={(event) => setBranchAddress(event.target.value)} placeholder="Alamat cabang" value={branchAddress} /></label>
-        <button className="button button-primary" disabled={busy || (data && data.activeBranches >= data.branchLimit)} type="submit">Buat cabang</button>
+        <label className="field"><span>Nama {placeName}</span><input onChange={(event) => setBranchName(event.target.value)} placeholder={isDealerPosWorkspace ? 'Contoh: POS Dealer' : 'Contoh: Cabang Bandung'} required value={branchName} /></label>
+        <label className="field"><span>Alamat {isDealerPosWorkspace ? 'POS (opsional)' : '(opsional)'}</span><input onChange={(event) => setBranchAddress(event.target.value)} placeholder={isDealerPosWorkspace ? 'Alamat POS' : 'Alamat cabang'} value={branchAddress} /></label>
+        <button className="button button-primary" disabled={busy || (data && data.activeBranches >= data.branchLimit)} type="submit">Buat {placeName}</button>
       </form>
-      {data && data.activeBranches >= data.branchLimit && <p className="branch-quota-note">Kuota cabang tercapai. Owner dapat membeli tambahan cabang atau menghubungi vendor untuk pengaturan khusus.</p>}
+      {data && data.activeBranches >= data.branchLimit && <p className="branch-quota-note">Kuota {placeName} tercapai. Owner dapat membeli tambahan {placeName} atau menghubungi vendor untuk pengaturan khusus.</p>}
     </section>}
 
     {branches.length > 0 && <section className="table-card">
-      <div className="table-heading"><div><h2>Daftar cabang</h2><p>Cabang dalam workspace ini</p></div></div>
-      <div className="table-scroll"><table><thead><tr><th>NAMA CABANG</th><th>KODE</th><th>ALAMAT</th><th>STATUS</th>{canManage && <><th>LINK TIM CABANG</th><th>AKSI</th></>}</tr></thead><tbody>
-        {branches.map((branch) => <tr key={branch.id}><td><strong>{branch.name}</strong>{branch.isPrimary && <small>Cabang utama</small>}</td><td>{branch.code}</td><td>{branch.address || '—'}</td><td>{branch.active ? 'Aktif' : 'Nonaktif'}</td>{canManage && <><td><div className="branch-invite-actions"><select aria-label={`Peran undangan ${branch.name}`} onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(owner ? ['SUPER ADMIN', ...inviteRoles(businessType)] : inviteRoles(businessType)).map((item) => <option key={item}>{item}</option>)}</select><button className="text-button" disabled={busy || !branch.active} onClick={() => createInvite(branch.id)} type="button">Buat link</button></div></td><td>{!branch.isPrimary && <button className="text-button" disabled={busy} onClick={() => toggleBranch(branch)} type="button">{branch.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td></>}</tr>)}
+      <div className="table-heading"><div><h2>{isDealerPosWorkspace ? 'Daftar POS' : 'Daftar cabang'}</h2><p>{isDealerPosWorkspace ? 'Lokasi POS dalam workspace ini' : 'Cabang dalam workspace ini'}</p></div></div>
+      <div className="table-scroll"><table><thead><tr><th>{isDealerPosWorkspace ? 'NAMA POS' : 'NAMA CABANG'}</th><th>KODE</th><th>ALAMAT</th><th>STATUS</th>{canManage && <><th>{isDealerPosWorkspace ? 'LINK TIM POS' : 'LINK TIM CABANG'}</th><th>AKSI</th></>}</tr></thead><tbody>
+        {branches.map((branch) => <tr key={branch.id}><td><strong>{branch.name}</strong>{branch.isPrimary && <small>{isDealerPosWorkspace ? 'Dealer utama' : 'Cabang utama'}</small>}</td><td>{branch.code}</td><td>{branch.address || '—'}</td><td>{branch.active ? 'Aktif' : 'Nonaktif'}</td>{canManage && <><td><div className="branch-invite-actions"><select aria-label={`Peran undangan ${branch.name}`} onChange={(event) => setInviteRole(event.target.value)} value={inviteRole}>{(owner ? ['SUPER ADMIN', ...inviteRoles(businessType)] : inviteRoles(businessType)).map((item) => <option key={item}>{item}</option>)}</select><button className="text-button" disabled={busy || !branch.active} onClick={() => createInvite(branch.id)} type="button">Buat link</button></div></td><td>{!branch.isPrimary && <button className="text-button" disabled={busy} onClick={() => toggleBranch(branch)} type="button">{branch.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td></>}</tr>)}
       </tbody></table></div>
-      {inviteLink && <label className="invite-link-field"><span>Link pendaftaran anggota cabang</span><input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label>}
+      {inviteLink && <label className="invite-link-field"><span>Link pendaftaran anggota {placeName}</span><input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label>}
     </section>}
 
     {owner && <section className="table-card">
-      <div className="table-heading"><div><h2>Rekap terpisah per cabang</h2><p>Ringkasan transaksi bulan berjalan</p></div></div>
-      <div className="table-scroll"><table><thead><tr><th>CABANG</th><th>JUMLAH PESANAN</th><th>PENJUALAN</th></tr></thead><tbody>{report.map((branch) => <tr key={branch.branchId}><td>{branch.branchName}</td><td>{branch.orderCount}</td><td className="amount">{money(branch.salesTotal)}</td></tr>)}</tbody></table></div>
+      <div className="table-heading"><div><h2>{isDealerPosWorkspace ? 'Rekap terpisah per POS' : 'Rekap terpisah per cabang'}</h2><p>Ringkasan transaksi bulan berjalan</p></div></div>
+      <div className="table-scroll"><table><thead><tr><th>{isDealerPosWorkspace ? 'POS' : 'CABANG'}</th><th>JUMLAH PESANAN</th><th>PENJUALAN</th></tr></thead><tbody>{report.map((branch) => <tr key={branch.branchId}><td>{branch.branchName}</td><td>{branch.orderCount}</td><td className="amount">{money(branch.salesTotal)}</td></tr>)}</tbody></table></div>
     </section>}
 
     {owner && data && data.activeBranches >= data.branchLimit && <section className="table-card branch-addon-card">
-      <div className="table-heading"><div><h2>Tambah kuota cabang</h2><p>Pilih jumlah cabang tambahan dan masa aktifnya. Pembayaran diproses langsung melalui Midtrans.</p></div></div>
+      <div className="table-heading"><div><h2>Tambah kuota {placeName}</h2><p>Pilih jumlah {placeName} tambahan dan masa aktifnya. Pembayaran diproses langsung melalui Midtrans.</p></div></div>
       <div className="branch-addon-form">
-        <label className="field"><span>Jumlah cabang tambahan</span><input min="1" max="100" onChange={(event) => setQuantity(event.target.value)} type="number" value={quantity} /></label>
-        <label className="field"><span>Masa aktif per cabang</span><select onChange={(event) => setMonths(event.target.value)} value={months}>{branchAddons.map((addon) => <option key={addon.months} value={addon.months}>{addon.label} — {money(addon.pricePerBranch)} / cabang</option>)}</select></label>
+        <label className="field"><span>Jumlah {placeName} tambahan</span><input min="1" max="100" onChange={(event) => setQuantity(event.target.value)} type="number" value={quantity} /></label>
+        <label className="field"><span>Masa aktif per {placeName}</span><select onChange={(event) => setMonths(event.target.value)} value={months}>{branchAddons.map((addon) => <option key={addon.months} value={addon.months}>{addon.label} — {money(addon.pricePerBranch)} / {placeName}</option>)}</select></label>
         <div className="branch-addon-total"><span>Total pembayaran</span><strong>{money(total)}</strong><small>{quantity || 0} cabang × {money(selectedAddon?.pricePerBranch)}</small></div>
         <button className="button button-primary" disabled={busy || !Number(quantity) || Number(quantity) > 100} onClick={purchaseBranchSlots} type="button">{busy ? 'Membuka Midtrans…' : 'Bayar dengan Midtrans'}</button>
       </div>
