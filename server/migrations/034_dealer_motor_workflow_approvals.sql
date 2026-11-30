@@ -25,6 +25,9 @@ WHERE waybill_number IS NOT NULL
   AND waybill_status IS NULL;
 
 ALTER TABLE dealer_motor_spks
+  DROP CONSTRAINT IF EXISTS dealer_motor_spks_waybill_status_check;
+
+ALTER TABLE dealer_motor_spks
   ADD CONSTRAINT dealer_motor_spks_waybill_status_check
     CHECK (waybill_status IS NULL OR waybill_status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED'));
 
