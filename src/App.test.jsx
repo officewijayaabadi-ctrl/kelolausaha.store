@@ -314,6 +314,7 @@ test('shows the read-only employee directory to HRD', async () => {
   expect(screen.getByText('Sari Karyawan')).toBeDefined();
   expect(screen.getByText('Cabang Utama')).toBeDefined();
   expect(screen.queryByRole('button', { name: /Buat link pendaftaran/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Nonaktifkan akun|Aktifkan akun/ })).toBeNull();
   expect(screen.getByText(/Pengelolaan akses tetap dilakukan Owner/)).toBeDefined();
 });
 
@@ -537,7 +538,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(fetchMock).toHaveBeenCalledWith('/api/workspace/theme');
 });
 
-test('persists an Owner role change from Sales to Cashier with the Cashier default permissions', async () => {
+test('persists role changes and deactivation/reactivation of approved employees', async () => {
   const ownerId = '123e4567-e89b-12d3-a456-426614174001';
   const employeeId = '123e4567-e89b-12d3-a456-426614174002';
   const laundryModules = [
@@ -641,6 +642,30 @@ test('persists an Owner role change from Sales to Cashier with the Cashier defau
     permissions: expect.arrayContaining(['posAccess', 'priceManage', 'transactionsView', 'receiptsView']),
   });
   expect(JSON.parse(updateCall[1].body).permissions).not.toContain('spkCreate');
+
+  const confirmSpy = vi.spyOn(window, 'confirm')
+    .mockReturnValueOnce(false)
+    .mockReturnValue(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'User Management' }));
+  const deactivateButton = await screen.findByRole('button', { name: 'Nonaktifkan akun Aditia' });
+  fireEvent.click(deactivateButton);
+  expect(screen.getByRole('button', { name: 'Nonaktifkan akun Aditia' })).toBeDefined();
+  expect(confirmSpy).toHaveBeenLastCalledWith('Nonaktifkan akun Aditia?');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Nonaktifkan akun Aditia' }));
+  const activateButton = await screen.findByRole('button', { name: 'Aktifkan akun Aditia' });
+  const deactivationCall = fetchMock.mock.calls.filter(([url, options]) => (
+    url === `/api/team/members/${employeeId}/access` && options?.method === 'PATCH'
+  ))[1];
+  expect(JSON.parse(deactivationCall[1].body)).toMatchObject({ role: 'KASIR', active: false });
+
+  fireEvent.click(activateButton);
+  await screen.findByRole('button', { name: 'Nonaktifkan akun Aditia' });
+  const memberStatusCalls = fetchMock.mock.calls.filter(([url, options]) => (
+    url === `/api/team/members/${employeeId}/access` && options?.method === 'PATCH'
+  ));
+  expect(memberStatusCalls).toHaveLength(3);
+  expect(JSON.parse(memberStatusCalls[2][1].body)).toMatchObject({ role: 'KASIR', active: true });
 });
 
 test('shows tenant summaries only after platform-owner authentication', async () => {

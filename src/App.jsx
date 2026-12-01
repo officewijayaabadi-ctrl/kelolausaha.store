@@ -3046,6 +3046,55 @@ function App() {
     setAccessDraft(null);
   };
 
+  const setTeamMemberActive = async (user) => {
+    if (!['OWNER', 'SUPER ADMIN'].includes(activeUser.role)
+      || user.id === activeUser.id
+      || ['OWNER', 'PLATFORM_OWNER'].includes(user.role)
+      || ['pending', 'rejected'].includes(user.approvalStatus)) {
+      setNotice('Akun ini tidak dapat diubah statusnya dari direktori karyawan.');
+      return;
+    }
+    const active = !user.active;
+    if (!window.confirm(`${active ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}?`)) return;
+
+    const permissions = filterPermissionsForBusiness(
+      user.permissions ?? [],
+      businessType,
+      workspaceModules,
+    ).filter((permission) => user.role !== 'SUPER ADMIN'
+      || !superAdminRestrictedPermissions.includes(permission));
+    setMemberDecisionBusy(user.id);
+    setNotice('');
+    try {
+      if (isAuthenticated && !demoMode) {
+        const response = await fetch(`/api/team/members/${encodeURIComponent(user.id)}/access`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: user.role, permissions, active }),
+        });
+        if (!response.ok) {
+          throw new Error(await getApiError(response, 'Status akun tidak dapat diperbarui.'));
+        }
+        const result = await response.json();
+        if (!result.user || result.user.id !== user.id) {
+          throw new Error('Server tidak mengembalikan data pengguna yang diperbarui.');
+        }
+        setUsers((current) => current.map((member) => (
+          member.id === result.user.id ? { ...member, ...result.user } : member
+        )));
+      } else {
+        setUsers((current) => current.map((member) => (
+          member.id === user.id ? { ...member, active } : member
+        )));
+      }
+      setNotice(`Akun ${user.name} berhasil ${active ? 'diaktifkan' : 'dinonaktifkan'}.`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setMemberDecisionBusy('');
+    }
+  };
+
   const saveSpkVerifier = async (event) => {
     event.preventDefault();
     if (!spkVerifierDraft) {
@@ -6037,17 +6086,27 @@ function App() {
             </section>}
             <section className="table-card access-table">
               <div className="table-heading"><div><h2>Direktori karyawan</h2><p>{users.length} karyawan terdaftar</p></div></div>
-              <div className="table-scroll"><table><thead><tr><th>KARYAWAN</th><th>EMAIL</th><th>PERAN</th><th>CABANG</th><th>STATUS</th><th /></tr></thead><tbody>
+              <div className="table-scroll"><table><thead><tr><th>KARYAWAN</th><th>EMAIL</th><th>PERAN</th><th>CABANG</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>
                 {users.map((user) => <tr key={user.id}>
                   <td><div className="user-cell"><span className="user-avatar">{user.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span><strong>{user.name}</strong></div></td>
                   <td>{user.email}</td>
                   <td><span className={`role-badge role-${user.role.toLowerCase().replaceAll(' ', '-')}`}>{user.role}</span></td>
                   <td>{user.branchName || '—'}</td>
                   <td><span className={`user-status ${user.active ? 'enabled' : 'disabled'}`}><span />{user.approvalStatus === 'pending' ? 'Menunggu persetujuan' : user.active ? 'Aktif' : 'Nonaktif'}</span></td>
-                  <td>{user.approvalStatus === 'pending' && ['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <>
+                  <td>{user.approvalStatus === 'pending' && ['OWNER', 'SUPER ADMIN'].includes(activeUser.role) ? <>
                     <button className="button button-primary" disabled={memberDecisionBusy === user.id} onClick={() => decideTeamMember(user, 'approve')} type="button">Setujui</button>
                     <button className="button button-quiet" disabled={memberDecisionBusy === user.id} onClick={() => decideTeamMember(user, 'reject')} type="button">Tolak</button>
-                  </>}</td>
+                  </> : ['OWNER', 'SUPER ADMIN'].includes(activeUser.role)
+                    && user.id !== activeUser.id
+                    && !['OWNER', 'PLATFORM_OWNER'].includes(user.role)
+                    && !['pending', 'rejected'].includes(user.approvalStatus)
+                    && <button
+                      aria-label={`${user.active ? 'Nonaktifkan' : 'Aktifkan'} akun ${user.name}`}
+                      className="button button-quiet access-edit-button"
+                      disabled={memberDecisionBusy === user.id}
+                      onClick={() => setTeamMemberActive(user)}
+                      type="button"
+                    >{user.active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</td>
                 </tr>)}
                 {!users.length && <tr><td colSpan="6">Belum ada karyawan terdaftar.</td></tr>}
               </tbody></table></div>
