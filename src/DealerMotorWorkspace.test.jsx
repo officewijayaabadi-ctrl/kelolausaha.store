@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { DealerMotorWorkspace, DriverDeliveryWorkspace } from './DealerMotorWorkspace.jsx';
+import {
+  DealerMotorWorkspace,
+  DriverDeliveryWorkspace,
+  getDealerMotorStockGroups,
+} from './DealerMotorWorkspace.jsx';
 
 test('shows reserved units and incoming/outgoing movement records', () => {
   render(
@@ -62,6 +66,71 @@ test('shows reserved units and incoming/outgoing movement records', () => {
   expect(screen.getByText('Masuk · Motor masuk')).toBeDefined();
   expect(screen.getByText('Keluar · Terkirim/terjual')).toBeDefined();
   expect(screen.getByText('SPK-WAM-20261123-0001')).toBeDefined();
+});
+
+test('groups POS stock by its branch name when branch metadata is scoped to the main location', () => {
+  const groups = getDealerMotorStockGroups(
+    [{ id: 'dealer', name: 'Dealer Utama', isPrimary: true }],
+    [
+      {
+        branchId: 'dealer',
+        branchName: 'Dealer Utama',
+        stockOrigin: 'incoming',
+        stockStatus: 'available',
+        stockNote: 'DEALER',
+      },
+      {
+        branchId: 'pos-surabaya',
+        branchName: 'POS Surabaya',
+        stockOrigin: 'incoming',
+        stockStatus: 'available',
+        stockNote: 'DEALER',
+      },
+    ],
+    [],
+  );
+
+  expect(groups.map((group) => group.name)).toEqual(['Dealer Utama', 'POS Surabaya']);
+  expect(groups[0].stockSummary.find(([label]) => label === 'Stok akhir')[1]).toBe(1);
+  expect(groups[1].stockSummary.find(([label]) => label === 'Stok akhir')[1]).toBe(1);
+});
+
+test('shows POS stock in the main account stock recap', () => {
+  const { container } = render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'dealer', name: 'Dealer Utama', isPrimary: true }]}
+      canManage={false}
+      isDealerPosWorkspace
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      units={[
+        {
+          id: 'dealer-unit',
+          branchId: 'dealer',
+          branchName: 'Dealer Utama',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+        },
+        {
+          id: 'pos-unit',
+          branchId: 'pos-surabaya',
+          branchName: 'POS Surabaya',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+        },
+      ]}
+    />,
+  );
+  const recap = screen.getByRole('heading', { name: 'Stok Dealer dan masing-masing POS' });
+  const rows = Array.from(recap.closest('section').querySelectorAll('tbody tr'));
+
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain('Dealer Utama');
+  expect(rows[1].textContent).toContain('POS Surabaya');
+  expect(rows[1].textContent).toContain('1');
 });
 
 test('opens the stock intake form from the inventory menu', () => {

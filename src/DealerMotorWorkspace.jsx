@@ -259,6 +259,21 @@ export function getDealerMotorStockGroups(branches = [], units = [], intakes = [
     const branch = branches.find((item) => item.id === record.branchId);
     if (branch && !branch.isPrimary) return groups.get(branch.id);
 
+    const recordBranchName = String(record.branchName || '').trim();
+    if (record.branchId && record.branchId !== primaryBranch?.id && recordBranchName) {
+      if (!groups.has(record.branchId)) {
+        groups.set(record.branchId, {
+          id: record.branchId,
+          name: recordBranchName,
+          isPrimary: false,
+          isVirtual: false,
+          units: [],
+          intakes: [],
+        });
+      }
+      return groups.get(record.branchId);
+    }
+
     const note = String(record.stockNote || '').trim();
     const noteKey = normalizeHeader(note);
     if (noteKey) {
@@ -660,6 +675,10 @@ export function DealerMotorWorkspace({
         - Number(Boolean(leftSpk && left.pdiStatus !== 'completed'));
     })
     : units;
+  const stockLocationGroups = isDealerPosWorkspace
+    ? getDealerMotorStockGroups(branches, units, intakes)
+    : [];
+  const stockSummaryHeaders = getDealerMotorStockSummary([], []);
   const unitColumnCount = (pdiOnly ? 10 : 12) + (canInspectPdi ? 1 : 0)
     + (canManage && !pdiOnly ? 1 : 0);
 
@@ -706,6 +725,19 @@ export function DealerMotorWorkspace({
         </button>
       </div>}
     </div>
+    {!pdiOnly && isDealerPosWorkspace && <section className="table-card full-table dealer-stock-location-recap">
+      <div className="table-heading"><div><h2>Stok Dealer dan masing-masing POS</h2>
+        <p>Rekap stok semua lokasi yang dapat diakses akun ini, termasuk POS dengan detail stok cabang.</p></div></div>
+      <div className="table-scroll"><table><thead><tr>
+        <th>LOKASI</th>{stockSummaryHeaders.map(([label]) => <th key={label}>{label.toUpperCase()}</th>)}
+      </tr></thead><tbody>
+        {stockLocationGroups.map((group) => <tr key={group.id}>
+          <td>{group.name}{group.isVirtual && <small>POS dari keterangan stok</small>}</td>
+          {group.stockSummary.map(([label, total]) => <td key={label}>{total}</td>)}
+        </tr>)}
+        {!stockLocationGroups.length && <tr><td colSpan={stockSummaryHeaders.length + 1}>Belum ada stok Dealer atau POS.</td></tr>}
+      </tbody></table></div>
+    </section>}
     {notice && <div className="notice" role="status">{notice}</div>}
     {formError && <div className="notice error-notice" role="alert">{formError}</div>}
     {importError && <div className="notice error-notice" role="alert">{importError}</div>}
