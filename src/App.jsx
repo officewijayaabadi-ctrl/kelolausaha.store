@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import QRCode from 'qrcode';
 import { io } from 'socket.io-client';
-import './App.css';
 import PublicSite from './PublicSite';
 import { plans as activationPlans } from '../shared/plans.js';
 import {
@@ -47,6 +46,7 @@ import {
   SpkPrintDocument,
   WaybillPrintDocument,
 } from './DealerDocuments.jsx';
+import './App.css';
 
 const dealerName = 'Dealer Motor Wijaya Abadi Mulia';
 

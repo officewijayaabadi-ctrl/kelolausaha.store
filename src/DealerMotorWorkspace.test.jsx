@@ -62,7 +62,8 @@ test('shows reserved units and incoming/outgoing movement records', () => {
   );
 
   expect(screen.getByText('Motor keluar')).toBeDefined();
-  expect(screen.getAllByText('SPK diproses')).toHaveLength(2);
+  expect(Array.from(document.querySelectorAll('.dealer-unit-inventory tbody td'))
+    .filter((cell) => cell.textContent === 'SPK diproses')).toHaveLength(1);
   expect(screen.getByText('Masuk · Motor masuk')).toBeDefined();
   expect(screen.getByText('Keluar · Terkirim/terjual')).toBeDefined();
   expect(screen.getByText('SPK-WAM-20261123-0001')).toBeDefined();
@@ -131,6 +132,78 @@ test('shows POS stock in the main account stock recap', () => {
   expect(rows[0].textContent).toContain('Dealer Utama');
   expect(rows[1].textContent).toContain('POS Surabaya');
   expect(rows[1].textContent).toContain('1');
+});
+
+test('shows POS stock notes as unit locations and filters the list with a total', () => {
+  render(
+    <DealerMotorWorkspace
+      branches={[{ id: 'dealer', name: 'Dealer Wijaya Abadi Mulia', isPrimary: true }]}
+      canManage={false}
+      isDealerPosWorkspace
+      intakes={[]}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      units={[
+        {
+          id: 'dealer-unit',
+          branchId: 'dealer',
+          branchName: 'Dealer Wijaya Abadi Mulia',
+          brand: 'Honda',
+          model: 'BeAT',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'DEALER',
+        },
+        {
+          id: 'majalaya-unit',
+          branchId: 'dealer',
+          branchName: 'Dealer Wijaya Abadi Mulia',
+          brand: 'Honda',
+          model: 'BEAT SPORTY CBS',
+          frameNumber: 'FRAME-MAJALAYA',
+          stockOrigin: 'incoming',
+          stockStatus: 'available',
+          stockNote: 'POS MAJALAYA',
+        },
+        {
+          id: 'cibaduyut-unit',
+          branchId: 'dealer',
+          branchName: 'Dealer Wijaya Abadi Mulia',
+          brand: 'Honda',
+          model: 'ADV160',
+          frameNumber: 'FRAME-CIBADUYUT',
+          stockOrigin: 'incoming',
+          stockStatus: 'reserved',
+          stockNote: 'POS CIBADUYUT',
+        },
+      ]}
+    />,
+  );
+
+  const inventory = document.querySelector('.dealer-unit-inventory');
+  const majalayaRow = Array.from(inventory.querySelectorAll('tbody tr'))
+    .find((row) => row.textContent.includes('BEAT SPORTY CBS'));
+  expect(majalayaRow.cells[1].textContent).toBe('POS MAJALAYA');
+  expect(majalayaRow.cells[3].textContent).not.toContain('POS MAJALAYA');
+  expect(screen.getByText('Total: 3 unit')).toBeDefined();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter lokasi stok' }), {
+    target: { value: 'stock-note-posmajalaya' },
+  });
+  expect(inventory.querySelectorAll('tbody tr')).toHaveLength(1);
+  expect(screen.getByText('Total: 1 unit')).toBeDefined();
+  expect(inventory.textContent).toContain('BEAT SPORTY CBS');
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter lokasi stok' }), {
+    target: { value: 'all' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter status stok' }), {
+    target: { value: 'reserved' },
+  });
+  expect(inventory.querySelectorAll('tbody tr')).toHaveLength(1);
+  expect(inventory.textContent).toContain('ADV160');
+  expect(screen.getByText('Total: 1 unit')).toBeDefined();
 });
 
 test('opens the stock intake form from the inventory menu', () => {

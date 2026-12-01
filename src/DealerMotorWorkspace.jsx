@@ -222,6 +222,15 @@ const movementLabels = {
   delivered: 'Keluar · Terkirim/terjual',
 };
 
+const stockStatusLabels = {
+  available: 'Tersedia',
+  reserved: 'SPK diproses',
+  in_transfer: 'Menunggu / dalam transfer',
+  approved_for_delivery: 'Menunggu driver',
+  in_delivery: 'Dalam proses kirim',
+  delivered: 'Terkirim',
+};
+
 export function getDealerMotorStockSummary(units, intakes) {
   const count = (predicate) => units.filter(predicate).length;
   const intakeQuantity = (predicate) => intakes
@@ -243,79 +252,76 @@ export function getDealerMotorStockSummary(units, intakes) {
   return cards;
 }
 
-export function getDealerMotorStockGroups(branches = [], units = [], intakes = []) {
+function getDealerMotorStockLocation(record, branches = []) {
   const primaryBranch = branches.find((branch) => branch.isPrimary);
-  const groups = new Map(branches.map((branch) => [branch.id, {
-    id: branch.id,
-    name: branch.name,
-    isPrimary: branch.isPrimary,
-    isVirtual: false,
+  const branch = branches.find((item) => item.id === record.branchId);
+  if (branch && !branch.isPrimary) return branch;
+
+  const recordBranchName = String(record.branchName || '').trim();
+  if (record.branchId && record.branchId !== primaryBranch?.id && recordBranchName) {
+    return {
+      id: record.branchId,
+      name: recordBranchName,
+      isPrimary: false,
+      isVirtual: false,
+    };
+  }
+
+  const note = String(record.stockNote || '').trim();
+  const noteKey = normalizeHeader(note);
+  if (noteKey) {
+    const namedPos = branches.find((item) => !item.isPrimary
+      && normalizeHeader(item.name) === noteKey);
+    if (namedPos) return namedPos;
+  }
+
+  const isDealerNote = !noteKey || ['dealer', 'dealerutama', 'utama'].includes(noteKey)
+    || (primaryBranch && noteKey === normalizeHeader(primaryBranch.name));
+  if (isDealerNote) {
+    return primaryBranch || {
+      id: 'unassigned-stock',
+      name: 'Belum dialokasikan',
+      isPrimary: false,
+      isVirtual: true,
+    };
+  }
+
+  return {
+    id: `stock-note-${noteKey}`,
+    name: note,
+    isPrimary: false,
+    isVirtual: true,
+  };
+}
+
+function getStockUnitDetails(record, location) {
+  const note = String(record.stockNote || '').trim();
+  const noteKey = normalizeHeader(note);
+  const isLocationNote = noteKey === normalizeHeader(location.name)
+    || ['dealer', 'dealerutama', 'utama'].includes(noteKey);
+  return [record.modelCode, isLocationNote ? '' : note].filter(Boolean).join(' · ') || '—';
+}
+
+export function getDealerMotorStockGroups(branches = [], units = [], intakes = []) {
+  const createGroup = (location) => ({
+    id: location.id,
+    name: location.name,
+    isPrimary: location.isPrimary,
+    isVirtual: Boolean(location.isVirtual),
     units: [],
     intakes: [],
-  }]));
-  const virtualGroups = new Map();
-  let unassignedGroup = null;
-  const locationFor = (record) => {
-    const branch = branches.find((item) => item.id === record.branchId);
-    if (branch && !branch.isPrimary) return groups.get(branch.id);
-
-    const recordBranchName = String(record.branchName || '').trim();
-    if (record.branchId && record.branchId !== primaryBranch?.id && recordBranchName) {
-      if (!groups.has(record.branchId)) {
-        groups.set(record.branchId, {
-          id: record.branchId,
-          name: recordBranchName,
-          isPrimary: false,
-          isVirtual: false,
-          units: [],
-          intakes: [],
-        });
-      }
-      return groups.get(record.branchId);
-    }
-
-    const note = String(record.stockNote || '').trim();
-    const noteKey = normalizeHeader(note);
-    if (noteKey) {
-      const namedPos = branches.find((item) => !item.isPrimary
-        && normalizeHeader(item.name) === noteKey);
-      if (namedPos) return groups.get(namedPos.id);
-    }
-
-    const isDealerNote = !noteKey || ['dealer', 'dealerutama', 'utama'].includes(noteKey)
-      || (primaryBranch && noteKey === normalizeHeader(primaryBranch.name));
-    if (isDealerNote) {
-      if (primaryBranch) return groups.get(primaryBranch.id);
-      if (!unassignedGroup) {
-        unassignedGroup = {
-          id: 'unassigned-stock',
-          name: 'Belum dialokasikan',
-          isPrimary: false,
-          isVirtual: true,
-          units: [],
-          intakes: [],
-        };
-      }
-      return unassignedGroup;
-    }
-
-    if (!virtualGroups.has(noteKey)) {
-      virtualGroups.set(noteKey, {
-        id: `stock-note-${noteKey}`,
-        name: note,
-        isPrimary: false,
-        isVirtual: true,
-        units: [],
-        intakes: [],
-      });
-    }
-    return virtualGroups.get(noteKey);
+  });
+  const groups = new Map(branches.map((branch) => [branch.id, createGroup(branch)]));
+  const addRecord = (record, collection) => {
+    const location = getDealerMotorStockLocation(record, branches);
+    if (!groups.has(location.id)) groups.set(location.id, createGroup(location));
+    groups.get(location.id)[collection].push(record);
   };
 
-  units.forEach((unit) => locationFor(unit).units.push(unit));
-  intakes.forEach((intake) => locationFor(intake).intakes.push(intake));
+  units.forEach((unit) => addRecord(unit, 'units'));
+  intakes.forEach((intake) => addRecord(intake, 'intakes'));
 
-  return [...groups.values(), ...virtualGroups.values(), ...(unassignedGroup ? [unassignedGroup] : [])]
+  return [...groups.values()]
     .map(({ units: locationUnits, intakes: locationIntakes, ...group }) => ({
       ...group,
       stockSummary: getDealerMotorStockSummary(locationUnits, locationIntakes),
@@ -377,6 +383,9 @@ export function DealerMotorWorkspace({
   const [pdiNotes, setPdiNotes] = useState({});
   const [pdiError, setPdiError] = useState('');
   const [pdiSavingId, setPdiSavingId] = useState('');
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockLocationFilter, setStockLocationFilter] = useState('all');
+  const [stockStatusFilter, setStockStatusFilter] = useState('all');
 
   useEffect(() => {
     if (branches.length === 1) {
@@ -675,6 +684,38 @@ export function DealerMotorWorkspace({
         - Number(Boolean(leftSpk && left.pdiStatus !== 'completed'));
     })
     : units;
+  const inventoryRows = prioritizedUnits.map((unit) => ({
+    unit,
+    location: getDealerMotorStockLocation(unit, branches),
+  }));
+  const stockLocationOptions = [...new Map(inventoryRows.map(({ location }) => [
+    location.id,
+    location,
+  ])).values()];
+  const stockStatusOptions = Object.entries(stockStatusLabels)
+    .filter(([status]) => inventoryRows.some(({ unit }) => unit.stockStatus === status));
+  const normalizedStockSearch = normalizeHeader(stockSearch);
+  const filteredInventoryRows = pdiOnly
+    ? inventoryRows
+    : inventoryRows.filter(({ unit, location }) => {
+      const locationMatches = stockLocationFilter === 'all'
+        || location.id === stockLocationFilter;
+      const statusMatches = stockStatusFilter === 'all'
+        || unit.stockStatus === stockStatusFilter;
+      const searchMatches = !normalizedStockSearch || normalizeHeader([
+        location.name,
+        unit.brand,
+        unit.model,
+        unit.specification,
+        unit.modelCode,
+        unit.color,
+        unit.colorCode,
+        unit.frameNumber,
+        unit.engineNumber,
+        unit.stockNote,
+      ].filter(Boolean).join(' ')).includes(normalizedStockSearch);
+      return locationMatches && statusMatches && searchMatches;
+    });
   const stockLocationGroups = isDealerPosWorkspace
     ? getDealerMotorStockGroups(branches, units, intakes)
     : [];
@@ -698,7 +739,7 @@ export function DealerMotorWorkspace({
     }
   };
 
-  return <section className="content">
+  return <section className={`content${isDealerPosWorkspace && !pdiOnly ? ' dealer-stock-workspace' : ''}`}>
     <div className="page-heading">
       <div><div className="eyebrow">{pdiOnly ? 'PERSIAPAN KENDARAAN' : 'INVENTARIS'} <span>/</span> {pdiOnly ? 'PDI' : 'UNIT MOTOR'}</div><h1>{pdiOnly ? 'Inspeksi unit (PDI)' : 'Stok unit motor'}</h1>
         <p>{pdiOnly
@@ -732,7 +773,7 @@ export function DealerMotorWorkspace({
         <th>LOKASI</th>{stockSummaryHeaders.map(([label]) => <th key={label}>{label.toUpperCase()}</th>)}
       </tr></thead><tbody>
         {stockLocationGroups.map((group) => <tr key={group.id}>
-          <td>{group.name}{group.isVirtual && <small>POS dari keterangan stok</small>}</td>
+          <td><strong>{group.name}</strong>{group.isVirtual && <small>POS dari keterangan stok</small>}</td>
           {group.stockSummary.map(([label, total]) => <td key={label}>{total}</td>)}
         </tr>)}
         {!stockLocationGroups.length && <tr><td colSpan={stockSummaryHeaders.length + 1}>Belum ada stok Dealer atau POS.</td></tr>}
@@ -860,24 +901,55 @@ export function DealerMotorWorkspace({
         <div className="form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan penerimaan stok'} <span>＋</span></button></div>
       </div>
     </form>}
-    <section className="table-card full-table">
-      <div className="table-heading"><div><h2>{pdiOnly ? 'Antrean inspeksi PDI' : 'Daftar unit'}</h2><p>{pdiOnly
+    <section className={`table-card full-table ${pdiOnly ? 'dealer-pdi-inventory' : 'dealer-unit-inventory'}`}>
+      <div className="table-heading stock-table-heading"><div><h2>{pdiOnly ? 'Antrean inspeksi PDI' : 'Daftar unit'}</h2><p>{pdiOnly
         ? `${pdiUnits.length} unit stok tersedia untuk inspeksi; unit ber-SPK yang belum PDI berada di prioritas teratas.`
-        : `${units.length} unit tercatat; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div></div>
+        : `${filteredInventoryRows.length} dari ${units.length} unit ditampilkan; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div>
+        {!pdiOnly && <div aria-label="Filter daftar unit" className="table-tools stock-filters" role="group">
+          <input
+            aria-label="Cari unit stok"
+            onChange={(event) => setStockSearch(event.target.value)}
+            placeholder="Cari model, rangka, mesin, lokasi"
+            type="search"
+            value={stockSearch}
+          />
+          <select
+            aria-label="Filter lokasi stok"
+            onChange={(event) => setStockLocationFilter(event.target.value)}
+            value={stockLocationFilter}
+          >
+            <option value="all">Semua lokasi</option>
+            {stockLocationOptions.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+          </select>
+          <select
+            aria-label="Filter status stok"
+            onChange={(event) => setStockStatusFilter(event.target.value)}
+            value={stockStatusFilter}
+          >
+            <option value="all">Semua status</option>
+            {stockStatusOptions.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+          </select>
+          {(stockSearch || stockLocationFilter !== 'all' || stockStatusFilter !== 'all') && <button
+            className="button button-quiet stock-filter-reset"
+            onClick={() => {
+              setStockSearch('');
+              setStockLocationFilter('all');
+              setStockStatusFilter('all');
+            }}
+            type="button"
+          >Reset filter</button>}
+        </div>}
+      </div>
       {pdiError && <p className="notice error-notice" role="alert">{pdiError}</p>}
-      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK / DAY</th><th>CABANG</th><th>JENIS</th><th>KENDARAAN / KODE</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
-        {prioritizedUnits.map((unit) => <Fragment key={unit.id}><tr>
-          <td>{unit.stockEntryDate}<small>DAY {ageInDays(unit.stockEntryDate)}</small></td><td>{unit.branchName || '—'}</td>
+      <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK / DAY</th><th>LOKASI</th><th>JENIS</th><th>KENDARAAN / KODE</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
+        {filteredInventoryRows.map(({ unit, location }) => <Fragment key={unit.id}><tr>
+          <td>{unit.stockEntryDate}<small>DAY {ageInDays(unit.stockEntryDate)}</small></td><td>{location.name || unit.branchName || '—'}</td>
           <td>{unit.vehicleCategory === 'mobil' ? 'Mobil' : 'Sepeda motor'}</td>
-          <td>{unit.brand} {unit.model} {unit.specification}<small>{unit.modelCode || '—'}{unit.stockNote ? ` · ${unit.stockNote}` : ''}</small></td>
+          <td>{unit.brand} {unit.model} {unit.specification}<small>{getStockUnitDetails(unit, location)}</small></td>
           <td>{unit.modelYear} / {unit.color}<small>{unit.colorCode || '—'}</small></td><td>{unit.frameNumber || 'Menunggu inspeksi'}</td><td>{unit.engineNumber || 'Menunggu inspeksi'}</td>
           <td>{unit.receivingInvoice || '—'}</td><td>{unit.supplierName || '—'}</td>
           <td className="amount">{unit.otrPrice == null ? '—' : rupiah(unit.otrPrice)}</td>
-          {!pdiOnly && <><td>{unit.stockStatus === 'available' ? 'Tersedia'
-            : unit.stockStatus === 'reserved' ? 'SPK diproses'
-            : unit.stockStatus === 'in_transfer' ? 'Menunggu / dalam transfer'
-            : unit.stockStatus === 'approved_for_delivery' ? 'Menunggu driver'
-              : unit.stockStatus === 'in_delivery' ? 'Dalam proses kirim' : 'Terkirim'}</td>
+          {!pdiOnly && <><td>{stockStatusLabels[unit.stockStatus] || 'Terkirim'}</td>
           <td>{dateTime(unit.statusUpdatedAt)}</td></>}
           {canInspectPdi && <td className="pdi-status-cell">
             {(unit.spkNumber || spks.find((spk) => spk.unitId === unit.id)?.spkNumber)
@@ -935,18 +1007,23 @@ export function DealerMotorWorkspace({
         </tr>}
         </Fragment>
         )}
-        {!prioritizedUnits.length && <tr><td colSpan={unitColumnCount}>{pdiOnly
-          ? 'Belum ada unit stok yang dapat diperiksa.'
-          : 'Belum ada unit terverifikasi. Penerimaan dengan jumlah tercatat pada daftar inspeksi di bawah.'}</td></tr>}
-      </tbody></table></div>
+        {!filteredInventoryRows.length && <tr><td colSpan={unitColumnCount}>{prioritizedUnits.length
+          ? 'Tidak ada unit yang sesuai dengan filter.'
+          : pdiOnly
+            ? 'Belum ada unit stok yang dapat diperiksa.'
+            : 'Belum ada unit terverifikasi. Penerimaan dengan jumlah tercatat pada daftar inspeksi di bawah.'}</td></tr>}
+      </tbody><tfoot><tr className="stock-table-total"><td colSpan={unitColumnCount}>
+        <strong>Total: {filteredInventoryRows.length} unit</strong>
+        {filteredInventoryRows.length !== prioritizedUnits.length && <small>Dari {prioritizedUnits.length} unit dalam daftar.</small>}
+      </td></tr></tfoot></table></div>
     </section>
     {(canManage || canInspectPdi) && <section className="table-card full-table">
       <div className="table-heading"><div><h2>{pdiOnly ? 'Stok menunggu inspeksi identitas' : 'Penerimaan menunggu inspeksi'}</h2><p>Lengkapi nomor rangka dan mesin per unit. Stok yang belum teridentifikasi juga dapat dipesan melalui SPK.</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>CABANG</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>JUMLAH MASUK</th><th>TERSISA</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th><th>AKSI</th></tr></thead><tbody>
         {intakes.filter((intake) => intake.quantityRemaining > 0).map((intake) => <Fragment key={intake.id}>
           <tr>
-            <td>{intake.stockEntryDate}<small>DAY {ageInDays(intake.stockEntryDate)}</small></td><td>{intake.branchName || '—'}</td>
-            <td>{intake.brand} {intake.model} {intake.specification}<small>{intake.modelCode || '—'}{intake.stockNote ? ` · ${intake.stockNote}` : ''}</small></td><td>{intake.modelYear} / {intake.color}<small>{intake.colorCode || '—'}</small></td>
+            <td>{intake.stockEntryDate}<small>DAY {ageInDays(intake.stockEntryDate)}</small></td><td>{getDealerMotorStockLocation(intake, branches).name || intake.branchName || '—'}</td>
+            <td>{intake.brand} {intake.model} {intake.specification}<small>{getStockUnitDetails(intake, getDealerMotorStockLocation(intake, branches))}</small></td><td>{intake.modelYear} / {intake.color}<small>{intake.colorCode || '—'}</small></td>
             <td>{intake.quantityReceived}</td><td>{intake.quantityRemaining}</td>
             <td>{intake.receivingInvoice || '—'}</td><td>{intake.supplierName || '—'}</td>
             <td className="amount">{intake.otrPrice == null ? '—' : rupiah(intake.otrPrice)}</td>

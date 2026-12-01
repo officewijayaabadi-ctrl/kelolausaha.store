@@ -1338,3 +1338,524 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .dealer-document-header h1 { font-size: 18pt; }
     .dealer-document-fields dt, .dealer-document-fields dd, .dealer-document-note, .dealer-document-signatures span, .dealer-document-signatures strong { font-size: 10pt; }
   }
+
+.app-shell {
+  --ui-surface: var(--theme-surface, #fff);
+  --ui-surface-raised: #fff;
+  --ui-surface-subtle: #f7f9f8;
+  --ui-border: var(--theme-border, #e5ece7);
+  --ui-text: var(--theme-text, #26352e);
+  --ui-muted: var(--theme-text-muted, #74817b);
+  --ui-accent-soft: color-mix(in srgb, var(--theme-primary, #d93645) 9%, white);
+  --ui-heading-background: linear-gradient(110deg, var(--ui-accent-soft), var(--ui-surface) 70%);
+  --ui-shadow: 0 7px 22px rgb(23 36 31 / 7%);
+}
+
+.app-shell[data-dashboard-mode="dark"] {
+  --ui-surface: #172432;
+  --ui-surface-raised: #1d2c3a;
+  --ui-surface-subtle: #1d2c3a;
+  --ui-border: #29394a;
+  --ui-text: #e6edf4;
+  --ui-muted: #a7b5c3;
+  --ui-accent-soft: color-mix(in srgb, var(--theme-primary, #d93645) 20%, #172432);
+  --ui-heading-background: linear-gradient(110deg, #1d2c3a, #172432 70%);
+  --ui-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+.app-shell .sidebar {
+  border-right-color: var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.app-shell .main-area {
+  background: var(--theme-background, #f7f9f8);
+}
+
+.app-shell .topbar {
+  min-height: 66px;
+  border-bottom-color: var(--ui-border);
+  background: color-mix(in srgb, var(--ui-surface) 94%, transparent);
+}
+
+.app-shell .content {
+  max-width: 1600px;
+  padding-top: 36px;
+  padding-bottom: 48px;
+}
+
+.app-shell .page-heading {
+  min-height: 98px;
+  align-items: center;
+  margin-bottom: 25px;
+  padding: 19px 23px;
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+  background: var(--ui-heading-background);
+}
+
+.app-shell .page-heading h1 {
+  color: var(--ui-text);
+  font-size: 28px;
+  letter-spacing: -.8px;
+}
+
+.app-shell .page-heading p {
+  max-width: 760px;
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.app-shell .section-heading h2,
+.app-shell .table-heading h2 {
+  color: var(--ui-text);
+  font-size: 15px;
+}
+
+.app-shell .section-heading p,
+.app-shell .table-heading p {
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.app-shell .table-card,
+.app-shell .stat-card,
+.app-shell .quick-card,
+.app-shell .target-card,
+.app-shell .theme-settings-card,
+.app-shell .spk-form .form-section,
+.app-shell .spk-form .form-footer {
+  border-color: var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+}
+
+.app-shell .table-heading {
+  min-height: 72px;
+  padding: 17px 20px;
+}
+
+.app-shell .stats-grid {
+  gap: 15px;
+}
+
+.app-shell .stat-card {
+  min-height: 124px;
+  padding: 17px 18px 15px;
+}
+
+.app-shell .stat-top {
+  font-size: 11px;
+}
+
+.app-shell .stat-card > strong {
+  color: var(--ui-text);
+  font-size: 25px;
+}
+
+.app-shell .stat-foot {
+  font-size: 10px;
+}
+
+.app-shell thead {
+  background: var(--ui-surface-subtle);
+}
+
+.app-shell th {
+  height: 40px;
+  color: var(--ui-muted);
+  font-size: 10px;
+}
+
+.app-shell td {
+  height: 60px;
+  border-top-color: var(--ui-border);
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.app-shell td strong {
+  color: var(--ui-text);
+  font-size: 12px;
+}
+
+.app-shell td small {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.app-shell tbody tr {
+  transition: background-color .15s ease;
+}
+
+.app-shell tbody tr:hover {
+  background: var(--ui-accent-soft);
+}
+
+.app-shell .button {
+  min-height: 40px;
+  padding-right: 15px;
+  padding-left: 15px;
+  border-radius: 8px;
+  font-size: 12px;
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+
+.app-shell .button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.app-shell .button-primary {
+  background: var(--theme-primary, var(--green));
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--theme-primary, var(--green)) 20%, transparent);
+}
+
+.app-shell .button-primary:hover {
+  background: var(--theme-primary, var(--dark-green));
+  filter: brightness(.94);
+}
+
+.app-shell .button-quiet {
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+}
+
+.app-shell .button-quiet:hover {
+  background: var(--ui-surface-subtle);
+}
+
+.app-shell .field {
+  gap: 8px;
+  color: var(--ui-text);
+  font-size: 12px;
+}
+
+.app-shell .field input,
+.app-shell .field select,
+.app-shell .table-tools input,
+.app-shell textarea {
+  min-height: 40px;
+  border-color: var(--ui-border);
+  border-radius: 8px;
+  color: var(--ui-text);
+  background-color: var(--ui-surface-raised);
+  font-size: 13px;
+}
+
+.app-shell .field input:focus,
+.app-shell .field select:focus,
+.app-shell .table-tools input:focus,
+.app-shell textarea:focus {
+  border-color: var(--theme-primary, #d93645);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-primary, #d93645) 16%, transparent);
+}
+
+.app-shell .nav-item {
+  min-height: 42px;
+  border-radius: 9px;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.app-shell .nav-item:hover,
+.app-shell .nav-item.active {
+  color: var(--theme-primary, #bd2635);
+  background: var(--ui-accent-soft);
+}
+
+.app-shell .nav-item.active {
+  box-shadow: inset 3px 0 var(--theme-primary, #d93645);
+  font-weight: 700;
+}
+
+.app-shell .nav-section-label,
+.app-shell .nav-label,
+.app-shell .workspace-label {
+  font-size: 10px;
+}
+
+.app-shell[data-dashboard-mode="dark"] .main-area {
+  background: #101923;
+}
+
+.app-shell[data-dashboard-mode="dark"] .page-heading h1,
+.app-shell[data-dashboard-mode="dark"] .section-heading h2,
+.app-shell[data-dashboard-mode="dark"] .table-heading h2,
+.app-shell[data-dashboard-mode="dark"] td,
+.app-shell[data-dashboard-mode="dark"] td strong {
+  color: var(--ui-text);
+}
+
+.app-shell[data-dashboard-mode="dark"] .page-heading,
+.app-shell[data-dashboard-mode="dark"] .table-card,
+.app-shell[data-dashboard-mode="dark"] .stat-card,
+.app-shell[data-dashboard-mode="dark"] .quick-card,
+.app-shell[data-dashboard-mode="dark"] .target-card,
+.app-shell[data-dashboard-mode="dark"] .theme-settings-card,
+.app-shell[data-dashboard-mode="dark"] .spk-form .form-section,
+.app-shell[data-dashboard-mode="dark"] .spk-form .form-footer {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.app-shell[data-dashboard-mode="dark"] .topbar,
+.app-shell[data-dashboard-mode="dark"] .sidebar {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.app-shell[data-dashboard-mode="dark"] .field input,
+.app-shell[data-dashboard-mode="dark"] .field select,
+.app-shell[data-dashboard-mode="dark"] .table-tools input,
+.app-shell[data-dashboard-mode="dark"] textarea {
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  background-color: var(--ui-surface-raised);
+}
+
+.app-shell .dealer-stock-workspace .dealer-unit-inventory table {
+  min-width: 1320px;
+}
+
+.app-shell .dealer-stock-workspace .dealer-unit-inventory .table-heading {
+  min-height: 78px;
+  padding: 19px 22px;
+}
+
+.app-shell .dealer-stock-workspace .dealer-unit-inventory td {
+  height: 68px;
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.app-shell .dealer-stock-workspace .dealer-unit-inventory .amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.app-shell .dealer-stock-workspace .dealer-stock-location-recap table {
+  min-width: 940px;
+}
+
+.app-shell .dealer-stock-workspace .dealer-stock-location-recap td:first-child strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.app-shell .dealer-stock-workspace .dealer-stock-location-recap td {
+  height: 56px;
+}
+
+@media (max-width: 700px) {
+  .app-shell .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    min-height: auto;
+    padding: 11px 15px 9px;
+    border-right: 0;
+    border-bottom: 1px solid var(--ui-border);
+    box-shadow: 0 5px 16px rgb(23 36 31 / 7%);
+  }
+
+  .app-shell .brand {
+    align-items: center;
+    padding: 0 3px 10px;
+  }
+
+  .app-shell .brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .app-shell .brand-copy strong {
+    color: var(--ui-text);
+    font-size: 13px;
+  }
+
+  .app-shell .brand-copy span {
+    color: var(--ui-muted);
+    font-size: 11px;
+  }
+
+  .app-shell .main-nav {
+    gap: 7px;
+    padding-bottom: 3px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app-shell .nav-section {
+    display: flex;
+    width: auto;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .app-shell .nav-item {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    scroll-snap-align: start;
+  }
+
+  .app-shell .nav-item.active {
+    border-color: color-mix(in srgb, var(--theme-primary, #d93645) 18%, transparent);
+    box-shadow: none;
+  }
+
+  .app-shell .content {
+    padding: 22px 15px 34px;
+  }
+
+  .app-shell .page-heading {
+    min-height: auto;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 17px;
+  }
+
+  .app-shell .page-heading h1 {
+    font-size: 24px;
+  }
+
+  .app-shell .table-heading {
+    padding: 15px;
+  }
+
+  .app-shell .table-scroll {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-color: #b7c5bc transparent;
+    scrollbar-width: thin;
+  }
+
+  .app-shell .stat-card {
+    min-height: 112px;
+    padding: 14px;
+  }
+
+  .app-shell .spk-form .form-section {
+    padding: 19px 15px;
+  }
+
+  .app-shell .field input,
+  .app-shell .field select,
+  .app-shell .table-tools input,
+  .app-shell textarea {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .app-shell .button {
+    min-height: 42px;
+  }
+
+  .app-shell .dealer-stock-workspace .dealer-unit-inventory table {
+    min-width: 1320px;
+  }
+}
+
+.app-shell .stock-table-heading {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.app-shell .stock-table-heading > div:first-child {
+  min-width: 240px;
+  flex: 1 1 280px;
+}
+
+.app-shell .stock-filters {
+  display: grid;
+  width: min(100%, 850px);
+  flex: 1 1 520px;
+  grid-template-columns: minmax(190px, 1.5fr) minmax(145px, 1fr) minmax(145px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-shell .stock-filters input,
+.app-shell .stock-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  color: var(--ui-text);
+  background: var(--ui-surface-raised);
+  font-size: 12px;
+}
+
+.app-shell .stock-filters input:focus,
+.app-shell .stock-filters select:focus {
+  border-color: var(--theme-primary, #d93645);
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-primary, #d93645) 16%, transparent);
+}
+
+.app-shell .stock-filter-reset {
+  white-space: nowrap;
+}
+
+.app-shell .stock-table-total td {
+  height: auto;
+  padding: 13px 17px;
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text);
+  background: var(--ui-surface-subtle);
+}
+
+.app-shell .stock-table-total td strong {
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.app-shell .stock-table-total td small {
+  margin-top: 4px;
+}
+
+@media (max-width: 1000px) {
+  .app-shell .stock-filters {
+    flex-basis: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-shell .stock-filters input {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell .stock-table-heading {
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  .app-shell .stock-table-heading > div:first-child,
+  .app-shell .stock-filters {
+    width: 100%;
+    min-width: 0;
+    flex: auto;
+  }
+
+  .app-shell .stock-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell .stock-filters input {
+    grid-column: auto;
+  }
+
+  .app-shell .stock-filter-reset {
+    width: 100%;
+  }
+}
