@@ -5699,7 +5699,11 @@ function App() {
             movements={dealerMotorMovements}
             notice={notice}
             onUpdatePdi={updatePdi}
-            stockSection={stockSubmenuLabels.has(activePage) ? activePage : activePage === 'Stok' ? 'Daftar unit' : ''}
+            stockSection={stockSubmenuLabels.has(activePage)
+              ? activePage
+              : ['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(activePage)
+                ? 'Daftar unit'
+                : ''}
             onTransferReceived={(transfer) => {
               const targetBranch = workspaceBranches.find((branch) => branch.id === transfer.toBranchId);
               setDealerMotorUnits((current) => current.map((unit) => (

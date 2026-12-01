@@ -187,6 +187,9 @@ test('opens each stock-management submenu and updates its direct route', () => {
     fireEvent.click(screen.getByRole('button', { name: label }));
     expect(window.location.hash).toBe(`#/${encodeURIComponent(label)}`);
     expect(document.getElementById(targetId), `${label} should have a section target`).not.toBeNull();
+    sections.filter(([sectionLabel]) => sectionLabel !== label).forEach(([, otherTargetId]) => {
+      expect(document.getElementById(otherTargetId), `${label} should not show another stock section`).toBeNull();
+    });
   });
 });
 

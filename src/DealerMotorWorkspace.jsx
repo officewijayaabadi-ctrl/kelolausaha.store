@@ -396,11 +396,6 @@ export function DealerMotorWorkspace({
   const [stockStatusFilter, setStockStatusFilter] = useState('all');
 
   useEffect(() => {
-    const target = document.getElementById(stockSectionTargets[stockSection]);
-    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  }, [stockSection]);
-
-  useEffect(() => {
     if (branches.length === 1) {
       setDraft((current) => current.branchId
         ? current
@@ -410,7 +405,8 @@ export function DealerMotorWorkspace({
   }, [branches]);
 
   useEffect(() => {
-    if (!canManage || (!stockFormOpen && !stockImportOpen)) return undefined;
+    if (!canManage || (stockSection && stockSection !== 'Daftar unit')
+      || (!stockFormOpen && !stockImportOpen)) return undefined;
     let cancelled = false;
     fetch('/api/dealer-motor/catalog')
       .then(async (response) => {
@@ -733,6 +729,14 @@ export function DealerMotorWorkspace({
   const stockSummaryHeaders = getDealerMotorStockSummary([], []);
   const unitColumnCount = (pdiOnly ? 10 : 12) + (canInspectPdi ? 1 : 0)
     + (canManage && !pdiOnly ? 1 : 0);
+  const showLocationSummary = !pdiOnly
+    && (!stockSection || stockSection === 'Stok Dealer dan masing-masing POS');
+  const showUnitPage = pdiOnly || !stockSection || stockSection === 'Daftar unit';
+  const showIntakePage = pdiOnly || !stockSection || stockSection === 'Penerimaan menunggu inspeksi';
+  const showTransferPage = !pdiOnly
+    && (!stockSection || stockSection === 'Transfer stok antar Dealer / POS');
+  const showMovementPage = !pdiOnly
+    && (!stockSection || stockSection === 'Riwayat stok masuk/keluar');
 
   const updatePdiStatus = async (event, unit, action) => {
     event?.preventDefault();
@@ -757,7 +761,7 @@ export function DealerMotorWorkspace({
         <p>{pdiOnly
           ? 'Unit yang sudah masuk SPK diprioritaskan; Anda tetap dapat memilih unit stok lain untuk diperiksa.'
           : 'Catat penerimaan dalam jumlah unit. Unit dapat dipesan melalui SPK sebelum inspeksi identitas; nomor rangka dan mesin harus dilengkapi sebelum PDI dan pengiriman.'}</p></div>
-      {!pdiOnly && canManage && <div className="form-actions">
+      {!pdiOnly && showUnitPage && canManage && <div className="form-actions">
         <button
           aria-controls="dealer-stock-entry-form"
           aria-expanded={stockFormOpen}
@@ -778,7 +782,7 @@ export function DealerMotorWorkspace({
         </button>
       </div>}
     </div>
-    {!pdiOnly && <section className="table-card full-table dealer-stock-location-recap" id="dealer-stock-location-recap">
+    {showLocationSummary && <section className="table-card full-table dealer-stock-location-recap" id="dealer-stock-location-recap">
       <div className="table-heading"><div><h2>Stok Dealer dan masing-masing POS</h2>
         <p>Rekap stok semua lokasi yang dapat diakses akun ini, termasuk POS dengan detail stok cabang.</p></div></div>
       <div className="table-scroll"><table><thead><tr>
@@ -791,11 +795,11 @@ export function DealerMotorWorkspace({
         {!stockLocationGroups.length && <tr><td colSpan={stockSummaryHeaders.length + 1}>Belum ada stok Dealer atau POS.</td></tr>}
       </tbody></table></div>
     </section>}
+    {showLocationSummary && <StockSummary intakes={intakes} units={units} />}
     {notice && <div className="notice" role="status">{notice}</div>}
-    {formError && <div className="notice error-notice" role="alert">{formError}</div>}
-    {importError && <div className="notice error-notice" role="alert">{importError}</div>}
-    {pdiOnly
-      ? <div className="activation-summary-grid finance-summary-grid">
+    {showUnitPage && formError && <div className="notice error-notice" role="alert">{formError}</div>}
+    {showUnitPage && importError && <div className="notice error-notice" role="alert">{importError}</div>}
+    {pdiOnly && <div className="activation-summary-grid finance-summary-grid">
         <article className="stat-card"><div className="stat-top"><span>Prioritas SPK</span></div>
           <strong>{pdiUnits.filter((unit) => (unit.spkNumber
             || spks.some((spk) => spk.unitId === unit.id)) && unit.pdiStatus !== 'completed').length}</strong></article>
@@ -804,9 +808,8 @@ export function DealerMotorWorkspace({
         <article className="stat-card"><div className="stat-top"><span>Unit stok lainnya</span></div>
           <strong>{pdiUnits.filter((unit) => !(unit.spkNumber
             || spks.some((spk) => spk.unitId === unit.id))).length}</strong></article>
-      </div>
-      : <StockSummary intakes={intakes} units={units} />}
-    {!pdiOnly && canManage && stockImportOpen && <section className="table-card full-table" id="dealer-stock-import-form">
+      </div>}
+    {!pdiOnly && showUnitPage && canManage && stockImportOpen && <section className="table-card full-table" id="dealer-stock-import-form">
       <div className="table-heading"><div><h2>Impor stok per unit dari CSV</h2>
         <p>Gunakan file CSV hasil ekspor Excel. Setiap baris harus berisi nomor mesin dan rangka; kode/model/warna, DAY, supplier dan keterangan mengikuti format daftar stok. Pemetaan model ke katalog opsional; nama dari CSV tetap disimpan. Harga OTR opsional dan boleh dikosongkan.</p></div></div>
       <div className="form-grid four-columns">
@@ -862,7 +865,7 @@ export function DealerMotorWorkspace({
         >{importSaving ? 'Mengimpor…' : `Impor ${importRows.length} unit`}</button></div>
       </>}
     </section>}
-    {!pdiOnly && canManage && stockFormOpen && <form className="spk-form" id="dealer-stock-entry-form" onSubmit={submit}>
+    {!pdiOnly && showUnitPage && canManage && stockFormOpen && <form className="spk-form" id="dealer-stock-entry-form" onSubmit={submit}>
       <div className="form-section">
         <div className="section-title"><span className="section-number">01</span><div><h2>{isDealerPosWorkspace ? 'Input stok motor' : 'Tambah unit motor'}</h2><p>{isDealerPosWorkspace ? 'Isi data motor mengikuti kolom template CSV. Satu formulir mencatat satu unit.' : 'Pilih model Honda atau ketik nama secara manual, lalu catat jumlah penerimaan.'}</p></div></div>
         {catalogError && <p className="notice" role="status">{catalogError}</p>}
@@ -913,7 +916,7 @@ export function DealerMotorWorkspace({
         <div className="form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan penerimaan stok'} <span>＋</span></button></div>
       </div>
     </form>}
-    <section className={`table-card full-table ${pdiOnly ? 'dealer-pdi-inventory' : 'dealer-unit-inventory'}`} id={pdiOnly ? undefined : 'dealer-stock-units'}>
+    {showUnitPage && <section className={`table-card full-table ${pdiOnly ? 'dealer-pdi-inventory' : 'dealer-unit-inventory'}`} id={pdiOnly ? undefined : 'dealer-stock-units'}>
       <div className="table-heading stock-table-heading"><div><h2>{pdiOnly ? 'Antrean inspeksi PDI' : 'Daftar unit'}</h2><p>{pdiOnly
         ? `${pdiUnits.length} unit stok tersedia untuk inspeksi; unit ber-SPK yang belum PDI berada di prioritas teratas.`
         : `${filteredInventoryRows.length} dari ${units.length} unit ditampilkan; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div>
@@ -1023,13 +1026,13 @@ export function DealerMotorWorkspace({
           ? 'Tidak ada unit yang sesuai dengan filter.'
           : pdiOnly
             ? 'Belum ada unit stok yang dapat diperiksa.'
-            : 'Belum ada unit terverifikasi. Penerimaan dengan jumlah tercatat pada daftar inspeksi di bawah.'}</td></tr>}
+            : 'Belum ada unit terverifikasi. Periksa menu Penerimaan menunggu inspeksi untuk stok yang menunggu identitas.'}</td></tr>}
       </tbody><tfoot><tr className="stock-table-total"><td colSpan={unitColumnCount}>
         <strong>Total: {filteredInventoryRows.length} unit</strong>
         {filteredInventoryRows.length !== prioritizedUnits.length && <small>Dari {prioritizedUnits.length} unit dalam daftar.</small>}
       </td></tr></tfoot></table></div>
-    </section>
-    {(canManage || canInspectPdi) && <section className="table-card full-table" id={pdiOnly ? undefined : 'dealer-stock-intakes'}>
+    </section>}
+    {showIntakePage && (canManage || canInspectPdi) && <section className="table-card full-table" id={pdiOnly ? undefined : 'dealer-stock-intakes'}>
       <div className="table-heading"><div><h2>{pdiOnly ? 'Stok menunggu inspeksi identitas' : 'Penerimaan menunggu inspeksi'}</h2><p>Lengkapi nomor rangka dan mesin per unit. Stok yang belum teridentifikasi juga dapat dipesan melalui SPK.</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>CABANG</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>JUMLAH MASUK</th><th>TERSISA</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th><th>AKSI</th></tr></thead><tbody>
         {intakes.filter((intake) => intake.quantityRemaining > 0).map((intake) => <Fragment key={intake.id}>
@@ -1051,7 +1054,11 @@ export function DealerMotorWorkspace({
         {!intakes.some((intake) => intake.quantityRemaining > 0) && <tr><td colSpan="10">Tidak ada penerimaan yang menunggu inspeksi.</td></tr>}
       </tbody></table></div>
     </section>}
-    {!pdiOnly && <DealerMotorStockTransfers
+    {showIntakePage && !pdiOnly && !canManage && !canInspectPdi && <section className="table-card full-table" id="dealer-stock-intakes">
+      <div className="table-heading"><div><h2>Penerimaan menunggu inspeksi</h2>
+        <p>Akun ini belum memiliki akses untuk memeriksa atau melengkapi identitas unit yang diterima.</p></div></div>
+    </section>}
+    {showTransferPage && <DealerMotorStockTransfers
       activeBranchId={activeBranchId}
       branches={branches}
       canApprove={canApproveTransfers}
@@ -1060,7 +1067,7 @@ export function DealerMotorWorkspace({
       onTransferReceived={onTransferReceived}
       units={units}
     />}
-    {!pdiOnly && <section className="table-card full-table" id="dealer-stock-movements">
+    {showMovementPage && <section className="table-card full-table" id="dealer-stock-movements">
       <div className="table-heading"><div><h2>Riwayat stok masuk/keluar</h2><p>{movements.length} mutasi terakhir</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>ARUS STOK</th><th>CABANG</th><th>MOTOR</th><th>JUMLAH</th><th>NO. RANGKA</th><th>SPK</th><th>PETUGAS</th><th>KETERANGAN</th></tr></thead><tbody>
         {movements.map((movement) => <tr key={movement.id}>

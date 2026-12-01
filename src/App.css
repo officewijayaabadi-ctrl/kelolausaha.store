@@ -1895,10 +1895,6 @@ td .spk-id { color: #316d50; font-size: 9px; }
   font-size: 12px;
 }
 
-.app-shell .dealer-stock-workspace [id^="dealer-stock-"] {
-  scroll-margin-top: 82px;
-}
-
 .app-shell[data-sidebar="mini"] .nav-stock-submenu,
 .app-shell[data-sidebar="mini"] .nav-stock-chevron {
   display: none;
