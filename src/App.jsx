@@ -50,6 +50,16 @@ import './App.css';
 
 const dealerName = 'Dealer Motor Wijaya Abadi Mulia';
 
+const stockManagementMenu = 'Pengelolaan Stok';
+const stockSubmenuItems = [
+  { label: 'Stok Dealer dan masing-masing POS', icon: '⌂' },
+  { label: 'Daftar unit', icon: '▤' },
+  { label: 'Penerimaan menunggu inspeksi', icon: '✓' },
+  { label: 'Transfer stok antar Dealer / POS', icon: '↔' },
+  { label: 'Riwayat stok masuk/keluar', icon: '↕' },
+];
+const stockSubmenuLabels = new Set(stockSubmenuItems.map(({ label }) => label));
+
 function pageFromHash() {
   if (!window.location.hash.startsWith('#/')) return '';
   try {
@@ -103,7 +113,7 @@ const roleMenus = {
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
     ['Pesanan', '☷'],
-    ['Stok', '⌂'],
+    [stockManagementMenu, '▦'],
     ['Semua SPK', '▤'],
     ['Laporan Penjualan', '▥'],
     ['Target', '◎'],
@@ -114,7 +124,7 @@ const roleMenus = {
   SVP: [
     ['Dashboard', '▦'],
     ['Absensi', '◷'],
-    ['Stok', '⌂'],
+    [stockManagementMenu, '▦'],
     ['Sales', '♙'],
     ['SPK', '▤'],
     ['Approval', '✓'],
@@ -132,7 +142,7 @@ const roleMenus = {
     ['Input SPK', '+'],
     ['Customer', '♙'],
     ['Sales', '♧'],
-    ['Stok', '⌂'],
+    [stockManagementMenu, '▦'],
     ['Leasing', '▣'],
     ['Dokumen', '▤'],
     ['Verifikasi SPK', '✓'],
@@ -176,7 +186,7 @@ const roleMenus = {
   SPV: [
     ['Dashboard', '▦'],
     ['Absensi', '◷'],
-    ['Stok', '⌂'],
+    [stockManagementMenu, '▦'],
   ],
   'KEPALA TOKO': [
     ['Dashboard', '▦'],
@@ -277,7 +287,7 @@ const extraPermissionMenus = [
   ['Approval Surat Jalan', '✓', 'waybillApprove'],
   ['Customer', '♙', 'customerManage'],
   ['Sales', '♧', 'salesManage'],
-  ['Stok', '⌂', 'unitManage'],
+  [stockManagementMenu, '▦', 'unitManage'],
   ['PDI', '✓', 'pdiManage'],
   ['Pengiriman', '↗', 'deliveryManage'],
   ['Leasing & Promo', '▣', 'leasingManage'],
@@ -303,7 +313,7 @@ function menuPermission(label) {
   if (['Semua SPK', 'SPK'].includes(label)) return 'spkViewAll';
   if (['SPK Saya', 'Pengajuan', 'Follow Up'].includes(label)) return 'spkViewOwn';
   if (label === 'Data Inden') return 'indentDataView';
-  if (['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(label)) return 'unitManage';
+  if ([stockManagementMenu, 'Stok', ...stockSubmenuLabels, 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(label)) return 'unitManage';
   if (label === 'PDI') return 'pdiManage';
   if (label === 'Pengiriman') return 'deliveryManage';
   if (label === 'Map Konsumen') return 'deliveryManage';
@@ -350,7 +360,20 @@ function getUserMenus(user) {
     (permission === 'indentDataView' ? canViewIndentData : permissions.includes(permission))
       && !representedPermissions.has(permission)
   ));
-  return [...baseMenus, ...additionalMenus];
+  const menus = [...baseMenus, ...additionalMenus];
+  if (!permissions.includes('unitManage')) return menus;
+  const stockMenu = menus.some(([label]) => label === stockManagementMenu)
+    ? []
+    : [[stockManagementMenu, '▦']];
+  const legacyStockMenu = menus.some(([label]) => label === 'Stok')
+    ? []
+    : [['Stok', '⌂']];
+  return [
+    ...menus,
+    ...stockMenu,
+    ...stockSubmenuItems.map(({ label, icon }) => [label, icon]),
+    ...legacyStockMenu,
+  ];
 }
 
 function getWorkspaceModulesForBusiness(businessType, configuredModules) {
@@ -379,7 +402,8 @@ const businessMenuLabels = {
 const dealerOnlyMenus = new Set([
   'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up',
   'Verifikasi SPK', 'Approval', 'Sales', 'Motor', 'Leasing', 'Leasing & Promo',
-  'Approval Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
+  'Approval Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', stockManagementMenu,
+  ...stockSubmenuLabels, 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
 ]);
 
 const initialUsers = [
@@ -1388,6 +1412,9 @@ function BusinessSetupScreen({ onComplete }) {
 function App() {
   const [activeUserId, setActiveUserId] = useState('platform-owner-demo');
   const [activePage, setActivePage] = useState(() => pageFromHash() || 'Semua Usaha');
+  const [stockMenuExpanded, setStockMenuExpanded] = useState(() => (
+    stockSubmenuLabels.has(pageFromHash()) || pageFromHash() === 'Stok'
+  ));
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [needsBusinessSetup, setNeedsBusinessSetup] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
@@ -1643,6 +1670,7 @@ function App() {
 
   const openPage = (page) => {
     setActivePage(page);
+    if (stockSubmenuLabels.has(page) || page === 'Stok') setStockMenuExpanded(true);
     setWorkspaceMenuOpen(false);
     setNotice('');
     setSupportError('');
@@ -1657,6 +1685,7 @@ function App() {
       const page = pageFromHash();
       if (page) {
         setActivePage(page);
+        if (stockSubmenuLabels.has(page) || page === 'Stok') setStockMenuExpanded(true);
         setNotice('');
       }
     };
@@ -3400,6 +3429,8 @@ function App() {
     Performance: 'sales_reports',
     Target: 'targets',
     Stok: 'vehicles',
+    [stockManagementMenu]: 'vehicles',
+    ...Object.fromEntries(stockSubmenuItems.map(({ label }) => [label, 'vehicles'])),
     PDI: 'pdi',
     'Semua Unit': 'vehicles',
     'Unit Dealer': 'vehicles',
@@ -3432,7 +3463,8 @@ function App() {
     { title: 'UTAMA', labels: ['Dashboard'] },
     { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
-    { title: 'ORGANISASI', labels: ['Stok', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
+    { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
+    { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
     { title: 'LAPORAN', labels: ['Laporan Penjualan', 'Performance', 'Target'] },
     { title: 'PLATFORM', labels: ['Semua Usaha', 'Pusat Bantuan'] },
@@ -4938,8 +4970,45 @@ function App() {
           {menuSections.map((section) => (
             <div className="nav-section" key={section.title}>
               <span className="nav-section-label">{section.title}</span>
-              {section.items.map(([label, icon]) => (
-                <button
+              {section.items.map(([label, icon]) => {
+                if (stockSubmenuLabels.has(label)) return null;
+                if (label === stockManagementMenu) {
+                  const isStockPage = stockSubmenuLabels.has(activePage) || activePage === 'Stok';
+                  return <div className="nav-stock-group" key={label}>
+                    <button
+                      aria-controls="stock-management-submenu"
+                      aria-expanded={stockMenuExpanded}
+                      className={`nav-item nav-stock-parent ${isStockPage ? 'active' : ''}`}
+                      onClick={() => {
+                        setStockMenuExpanded((expanded) => !expanded);
+                        if (!isStockPage) openPage('Daftar unit');
+                      }}
+                      type="button"
+                    >
+                      <span className="nav-icon" aria-hidden="true">{icon}</span>
+                      <span>{label}</span>
+                      <span aria-hidden="true" className="nav-stock-chevron">{stockMenuExpanded ? '⌃' : '⌄'}</span>
+                    </button>
+                    {stockMenuExpanded && <div className="nav-stock-submenu" id="stock-management-submenu">
+                      {stockSubmenuItems.filter(({ label: itemLabel }) => (
+                        section.items.some(([sectionLabel]) => sectionLabel === itemLabel)
+                      )).map((item) => <button
+                        aria-current={activePage === item.label ? 'page' : undefined}
+                        className={`nav-item nav-stock-subitem ${activePage === item.label ? 'active' : ''}`}
+                        key={item.label}
+                        onClick={() => {
+                          setStockMenuExpanded(true);
+                          openPage(item.label);
+                        }}
+                        type="button"
+                      >
+                        <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                        <span>{item.label}</span>
+                      </button>)}
+                    </div>}
+                  </div>;
+                }
+                return <button
                   className={`nav-item ${activePage === label ? 'active' : ''}`}
                   key={label}
                   onClick={() => openPage(label)}
@@ -4949,8 +5018,8 @@ function App() {
                   <span>{isDealerPosWorkspace && label === 'Cabang' ? 'POS' : businessMenuLabels[businessType]?.[label] || label}</span>
                   {label === 'Approval' && pendingApprovalCount > 0 && <span className="nav-count">{pendingApprovalCount}</span>}
                   {label === 'PDI' && priorityPdiCount > 0 && <span className="nav-count">{priorityPdiCount}</span>}
-                </button>
-              ))}
+                </button>;
+              })}
             </div>
           ))}
         </nav>
@@ -5614,7 +5683,8 @@ function App() {
             </div>
             <p className="pos-demo-note">Kwitansi motor dibuat otomatis saat SPK disubmit. Nota dan transaksi pada demo ini hanya tersedia selama sesi browser.</p>
           </section>
-        ) : activePage === 'PDI' || ['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(activePage) ? (
+        ) : activePage === 'PDI' || stockSubmenuLabels.has(activePage)
+          || ['Stok', 'Semua Unit', 'Unit Dealer', 'Motor', 'Unit & Motor'].includes(activePage) ? (
           <DealerMotorWorkspace
             activeBranchId={activeUser.branchId || activeUser.branch_id}
             branches={workspaceBranches}
@@ -5629,6 +5699,7 @@ function App() {
             movements={dealerMotorMovements}
             notice={notice}
             onUpdatePdi={updatePdi}
+            stockSection={stockSubmenuLabels.has(activePage) ? activePage : activePage === 'Stok' ? 'Daftar unit' : ''}
             onTransferReceived={(transfer) => {
               const targetBranch = workspaceBranches.find((branch) => branch.id === transfer.toBranchId);
               setDealerMotorUnits((current) => current.map((unit) => (

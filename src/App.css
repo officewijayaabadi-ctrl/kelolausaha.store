@@ -1859,3 +1859,82 @@ td .spk-id { color: #316d50; font-size: 9px; }
     width: 100%;
   }
 }
+
+.app-shell .nav-stock-group {
+  display: grid;
+  gap: 3px;
+}
+
+.app-shell .nav-stock-parent {
+  width: 100%;
+}
+
+.app-shell .nav-stock-chevron {
+  margin-left: auto;
+  color: #89919b;
+  font-size: 13px;
+}
+
+.app-shell .nav-stock-submenu {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 6px 20px;
+  padding-left: 9px;
+  border-left: 1px solid var(--ui-border, #e8edea);
+}
+
+.app-shell .nav-stock-subitem {
+  min-height: 36px;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.app-shell .nav-stock-subitem .nav-icon {
+  width: 14px;
+  font-size: 12px;
+}
+
+.app-shell .dealer-stock-workspace [id^="dealer-stock-"] {
+  scroll-margin-top: 82px;
+}
+
+.app-shell[data-sidebar="mini"] .nav-stock-submenu,
+.app-shell[data-sidebar="mini"] .nav-stock-chevron {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .app-shell .nav-stock-group {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .app-shell .nav-stock-parent {
+    width: auto;
+  }
+
+  .app-shell .nav-stock-submenu {
+    display: flex;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .app-shell .nav-stock-subitem {
+    min-height: 40px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .app-shell[data-sidebar="mini"] .nav-stock-submenu {
+    display: flex;
+  }
+
+  .app-shell[data-sidebar="mini"] .nav-stock-chevron {
+    display: inline;
+  }
+}

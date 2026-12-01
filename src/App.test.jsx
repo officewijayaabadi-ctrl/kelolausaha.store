@@ -143,9 +143,10 @@ test('opens workspace settings from the active workspace and keeps dealer invent
   fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
     target: { value: 'user-2' },
   });
-  expect(screen.getByRole('button', { name: 'Stok' })).toBeDefined();
-  fireEvent.click(screen.getByRole('button', { name: 'Stok' }));
-  expect(screen.getByRole('heading', { name: 'Stok unit motor' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Pengelolaan Stok' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Pengelolaan Stok' }));
+  expect(screen.getByRole('button', { name: 'Daftar unit' })).toBeDefined();
+  expect(screen.getAllByRole('heading', { name: 'Daftar unit' })[0]).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Buka pengaturan workspace' }));
   expect(screen.getByRole('menu', { name: 'Menu pengaturan workspace' })).toBeDefined();
   expect(screen.getByRole('menuitem', { name: /Pengaturan Usaha/ })).toBeDefined();
@@ -154,7 +155,7 @@ test('opens workspace settings from the active workspace and keeps dealer invent
   fireEvent.click(screen.getByRole('menuitem', { name: /Struktur Workspace/ }));
 
   expect(screen.getByRole('heading', { name: 'Struktur Workspace' })).toBeDefined();
-  const vehiclesModule = screen.getByRole('checkbox', { name: /Data motor & stok unit/ });
+  const vehiclesModule = screen.getByRole('checkbox', { name: /Pengelolaan stok/ });
   expect(vehiclesModule.checked).toBe(true);
   expect(vehiclesModule.disabled).toBe(true);
   expect(vehiclesModule.checked).toBe(true);
@@ -167,12 +168,35 @@ test('opens workspace settings from the active workspace and keeps dealer invent
   expect(getWorkspaceModulesForBusiness('retail', ['dashboard'])).not.toContain('vehicles');
 });
 
+test('opens each stock-management submenu and updates its direct route', () => {
+  render(<App />);
+  openOwnerPreview();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
+    target: { value: 'user-2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Pengelolaan Stok' }));
+
+  const sections = [
+    ['Stok Dealer dan masing-masing POS', 'dealer-stock-location-recap'],
+    ['Daftar unit', 'dealer-stock-units'],
+    ['Penerimaan menunggu inspeksi', 'dealer-stock-intakes'],
+    ['Transfer stok antar Dealer / POS', 'dealer-stock-transfers'],
+    ['Riwayat stok masuk/keluar', 'dealer-stock-movements'],
+  ];
+  sections.forEach(([label, targetId]) => {
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(window.location.hash).toBe(`#/${encodeURIComponent(label)}`);
+    expect(document.getElementById(targetId), `${label} should have a section target`).not.toBeNull();
+  });
+});
+
 test('grants SPV stock access and gives administrators delivery schedule permission', () => {
   const spvPermissions = getDefaultRolePermissions('SPV');
   const spvMenus = getUserMenus({ role: 'SPV', permissions: spvPermissions });
 
   expect(spvPermissions).toContain('unitManage');
-  expect(spvMenus.some(([label]) => label === 'Stok')).toBe(true);
+  expect(spvMenus.some(([label]) => label === 'Pengelolaan Stok')).toBe(true);
+  expect(spvMenus.some(([label]) => label === 'Daftar unit')).toBe(true);
   expect(getDefaultRolePermissions('ADMIN')).toContain('deliveryScheduleManage');
   expect(getDefaultRolePermissions('ADMIN')).toContain('pdiManage');
   expect(getDefaultRolePermissions('ADMIN')).toContain('waybillManage');

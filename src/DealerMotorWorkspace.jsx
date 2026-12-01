@@ -23,6 +23,13 @@ const dateFromAge = (days) => {
   date.setDate(date.getDate() - age);
   return localDate(date);
 };
+const stockSectionTargets = {
+  'Stok Dealer dan masing-masing POS': 'dealer-stock-location-recap',
+  'Daftar unit': 'dealer-stock-units',
+  'Penerimaan menunggu inspeksi': 'dealer-stock-intakes',
+  'Transfer stok antar Dealer / POS': 'dealer-stock-transfers',
+  'Riwayat stok masuk/keluar': 'dealer-stock-movements',
+};
 const normalizeHeader = (value) => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -358,6 +365,7 @@ export function DealerMotorWorkspace({
   canCreateTransfers = false,
   canApproveTransfers = false,
   onTransferReceived,
+  stockSection = '',
 }) {
   const [draft, setDraft] = useState(emptyUnit);
   const priceInputRef = useRef(null);
@@ -386,6 +394,11 @@ export function DealerMotorWorkspace({
   const [stockSearch, setStockSearch] = useState('');
   const [stockLocationFilter, setStockLocationFilter] = useState('all');
   const [stockStatusFilter, setStockStatusFilter] = useState('all');
+
+  useEffect(() => {
+    const target = document.getElementById(stockSectionTargets[stockSection]);
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [stockSection]);
 
   useEffect(() => {
     if (branches.length === 1) {
@@ -716,9 +729,7 @@ export function DealerMotorWorkspace({
       ].filter(Boolean).join(' ')).includes(normalizedStockSearch);
       return locationMatches && statusMatches && searchMatches;
     });
-  const stockLocationGroups = isDealerPosWorkspace
-    ? getDealerMotorStockGroups(branches, units, intakes)
-    : [];
+  const stockLocationGroups = getDealerMotorStockGroups(branches, units, intakes);
   const stockSummaryHeaders = getDealerMotorStockSummary([], []);
   const unitColumnCount = (pdiOnly ? 10 : 12) + (canInspectPdi ? 1 : 0)
     + (canManage && !pdiOnly ? 1 : 0);
@@ -739,9 +750,10 @@ export function DealerMotorWorkspace({
     }
   };
 
-  return <section className={`content${isDealerPosWorkspace && !pdiOnly ? ' dealer-stock-workspace' : ''}`}>
+  const stockSectionTitle = stockSectionTargets[stockSection] ? stockSection : 'Stok unit motor';
+  return <section className={`content${!pdiOnly ? ' dealer-stock-workspace' : ''}`}>
     <div className="page-heading">
-      <div><div className="eyebrow">{pdiOnly ? 'PERSIAPAN KENDARAAN' : 'INVENTARIS'} <span>/</span> {pdiOnly ? 'PDI' : 'UNIT MOTOR'}</div><h1>{pdiOnly ? 'Inspeksi unit (PDI)' : 'Stok unit motor'}</h1>
+      <div><div className="eyebrow">{pdiOnly ? 'PERSIAPAN KENDARAAN' : 'INVENTARIS'} <span>/</span> {pdiOnly ? 'PDI' : 'PENGELOLAAN STOK'}</div><h1>{pdiOnly ? 'Inspeksi unit (PDI)' : stockSectionTitle}</h1>
         <p>{pdiOnly
           ? 'Unit yang sudah masuk SPK diprioritaskan; Anda tetap dapat memilih unit stok lain untuk diperiksa.'
           : 'Catat penerimaan dalam jumlah unit. Unit dapat dipesan melalui SPK sebelum inspeksi identitas; nomor rangka dan mesin harus dilengkapi sebelum PDI dan pengiriman.'}</p></div>
@@ -766,7 +778,7 @@ export function DealerMotorWorkspace({
         </button>
       </div>}
     </div>
-    {!pdiOnly && isDealerPosWorkspace && <section className="table-card full-table dealer-stock-location-recap">
+    {!pdiOnly && <section className="table-card full-table dealer-stock-location-recap" id="dealer-stock-location-recap">
       <div className="table-heading"><div><h2>Stok Dealer dan masing-masing POS</h2>
         <p>Rekap stok semua lokasi yang dapat diakses akun ini, termasuk POS dengan detail stok cabang.</p></div></div>
       <div className="table-scroll"><table><thead><tr>
@@ -901,7 +913,7 @@ export function DealerMotorWorkspace({
         <div className="form-actions"><button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan penerimaan stok'} <span>＋</span></button></div>
       </div>
     </form>}
-    <section className={`table-card full-table ${pdiOnly ? 'dealer-pdi-inventory' : 'dealer-unit-inventory'}`}>
+    <section className={`table-card full-table ${pdiOnly ? 'dealer-pdi-inventory' : 'dealer-unit-inventory'}`} id={pdiOnly ? undefined : 'dealer-stock-units'}>
       <div className="table-heading stock-table-heading"><div><h2>{pdiOnly ? 'Antrean inspeksi PDI' : 'Daftar unit'}</h2><p>{pdiOnly
         ? `${pdiUnits.length} unit stok tersedia untuk inspeksi; unit ber-SPK yang belum PDI berada di prioritas teratas.`
         : `${filteredInventoryRows.length} dari ${units.length} unit ditampilkan; unit yang menunggu identitas dapat dipesan melalui SPK dan dilengkapi setelahnya.`}</p></div>
@@ -1017,7 +1029,7 @@ export function DealerMotorWorkspace({
         {filteredInventoryRows.length !== prioritizedUnits.length && <small>Dari {prioritizedUnits.length} unit dalam daftar.</small>}
       </td></tr></tfoot></table></div>
     </section>
-    {(canManage || canInspectPdi) && <section className="table-card full-table">
+    {(canManage || canInspectPdi) && <section className="table-card full-table" id={pdiOnly ? undefined : 'dealer-stock-intakes'}>
       <div className="table-heading"><div><h2>{pdiOnly ? 'Stok menunggu inspeksi identitas' : 'Penerimaan menunggu inspeksi'}</h2><p>Lengkapi nomor rangka dan mesin per unit. Stok yang belum teridentifikasi juga dapat dipesan melalui SPK.</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>CABANG</th><th>KENDARAAN</th><th>TAHUN / WARNA</th><th>JUMLAH MASUK</th><th>TERSISA</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th><th>AKSI</th></tr></thead><tbody>
         {intakes.filter((intake) => intake.quantityRemaining > 0).map((intake) => <Fragment key={intake.id}>
@@ -1048,7 +1060,7 @@ export function DealerMotorWorkspace({
       onTransferReceived={onTransferReceived}
       units={units}
     />}
-    {!pdiOnly && <section className="table-card full-table">
+    {!pdiOnly && <section className="table-card full-table" id="dealer-stock-movements">
       <div className="table-heading"><div><h2>Riwayat stok masuk/keluar</h2><p>{movements.length} mutasi terakhir</p></div></div>
       <div className="table-scroll"><table><thead><tr><th>TANGGAL</th><th>ARUS STOK</th><th>CABANG</th><th>MOTOR</th><th>JUMLAH</th><th>NO. RANGKA</th><th>SPK</th><th>PETUGAS</th><th>KETERANGAN</th></tr></thead><tbody>
         {movements.map((movement) => <tr key={movement.id}>
@@ -1191,8 +1203,11 @@ export function DealerMotorStockTransfers({
     || (canCreate && ['PENDING_APPROVAL', 'APPROVED', 'IN_DELIVERY', 'DELIVERED', 'RECEIVED', 'REJECTED'].includes(transfer.status))
   ));
 
-  if (!canApprove && !canCreate && !canReceive) return null;
-  return <section className="table-card full-table">
+  if (!canApprove && !canCreate && !canReceive) return <section className="table-card full-table" id="dealer-stock-transfers">
+    <div className="table-heading"><div><h2>Transfer stok antar Dealer / POS</h2>
+      <p>Akun ini belum memiliki akses untuk membuat, menyetujui, atau menerima transfer stok.</p></div></div>
+  </section>;
+  return <section className="table-card full-table" id="dealer-stock-transfers">
     <div className="table-heading"><div><h2>Transfer stok antar Dealer / POS</h2><p>Surat Jalan transfer harus disetujui ADH; stok berpindah setelah lokasi tujuan mengonfirmasi penerimaan.</p></div>
       <button className="button button-quiet" disabled={loading} onClick={() => void loadTransfers()} type="button">Muat ulang</button>
     </div>
