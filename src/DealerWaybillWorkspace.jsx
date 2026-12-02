@@ -49,6 +49,14 @@ export default function DealerWaybillWorkspace({
     || eligibleSpks[0];
   const approved = selectedSpk?.waybillStatus === 'APPROVED';
   const pendingApproval = selectedSpk?.waybillStatus === 'PENDING_APPROVAL';
+  const deliveryReady = selectedSpk?.deliveryStatus === 'ready';
+  const deliveryInProgress = selectedSpk?.deliveryStatus === 'in_delivery';
+  const deliveryComplete = selectedSpk?.deliveryStatus === 'delivered';
+  const approvedStatusLabel = deliveryInProgress
+    ? 'Dalam pengiriman'
+    : deliveryComplete ? 'Sudah diserahkan'
+      : deliveryReady ? 'PDI selesai · Siap driver'
+        : 'Disetujui ADH · Menunggu PDI';
   const shareUrl = selectedSpk?.waybillStatus === 'APPROVED'
     ? getWaybillWhatsAppUrl(selectedSpk, workspaceName)
     : '';
@@ -94,7 +102,7 @@ export default function DealerWaybillWorkspace({
       <div>
         <div className="eyebrow">MANAJEMEN DEALER <span>/</span> DOKUMEN</div>
         <h1>Surat Jalan</h1>
-        <p>Ambil data dari SPK yang disetujui, periksa dan lengkapi, lalu ajukan ke ADH sebelum pengiriman.</p>
+        <p>Periksa data SPK, ajukan Surat Jalan ke ADH, lalu pastikan PDI selesai sebelum unit tersedia bagi driver.</p>
       </div>
     </div>
     {error && <div className="notice error-notice" role="alert">{error}</div>}
@@ -112,7 +120,7 @@ export default function DealerWaybillWorkspace({
               {eligibleSpks.map((spk) => <option key={spk.id} value={spk.id}>
                 {spk.spkNumber || spk.id} · {spk.customer || 'Pelanggan'} · {
                   spk.waybillStatus === 'APPROVED'
-                    ? 'Disetujui'
+                    ? approvedStatusLabel
                     : spk.waybillStatus === 'PENDING_APPROVAL'
                       ? 'Menunggu ADH'
                       : spk.waybillStatus === 'REJECTED' ? 'Perlu koreksi' : 'Belum dibuat'
@@ -129,7 +137,9 @@ export default function DealerWaybillWorkspace({
                 <p>SPK {selectedSpk.spkNumber || selectedSpk.id} · {selectedSpk.customer || 'Pelanggan'}</p>
               </div>
               <span className={`status-badge ${approved ? 'status-approved' : pendingApproval ? 'status-pending' : ''}`}>
-                <span />{approved ? 'Disetujui ADH' : pendingApproval ? 'Menunggu ADH' : selectedSpk.waybillStatus === 'REJECTED' ? 'Perlu koreksi' : 'Belum diajukan'}
+                <span />{approved
+                  ? approvedStatusLabel
+                  : pendingApproval ? 'Menunggu ADH' : selectedSpk.waybillStatus === 'REJECTED' ? 'Perlu koreksi' : 'Belum diajukan'}
               </span>
             </div>
             {selectedSpk.waybillStatus === 'REJECTED' && <p className="waybill-rejection-note">
@@ -156,7 +166,11 @@ export default function DealerWaybillWorkspace({
               </button>
             </div>}
             {approved && <div className="waybill-editor-actions">
-              <p>Surat jalan telah disetujui. Perubahan data dikunci untuk menjaga catatan pengiriman.</p>
+              <p>{deliveryReady
+                ? 'Surat jalan disetujui dan PDI selesai; unit siap masuk antrean driver. Perubahan data dikunci.'
+                : deliveryInProgress || deliveryComplete
+                  ? 'Surat jalan disetujui dan unit sudah dalam proses pengiriman. Perubahan data dikunci.'
+                  : 'Surat jalan disetujui. PDI wajib selesai sebelum unit masuk antrean driver. Perubahan data dikunci.'}</p>
               <div className="waybill-approved-actions">
                 <button className="button button-primary" onClick={() => onPrint(selectedSpk)} type="button">Cetak surat jalan</button>
                 {shareUrl && <a className="button button-quiet" href={shareUrl} rel="noreferrer" target="_blank">Bagikan via WhatsApp</a>}

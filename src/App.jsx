@@ -449,6 +449,7 @@ const initialSpks = [
     amount: 22400000,
     otrPrice: 22400000,
     status: 'DISETUJUI',
+    pdiStatus: 'completed',
     deliveryStatus: 'ready',
     waybillNumber: 'SJ-WAM-20261120-0001',
     waybillStatus: 'APPROVED',
@@ -2853,8 +2854,8 @@ function App() {
             waybillDetails,
             waybillNumber,
             waybillIssuedAt: new Date().toISOString(),
-            waybillStatus: 'APPROVED',
-            deliveryStatus: 'ready',
+            waybillStatus: 'PENDING_APPROVAL',
+            deliveryStatus: null,
           }
           : item
       )));
@@ -2894,6 +2895,22 @@ function App() {
         setNotice('Alasan penolakan Surat Jalan wajib diisi.');
         return;
       }
+    }
+    if (!isAuthenticated) {
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id
+          ? {
+            ...item,
+            waybillStatus: action === 'approve' ? 'APPROVED' : 'REJECTED',
+            waybillRejectionReason: action === 'reject' ? reason : '',
+            deliveryStatus: action === 'approve' && item.pdiStatus === 'completed' ? 'ready' : null,
+          }
+          : item
+      )));
+      setNotice(action === 'approve'
+        ? `Surat Jalan ${spk.waybillNumber} disetujui ADH.`
+        : `Surat Jalan ${spk.waybillNumber} ditolak; Admin dapat mengajukan ulang.`);
+      return;
     }
     try {
       const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill/review`, {
@@ -2946,7 +2963,17 @@ function App() {
       unit.id === unitId ? { ...unit, ...updatedUnit } : unit
     )));
     setSpks((current) => current.map((item) => (
-      item.unitId === unitId ? { ...item, pdiStatus: updatedUnit.pdiStatus } : item
+      item.unitId === unitId
+        ? {
+          ...item,
+          pdiStatus: updatedUnit.pdiStatus,
+          ...(action === 'complete'
+            && item.waybillStatus === 'APPROVED'
+            && item.deliveryStatus === null
+            ? { deliveryStatus: 'ready' }
+            : {}),
+        }
+        : item
     )));
     setNotice(action === 'start' ? 'PDI unit dimulai.' : 'PDI unit selesai.');
   };
@@ -6450,6 +6477,8 @@ function App() {
                     </div>}
                   {item.waybillStatus === 'PENDING_APPROVAL' && <small>Menunggu approval ADH</small>}
                   {item.waybillStatus === 'REJECTED' && <small>Ditolak ADH: {item.waybillRejectionReason}</small>}
+                  {item.waybillStatus === 'APPROVED' && item.deliveryStatus === null && <small>Disetujui ADH · Menunggu PDI</small>}
+                  {item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && <small>PDI selesai · Siap untuk pengiriman driver</small>}
                   {activeUser.permissions.includes('deliveryScheduleManage')
                     && item.deliveryStatus === 'ready'
                     && item.waybillNumber

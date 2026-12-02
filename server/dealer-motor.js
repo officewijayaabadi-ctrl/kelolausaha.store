@@ -633,6 +633,16 @@ export function createDealerMotorRouter({
               JSON.stringify(note ? { note } : {}),
             ],
           );
+          if (action === 'complete') {
+            await client.query(
+              `UPDATE dealer_motor_spks
+               SET delivery_status = 'ready', updated_at = now()
+               WHERE company_id = $1 AND unit_id = $2
+                 AND status = 'DISETUJUI' AND waybill_status = 'APPROVED'
+                 AND waybill_number IS NOT NULL AND delivery_status IS NULL`,
+              [req.user.company_id, req.params.id],
+            );
+          }
           return updated.rows[0];
         });
         res.json({ unit });
@@ -2387,7 +2397,10 @@ export function createDealerMotorRouter({
         const spk = await withTransaction(pool, async (client) => {
           const current = await client.query(
             `SELECT id, spk_number AS "spkNumber", status, waybill_number AS "waybillNumber",
-                    waybill_status AS "waybillStatus"
+                    waybill_status AS "waybillStatus",
+                    (SELECT pdi_status FROM dealer_motor_units
+                     WHERE id = dealer_motor_spks.unit_id
+                       AND company_id = dealer_motor_spks.company_id) AS "pdiStatus"
              FROM dealer_motor_spks
              WHERE id = $1 AND company_id = $2
              FOR UPDATE`,
@@ -2403,7 +2416,10 @@ export function createDealerMotorRouter({
           const updated = await client.query(
             `UPDATE dealer_motor_spks
              SET waybill_status = $1,
-                 delivery_status = CASE WHEN $1 = 'APPROVED' THEN 'ready' ELSE NULL END,
+                 delivery_status = CASE
+                   WHEN $1 = 'APPROVED' AND $6 = 'completed' THEN 'ready'
+                   ELSE NULL
+                 END,
                  waybill_approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE NULL END,
                  waybill_approved_at = CASE WHEN $1 = 'APPROVED' THEN now() ELSE NULL END,
                  waybill_rejected_by = CASE WHEN $1 = 'REJECTED' THEN $2 ELSE NULL END,
@@ -2417,7 +2433,14 @@ export function createDealerMotorRouter({
                        waybill_status AS "waybillStatus",
                        waybill_rejection_reason AS "waybillRejectionReason",
                        delivery_status AS "deliveryStatus"`,
-            [approved ? 'APPROVED' : 'REJECTED', req.user.id, reason || null, req.params.id, req.user.company_id],
+            [
+              approved ? 'APPROVED' : 'REJECTED',
+              req.user.id,
+              reason || null,
+              req.params.id,
+              req.user.company_id,
+              current.rows[0].pdiStatus,
+            ],
           );
           if (!updated.rowCount) throw invalid('Status Surat Jalan sudah berubah.', 409);
           return updated.rows[0];
@@ -2708,6 +2731,12 @@ export function createDealerMotorRouter({
                AND waybill_status = 'APPROVED'
                AND delivery_status = 'ready' AND driver_id IS NULL
                AND waybill_number IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM dealer_motor_units
+                 WHERE id = dealer_motor_spks.unit_id
+                   AND company_id = dealer_motor_spks.company_id
+                   AND pdi_status = 'completed'
+               )
              FOR UPDATE`,
             [req.params.id, req.user.company_id],
           );

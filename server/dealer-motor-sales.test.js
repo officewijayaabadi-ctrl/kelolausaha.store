@@ -401,6 +401,84 @@ test('starts a branch-scoped PDI and records the unit event', async () => {
   ))).toBe(true);
 });
 
+test('makes an approved waybill available to drivers only after PDI is complete', async () => {
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id, branch_id AS "branchId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            stockStatus: 'approved_for_delivery',
+            pdiStatus: 'in_progress',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
+          }],
+        };
+      }
+      if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
+        return {
+          rowCount: 1,
+          rows: [{ status: 'DISETUJUI', waybillStatus: 'APPROVED' }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: unitId, branchId, stockStatus: 'approved_for_delivery', pdiStatus: 'completed' }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) return { rowCount: 1, rows: [] };
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['pdiManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/units/${unitId}/pdi`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'complete', note: 'Unit lolos pemeriksaan' }),
+  });
+
+  expect(response.status).toBe(200);
+  const readyUpdate = client.query.mock.calls.find(([sql]) => (
+    sql.includes('UPDATE dealer_motor_spks') && sql.includes("SET delivery_status = 'ready'")
+  ));
+  expect(readyUpdate[1]).toEqual([companyId, unitId]);
+  expect(readyUpdate[0]).toContain("waybill_status = 'APPROVED'");
+  expect(readyUpdate[0]).toContain('delivery_status IS NULL');
+});
+
+test('does not allow scheduling an approved waybill before PDI is complete', async () => {
+  const client = {
+    query: vi.fn(async () => ({ rowCount: 0, rows: [] })),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['deliveryScheduleManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/delivery-schedule`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scheduledAt: new Date(Date.now() + 3600000).toISOString() }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(409);
+  expect(result.message).toMatch(/Jadwal hanya dapat diubah/i);
+  const scheduleCheck = client.query.mock.calls.find(([sql]) => sql.includes('SELECT delivery_scheduled_at'));
+  expect(scheduleCheck[0]).toContain("pdi_status = 'completed'");
+});
+
 test('reassigns an SPK to the available unit with matching frame and engine numbers', async () => {
   const sourceUnitId = '55555555-5555-4555-8555-555555555555';
   const matchingUnitId = '66666666-6666-4666-8666-666666666666';
@@ -821,6 +899,62 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
   const update = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
   expect(update[0]).toContain("'{waybillDetails}'");
   expect(JSON.parse(update[1][3])).toEqual(waybillDetails);
+});
+
+test('ADH approval keeps an uninspected waybill out of the driver queue', async () => {
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id, spk_number AS "spkNumber", status, waybill_number')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            spkNumber: 'SPK-WAM-20261123-0001',
+            status: 'DISETUJUI',
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            waybillStatus: 'PENDING_APPROVAL',
+            pdiStatus: 'pending',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            spkNumber: 'SPK-WAM-20261123-0001',
+            status: 'DISETUJUI',
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            waybillStatus: 'APPROVED',
+            deliveryStatus: null,
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    role: 'ADH',
+    permissions: ['waybillApprove'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/waybill/review`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approve' }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.waybillStatus).toBe('APPROVED');
+  expect(result.spk.deliveryStatus).toBeNull();
+  const approvalUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
+  expect(approvalUpdate[0]).toContain("$6 = 'completed'");
+  expect(approvalUpdate[1][5]).toBe('pending');
 });
 
 test('allows admins to correct waybill details only while ADH approval is pending', async () => {

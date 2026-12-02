@@ -224,6 +224,7 @@ test('opens the dealer waybill workspace and preloads the selected approved SPK'
   expect(screen.getByRole('textbox', { name: 'Nama penerima' }).value).toBe('Siti Rahmawati');
   expect(screen.getByRole('textbox', { name: 'Nomor rangka' }).value).toBe('MH1DEMO12345678901');
   expect(screen.getByRole('button', { name: 'Cetak surat jalan' })).toBeDefined();
+  expect(screen.getAllByText('PDI selesai · Siap driver').length).toBeGreaterThan(0);
 });
 
 test('gives the new dealer sales roles the same access and menus as Sales', () => {
