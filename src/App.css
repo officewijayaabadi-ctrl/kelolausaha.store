@@ -1934,3 +1934,215 @@ td .spk-id { color: #316d50; font-size: 9px; }
     display: inline;
   }
 }
+
+.app-shell .industry-dashboard {
+  --crm-purple: #7c3aed;
+  --crm-blue: #2563eb;
+  --crm-green: #10b981;
+  --crm-orange: #f97316;
+}
+
+.app-shell .industry-dashboard .overview-banner {
+  min-height: 148px;
+  margin-bottom: 30px;
+  border-color: color-mix(in srgb, var(--theme-primary, #4f46e5) 35%, #fff);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 88% 18%, #ffffff38 0 2px, transparent 3px 100%),
+    radial-gradient(ellipse at 92% 120%, #ffffff2b 0 22%, transparent 22.5%),
+    linear-gradient(115deg, var(--theme-primary, #4f46e5), color-mix(in srgb, var(--theme-primary, #4f46e5) 42%, #2563eb) 58%, color-mix(in srgb, var(--theme-primary, #4f46e5) 28%, #7c3aed));
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--theme-primary, #4f46e5) 20%, transparent);
+}
+
+.app-shell .industry-dashboard .banner-emblem {
+  border: 1px solid #ffffff52;
+  color: #fff;
+  background: #ffffff25;
+  box-shadow: 0 8px 20px #11182720;
+  backdrop-filter: blur(8px);
+}
+
+.app-shell .industry-dashboard .banner-copy > span,
+.app-shell .industry-dashboard .banner-date > span {
+  color: #ffffffbd;
+}
+
+.app-shell .industry-dashboard .banner-copy strong,
+.app-shell .industry-dashboard .banner-date strong {
+  color: #fff;
+}
+
+.app-shell .industry-dashboard .banner-copy small,
+.app-shell .industry-dashboard .banner-date small {
+  color: #ffffffc9;
+}
+
+.app-shell .industry-dashboard .banner-date {
+  border-left-color: #ffffff45;
+}
+
+.app-shell .industry-dashboard .banner-decoration {
+  color: #ffffff1c;
+}
+
+.app-shell .industry-dashboard .section-heading {
+  margin-bottom: 15px;
+}
+
+.app-shell .industry-dashboard .stats-grid {
+  gap: 16px;
+  margin-bottom: 27px;
+}
+
+.app-shell .industry-dashboard .stat-card {
+  --crm-kpi-accent: var(--crm-blue);
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--crm-kpi-accent) 16%, var(--ui-border, #e2e8f0));
+  border-radius: 15px;
+  background: linear-gradient(145deg, var(--ui-surface, #fff), color-mix(in srgb, var(--crm-kpi-accent) 7%, var(--ui-surface, #fff)));
+  box-shadow: 0 8px 22px #1725540d;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+
+.app-shell .industry-dashboard .stat-card:nth-child(4n + 1) { --crm-kpi-accent: var(--crm-purple); }
+.app-shell .industry-dashboard .stat-card:nth-child(4n + 2) { --crm-kpi-accent: var(--crm-blue); }
+.app-shell .industry-dashboard .stat-card:nth-child(4n + 3) { --crm-kpi-accent: var(--crm-green); }
+.app-shell .industry-dashboard .stat-card:nth-child(4n) { --crm-kpi-accent: var(--crm-orange); }
+
+.app-shell .industry-dashboard .stat-card::after {
+  position: absolute;
+  top: -30px;
+  right: -25px;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--crm-kpi-accent) 10%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.app-shell .industry-dashboard .stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 13px 28px color-mix(in srgb, var(--crm-kpi-accent) 14%, transparent);
+}
+
+.app-shell .industry-dashboard .stat-card .stat-top,
+.app-shell .industry-dashboard .stat-card > strong,
+.app-shell .industry-dashboard .stat-card .stat-foot {
+  position: relative;
+  z-index: 1;
+}
+
+.app-shell .industry-dashboard .stat-card .stat-top {
+  color: var(--ui-muted, #64748b);
+}
+
+.app-shell .industry-dashboard .stat-card .stat-icon {
+  border-radius: 10px;
+  color: var(--crm-kpi-accent);
+  background: color-mix(in srgb, var(--crm-kpi-accent) 12%, var(--ui-surface, #fff));
+}
+
+.app-shell .industry-dashboard .stat-card > strong {
+  letter-spacing: -.5px;
+}
+
+.app-shell .industry-dashboard .dealer-kpi-primary {
+  border-top: 0;
+  border-left: 3px solid var(--crm-kpi-accent);
+}
+
+.app-shell .industry-dashboard .dashboard-insights {
+  gap: 18px;
+  margin: 22px 0;
+}
+
+.app-shell .industry-dashboard .dashboard-insights > .table-card,
+.app-shell .industry-dashboard > .table-card {
+  border-radius: 15px;
+  box-shadow: 0 8px 24px #1725540b;
+}
+
+.app-shell .industry-dashboard .dashboard-chart,
+.app-shell .industry-dashboard .dashboard-statuses {
+  background: linear-gradient(145deg, var(--ui-surface, #fff), color-mix(in srgb, var(--theme-secondary, #eef2ff) 30%, var(--ui-surface, #fff)));
+}
+
+.app-shell .industry-dashboard .weekly-sales-chart {
+  min-height: 205px;
+  padding: 18px 24px 14px;
+}
+
+.app-shell .industry-dashboard .weekly-sales-track {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--theme-primary, #4f46e5) 8%, var(--ui-surface-subtle, #f1f5f9));
+}
+
+.app-shell .industry-dashboard .weekly-sales-track i {
+  border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--theme-accent, #818cf8) 58%, #fff), var(--theme-primary, #4f46e5));
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--theme-primary, #4f46e5) 24%, transparent);
+}
+
+.app-shell .industry-dashboard .workflow-status-row {
+  color: var(--ui-text, #334155);
+}
+
+.app-shell .industry-dashboard .workflow-status-row + .workflow-status-row {
+  border-top-color: var(--ui-border, #e2e8f0);
+}
+
+.app-shell .industry-dashboard .workflow-status-row i {
+  background: color-mix(in srgb, var(--theme-primary, #4f46e5) 8%, var(--ui-surface-subtle, #f1f5f9));
+}
+
+.app-shell .industry-dashboard .workflow-status-row i span {
+  background: linear-gradient(90deg, var(--theme-primary, #4f46e5), var(--theme-accent, #818cf8));
+}
+
+.app-shell .industry-dashboard .dealer-process-grid article {
+  border-radius: 15px;
+  box-shadow: 0 8px 22px #1725540b;
+}
+
+.app-shell .industry-dashboard > .table-card {
+  margin-top: 18px;
+}
+
+.app-shell .industry-dashboard > .table-card table tbody tr:hover {
+  background: color-mix(in srgb, var(--theme-primary, #4f46e5) 4%, var(--ui-surface, #fff));
+}
+
+.app-shell[data-dashboard-mode="dark"] .industry-dashboard .stat-card {
+  box-shadow: 0 8px 22px #00000020;
+}
+
+.app-shell[data-dashboard-mode="dark"] .industry-dashboard .dashboard-chart,
+.app-shell[data-dashboard-mode="dark"] .industry-dashboard .dashboard-statuses {
+  background: linear-gradient(145deg, var(--ui-surface, #1f2937), color-mix(in srgb, var(--theme-primary, #818cf8) 10%, var(--ui-surface, #1f2937)));
+}
+
+@media (max-width: 700px) {
+  .app-shell .industry-dashboard .overview-banner {
+    min-height: 118px;
+    margin-bottom: 22px;
+    border-radius: 14px;
+  }
+
+  .app-shell .industry-dashboard .stats-grid {
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+
+  .app-shell .industry-dashboard .dashboard-insights {
+    gap: 12px;
+    margin: 16px 0;
+  }
+
+  .app-shell .industry-dashboard .weekly-sales-chart {
+    min-height: 180px;
+    padding-inline: 12px;
+  }
+}
