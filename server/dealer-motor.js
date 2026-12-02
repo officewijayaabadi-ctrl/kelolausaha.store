@@ -2338,6 +2338,173 @@ export function createDealerMotorRouter({
       }
     });
 
+  router.post('/spks/:id/waybill/assign-stock', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('waybillManage'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id) || !uuidPattern.test(String(req.body?.unitId || ''))) {
+        return res.status(400).json({ message: 'SPK dan unit stok harus valid.' });
+      }
+      if (!req.user.permissions.includes('unitManage')) {
+        return res.status(403).json({ message: 'Akun ini tidak memiliki hak untuk mengganti unit stok.' });
+      }
+      try {
+        const assigned = await withTransaction(pool, async (client) => {
+          const currentResult = await client.query(
+            `SELECT s.id, s.spk_number AS "spkNumber", s.status, s.unit_id AS "unitId",
+                    s.branch_id AS "branchId", s.details, s.waybill_status AS "waybillStatus",
+                    s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
+                    current_unit.brand, current_unit.model,
+                    current_unit.specification, current_unit.model_year AS "modelYear",
+                    current_unit.color, current_unit.stock_status AS "stockStatus"
+             FROM dealer_motor_spks s
+             JOIN dealer_motor_units current_unit
+               ON current_unit.id = s.unit_id AND current_unit.company_id = s.company_id
+             WHERE s.id = $1 AND s.company_id = $2
+             FOR UPDATE OF s, current_unit`,
+            [req.params.id, req.user.company_id],
+          );
+          if (!currentResult.rowCount) throw invalid('SPK atau unit kendaraan tidak ditemukan.', 404);
+          const spk = currentResult.rows[0];
+          if (!req.user.permissions.includes('branchManage') && spk.branchId !== req.user.branch_id) {
+            throw invalid('Anda hanya dapat memilih stok dari cabang sendiri.', 403);
+          }
+          if (spk.status !== 'DISETUJUI'
+            || spk.waybillStatus === 'APPROVED'
+            || spk.deliveryStatus !== null
+            || spk.driverId
+            || !['reserved', 'approved_for_delivery'].includes(spk.stockStatus)) {
+            throw invalid('Unit hanya dapat diganti sebelum Surat Jalan disetujui dan sebelum pengiriman dimulai.', 409);
+          }
+          const unitResult = await client.query(
+            `SELECT u.id, u.branch_id AS "branchId", b.name AS "branchName",
+                    u.brand, u.model, u.model_code AS "modelCode", u.specification,
+                    u.model_year AS "modelYear", u.color, u.color_code AS "colorCode",
+                    u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
+                    u.otr_price AS "otrPrice", u.stock_status AS "stockStatus",
+                    u.pdi_status AS "pdiStatus", u.stock_entry_date AS "stockEntryDate",
+                    u.vehicle_category AS "vehicleCategory", u.inspection_status AS "inspectionStatus"
+             FROM dealer_motor_units u
+             JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
+             WHERE u.id = $1 AND u.company_id = $2 AND u.branch_id = $3
+               AND u.stock_status = 'available'
+               AND u.frame_number IS NOT NULL AND u.engine_number IS NOT NULL
+             FOR UPDATE OF u`,
+            [req.body.unitId, req.user.company_id, spk.branchId],
+          );
+          if (!unitResult.rowCount) throw invalid('Unit stok tidak tersedia atau identitasnya belum lengkap.', 409);
+          const unit = unitResult.rows[0];
+          const referenceModel = spk.details?.motor || [
+            spk.brand, spk.model, spk.specification,
+          ].filter(Boolean).join(' ');
+          const referenceColor = spk.details?.color || spk.color;
+          const requestedYear = spk.details?.modelYear || spk.modelYear;
+          if (!indentModelMatchesStock(referenceModel, unit)
+            || normalizeSpkLabel(referenceColor) !== normalizeSpkLabel(unit.color)
+            || (requestedYear && Number(requestedYear) !== Number(unit.modelYear))) {
+            throw invalid('Model, tahun, atau warna unit stok tidak sesuai dengan kendaraan pada SPK.', 409);
+          }
+          const reserved = await client.query(
+            `UPDATE dealer_motor_units
+             SET stock_status = 'approved_for_delivery', status_updated_at = now(), updated_at = now()
+             WHERE id = $1 AND company_id = $2 AND stock_status = 'available'
+             RETURNING id, stock_status AS "stockStatus", status_updated_at AS "statusUpdatedAt"`,
+            [unit.id, req.user.company_id],
+          );
+          if (!reserved.rowCount) throw invalid('Unit stok sudah dipakai pada SPK lain.', 409);
+          const movedSpk = await client.query(
+            `UPDATE dealer_motor_spks
+             SET unit_id = $1,
+                 details = CASE WHEN details ? 'waybillDetails' THEN
+                   jsonb_set(details, '{waybillDetails}',
+                     (details->'waybillDetails') || $2::jsonb, true)
+                   ELSE details END,
+                 updated_at = now()
+             WHERE id = $3 AND company_id = $4 AND unit_id = $5
+               AND waybill_status IS DISTINCT FROM 'APPROVED'
+               AND delivery_status IS NULL AND driver_id IS NULL
+             RETURNING id, unit_id AS "unitId"`,
+            [
+              unit.id,
+              JSON.stringify({
+                vehicleName: [unit.brand, unit.model, unit.specification].filter(Boolean).join(' '),
+                modelYear: String(unit.modelYear),
+                color: unit.color,
+                frameNumber: unit.frameNumber,
+                engineNumber: unit.engineNumber,
+              }),
+              spk.id,
+              req.user.company_id,
+              spk.unitId,
+            ],
+          );
+          if (!movedSpk.rowCount) throw invalid('SPK sudah berubah; muat ulang lalu coba lagi.', 409);
+          const released = await client.query(
+            `UPDATE dealer_motor_units
+             SET stock_status = 'available', status_updated_at = now(), updated_at = now()
+             WHERE id = $1 AND company_id = $2 AND stock_status = $3
+             RETURNING id, stock_status AS "stockStatus", status_updated_at AS "statusUpdatedAt"`,
+            [spk.unitId, req.user.company_id, spk.stockStatus],
+          );
+          if (!released.rowCount) throw invalid('Unit lama sudah berubah status; muat ulang lalu coba lagi.', 409);
+          const releasedEvent = await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, spk_id, created_by, event_type, note)
+             VALUES ($1, $2, $3, $4, 'reservation_released', 'Unit SPK diganti melalui pengelolaan Surat Jalan')
+             RETURNING id, event_type AS "eventType", note, created_at AS "createdAt"`,
+            [req.user.company_id, spk.unitId, spk.id, req.user.id],
+          );
+          const assignedEvent = await client.query(
+            `INSERT INTO dealer_motor_unit_events
+               (company_id, unit_id, spk_id, created_by, event_type, note)
+             VALUES ($1, $2, $3, $4, 'approved_for_delivery', 'Unit stok yang sesuai ditetapkan pada SPK')
+             RETURNING id, event_type AS "eventType", note, created_at AS "createdAt"`,
+            [req.user.company_id, unit.id, spk.id, req.user.id],
+          );
+          return {
+            unit: { ...unit, ...reserved.rows[0] },
+            releasedUnit: {
+              id: spk.unitId,
+              branchId: spk.branchId,
+              stockStatus: released.rows[0].stockStatus,
+              statusUpdatedAt: released.rows[0].statusUpdatedAt,
+            },
+            spk: {
+              id: spk.id,
+              unitId: unit.id,
+              brand: unit.brand,
+              model: unit.model,
+              specification: unit.specification,
+              year: unit.modelYear,
+              color: unit.color,
+              frameNumber: unit.frameNumber,
+              engineNumber: unit.engineNumber,
+              pdiStatus: unit.pdiStatus,
+              waybillDetails: spk.details?.waybillDetails
+                ? {
+                  ...spk.details.waybillDetails,
+                  vehicleName: [unit.brand, unit.model, unit.specification].filter(Boolean).join(' '),
+                  modelYear: String(unit.modelYear),
+                  color: unit.color,
+                  frameNumber: unit.frameNumber,
+                  engineNumber: unit.engineNumber,
+                }
+                : {},
+            },
+            movements: [
+              { ...releasedEvent.rows[0], unitId: spk.unitId, spkNumber: spk.spkNumber },
+              { ...assignedEvent.rows[0], unitId: unit.id, spkNumber: spk.spkNumber },
+            ],
+          };
+        });
+        res.json(assigned);
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Identitas unit stok sudah tercatat pada unit lain.' });
+        }
+        next(error);
+      }
+    });
+
   router.patch('/spks/:id/waybill', authenticate, requireTenant, requireActiveTenant,
     requirePermission('waybillManage'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });

@@ -2841,6 +2841,61 @@ function App() {
     openPage('Surat Jalan');
   };
 
+  const assignWaybillStock = async (spk, unit) => {
+    if (!activeUser.permissions.includes('unitManage')) {
+      throw new Error('Akun ini tidak memiliki hak untuk mengganti unit stok pada SPK.');
+    }
+    if (!isAuthenticated) {
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id
+          ? {
+            ...item,
+            unitId: unit.id,
+            brand: unit.brand,
+            model: unit.model,
+            specification: unit.specification,
+            year: unit.modelYear,
+            color: unit.color,
+            frameNumber: unit.frameNumber,
+            engineNumber: unit.engineNumber,
+            pdiStatus: unit.pdiStatus,
+          }
+          : item
+      )));
+      setDealerMotorUnits((current) => current.map((item) => (
+        item.id === unit.id
+          ? { ...item, stockStatus: 'approved_for_delivery' }
+          : item.id === spk.unitId ? { ...item, stockStatus: 'available' } : item
+      )));
+      return;
+    }
+    const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill/assign-stock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unitId: unit.id }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Unit stok pada SPK tidak dapat diganti.');
+    if (result.spk?.id !== spk.id
+      || result.spk.unitId !== unit.id
+      || result.unit?.id !== unit.id
+      || result.releasedUnit?.id !== spk.unitId
+      || !Array.isArray(result.movements)) {
+      throw new Error('Data unit pengganti dari server tidak valid.');
+    }
+    setSpks((current) => current.map((item) => (
+      item.id === spk.id ? { ...item, ...result.spk } : item
+    )));
+    setDealerMotorUnits((current) => current.map((item) => (
+      item.id === result.unit.id
+        ? { ...item, ...result.unit }
+        : item.id === result.releasedUnit.id
+          ? { ...item, ...result.releasedUnit }
+          : item
+    )));
+    setDealerMotorMovements((current) => [...result.movements, ...current]);
+  };
+
   const saveWaybillDetails = async (spk, waybillDetails) => {
     if (!activeUser.permissions.includes('waybillManage')) {
       throw new Error('Akun ini tidak memiliki hak akses untuk mengelola surat jalan.');
@@ -6174,14 +6229,17 @@ function App() {
           />
         ) : activePage === 'Surat Jalan' ? (
           <DealerWaybillWorkspace
+            canAssignStock={activeUser.permissions.includes('unitManage')}
             businessProfile={businessProfile}
             canManage={activeUser.permissions.includes('waybillManage')}
             initialSpkId={waybillFocusSpkId}
             isAuthenticated={isAuthenticated}
             onPrint={printWaybillDocument}
+            onAssignStock={assignWaybillStock}
             onSave={saveWaybillDetails}
             printingWaybill={printingWaybill}
             spks={spks}
+            stockUnits={dealerMotorUnits}
             workspaceName={workspaceName}
           />
         ) : activePage === 'Absensi' ? (

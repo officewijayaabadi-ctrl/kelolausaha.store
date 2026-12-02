@@ -805,6 +805,13 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
     counts[item.status] = (counts[item.status] || 0) + 1;
     return counts;
   }, {}), [report]);
+  const pendingRequestCount = requests.filter((request) => request.status === 'pending').length;
+  const attendanceDate = today?.attendance?.workDate
+    ? new Date(`${today.attendance.workDate}T00:00:00`)
+    : new Date();
+  const attendanceDateLabel = new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(attendanceDate);
   const selectedBranchName = branches.find((branch) => branch.id === branchId)?.name || 'Semua cabang';
 
   const exportReport = async (format) => {
@@ -824,9 +831,55 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
   if (!isAuthenticated) return <section className="content"><div className="page-heading"><div><div className="eyebrow">KARYAWAN <span>/</span> KEHADIRAN</div><h1>Absensi & perizinan</h1></div></div><div className="notice">Pratinjau saja. Masuk ke workspace untuk mencatat absensi dan melihat laporan yang tersimpan.</div></section>;
 
   return <section className="content attendance-workspace">
-    <div className="page-heading"><div><div className="eyebrow">KARYAWAN <span>/</span> KEHADIRAN</div><h1>Absensi & perizinan</h1><p>Foto dan lokasi hanya direkam saat Anda mengirim absensi atau pengajuan. Data tersimpan pada workspace dan cabang terkait.</p></div></div>
+    <header className="attendance-hero">
+      <div className="attendance-hero-copy">
+        <div className="attendance-hero-kicker"><span>◷</span> PUSAT KEHADIRAN</div>
+        <h1>Absensi & perizinan</h1>
+        <p>Kelola kehadiran, jadwal kerja, dan pengajuan karyawan dalam satu tempat.</p>
+      </div>
+      <div className="attendance-hero-date">
+        <span>HARI INI</span>
+        <strong>{attendanceDateLabel}</strong>
+        <small>{settings.workStart} – {settings.workEnd} · {settings.timezone}</small>
+      </div>
+    </header>
     {message && <div className="notice" role="status">{message}</div>}
     {error && <div className="notice error-notice" role="alert">{error}</div>}
+
+    <section aria-label="Ringkasan absensi hari ini" className="attendance-overview">
+      <article className="attendance-overview-card attendance-progress-card">
+        <span className="attendance-overview-icon">✓</span>
+        <div className="attendance-overview-copy">
+          <span>Progres hari ini</span>
+          <strong>{isClockedOut ? 'Hari kerja selesai' : isClockedIn ? 'Sedang bekerja' : 'Belum dimulai'}</strong>
+          <div
+            aria-label={`Progres absensi ${isClockedOut ? 2 : isClockedIn ? 1 : 0} dari 2`}
+            aria-valuemax="2"
+            aria-valuemin="0"
+            aria-valuenow={isClockedOut ? 2 : isClockedIn ? 1 : 0}
+            className="attendance-progress-track"
+            role="progressbar"
+          ><span style={{ width: `${isClockedOut ? 100 : isClockedIn ? 50 : 0}%` }} /></div>
+        </div>
+        <b>{isClockedOut ? '2/2' : isClockedIn ? '1/2' : '0/2'}</b>
+      </article>
+      <article className="attendance-overview-card">
+        <span className="attendance-overview-icon attendance-icon-blue">↗</span>
+        <div className="attendance-overview-copy">
+          <span>Waktu masuk</span>
+          <strong>{formatAttendanceTime(today?.attendance?.checkInAt) || 'Belum tercatat'}</strong>
+          <small>{isClockedIn ? 'Lokasi dan foto berhasil disimpan' : 'Ambil foto untuk memulai hari kerja'}</small>
+        </div>
+      </article>
+      <article className="attendance-overview-card">
+        <span className="attendance-overview-icon attendance-icon-amber">!</span>
+        <div className="attendance-overview-copy">
+          <span>Pengajuan menunggu</span>
+          <strong>{pendingRequestCount} pengajuan</strong>
+          <small>{canReview ? 'Perlu ditinjau oleh Anda' : 'Status pengajuan izin dan cuti'}</small>
+        </div>
+      </article>
+    </section>
 
     <section className="attendance-clock-grid">
       <section className="table-card attendance-action-card">
@@ -876,7 +929,16 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
           >{exportingFormat === format.toLowerCase() ? 'Menyiapkan…' : `Ekspor ${format}`}</button>)}
         </div>
       </div></div>
-      <div className="attendance-counts">{[['present', 'Hadir'], ['absent', 'Alfa'], ['excused', 'Izin disetujui']].map(([key, label]) => <span key={key}>{label}: <strong>{reportCounts[key] || 0}</strong></span>)}</div>
+      <div aria-label="Ringkasan laporan" className="attendance-counts">
+        <div><span>Total karyawan</span><strong>{report.length}</strong></div>
+        {[
+          ['present', 'Hadir'],
+          ['absent', 'Alfa'],
+          ['excused', 'Izin disetujui'],
+        ].map(([key, label]) => <div className={`attendance-count-${key}`} key={key}>
+          <span>{label}</span><strong>{reportCounts[key] || 0}</strong>
+        </div>)}
+      </div>
       <div className="table-scroll"><table><thead><tr><th>NAMA</th><th>CABANG</th><th>STATUS</th><th>MASUK</th><th>BUKTI & LOKASI</th></tr></thead><tbody>
         {report.map((item) => <tr key={item.userId}><td><strong>{item.userName}</strong><small>{item.role}</small></td><td>{item.branchName}</td><td><span className={`attendance-status status-${item.status}`}>{statusLabel(item.status)}</span></td><td>{item.checkInAt ? new Date(item.checkInAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{item.checkInPhotoUrl ? <div className="attendance-proof"><a href={item.checkInPhotoUrl} rel="noreferrer" target="_blank"><img alt={`Bukti absensi ${item.userName}`} src={item.checkInPhotoUrl} /></a><a href={item.checkInMapsUrl} rel="noreferrer" target="_blank">Google Maps ↗</a></div> : '—'}</td></tr>)}
       </tbody></table></div>

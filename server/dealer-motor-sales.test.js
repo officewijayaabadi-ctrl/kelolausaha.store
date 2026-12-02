@@ -562,7 +562,7 @@ test('reassigns an SPK to the available unit with matching frame and engine numb
     release: vi.fn(),
   };
   const baseUrl = await startApi({
-    permissions: ['unitManage'],
+    permissions: ['pdiManage'],
     pool: { connect: vi.fn(async () => client) },
   });
   const response = await fetch(
@@ -899,6 +899,153 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
   const update = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
   expect(update[0]).toContain("'{waybillDetails}'");
   expect(JSON.parse(update[1][3])).toEqual(waybillDetails);
+});
+
+test('reassigns a waybill SPK to a matching available stock unit and updates its vehicle details', async () => {
+  const spkId = '66666666-6666-4666-8666-666666666666';
+  const currentUnitId = '55555555-5555-4555-8555-555555555555';
+  const replacementUnitId = '77777777-7777-4777-8777-777777777777';
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber", s.status, s.unit_id')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: spkId,
+            spkNumber: 'SPK-WAM-20261123-0001',
+            status: 'DISETUJUI',
+            unitId: currentUnitId,
+            branchId,
+            details: {
+              deliveryOrderStatus: 'KIRIM',
+              motor: 'Honda PCX160 4-Langkah 4-Valve eSP+',
+              color: 'Hitam',
+              modelYear: 2026,
+              waybillDetails: { recipientName: 'Pelanggan A' },
+            },
+            waybillStatus: 'PENDING_APPROVAL',
+            deliveryStatus: null,
+            driverId: null,
+            brand: 'Honda',
+            model: 'PCX160',
+            specification: '4-Langkah 4-Valve eSP+',
+            modelYear: 2026,
+            color: 'Hitam',
+            stockStatus: 'approved_for_delivery',
+          }],
+        };
+      }
+      if (sql.includes('FROM dealer_motor_units u') && sql.includes("u.stock_status = 'available'")) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: replacementUnitId,
+            branchId,
+            branchName: 'Dealer Utama',
+            brand: 'Honda',
+            model: 'PCX160',
+            modelCode: 'PCX160',
+            specification: '4-Langkah 4-Valve eSP+',
+            modelYear: 2026,
+            color: 'Hitam',
+            frameNumber: 'FRAME-NEW',
+            engineNumber: 'ENGINE-NEW',
+            stockStatus: 'available',
+            pdiStatus: 'pending',
+          }],
+        };
+      }
+      if (sql.includes("SET stock_status = 'approved_for_delivery'")) {
+        return { rowCount: 1, rows: [{ id: replacementUnitId, stockStatus: 'approved_for_delivery' }] };
+      }
+      if (sql.includes('SET unit_id = $1')) {
+        return { rowCount: 1, rows: [{ id: spkId, unitId: replacementUnitId }] };
+      }
+      if (sql.includes("SET stock_status = 'available'")) {
+        return { rowCount: 1, rows: [{ id: currentUnitId, stockStatus: 'available' }] };
+      }
+      if (sql.includes('INSERT INTO dealer_motor_unit_events')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: `event-${client.query.mock.calls.length}`, eventType: 'approved_for_delivery' }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage', 'waybillManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/${spkId}/waybill/assign-stock`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unitId: replacementUnitId }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.unitId).toBe(replacementUnitId);
+  expect(result.spk.waybillDetails.frameNumber).toBe('FRAME-NEW');
+  expect(result.spk.waybillDetails.engineNumber).toBe('ENGINE-NEW');
+  expect(result.unit.stockStatus).toBe('approved_for_delivery');
+  expect(result.releasedUnit).toEqual(expect.objectContaining({
+    id: currentUnitId,
+    stockStatus: 'available',
+  }));
+  expect(result.movements).toHaveLength(2);
+  const updateWaybillSpk = client.query.mock.calls.find(([sql]) => (
+    sql.includes('SET unit_id = $1')
+  ));
+  expect(updateWaybillSpk[0]).toContain("jsonb_set(details, '{waybillDetails}'");
+});
+
+test('locks stock reassignment once ADH has approved the waybill', async () => {
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber", s.status, s.unit_id')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            spkNumber: 'SPK-WAM-20261123-0001',
+            status: 'DISETUJUI',
+            unitId: '55555555-5555-4555-8555-555555555555',
+            branchId,
+            details: {},
+            waybillStatus: 'APPROVED',
+            deliveryStatus: 'ready',
+            driverId: null,
+            stockStatus: 'approved_for_delivery',
+          }],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['unitManage', 'waybillManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/waybill/assign-stock`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unitId: '77777777-7777-4777-8777-777777777777' }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(409);
+  expect(result.message).toMatch(/sebelum Surat Jalan disetujui/i);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM dealer_motor_units u'))).toBe(false);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('SET unit_id = $1'))).toBe(false);
 });
 
 test('ADH approval keeps an uninspected waybill out of the driver queue', async () => {

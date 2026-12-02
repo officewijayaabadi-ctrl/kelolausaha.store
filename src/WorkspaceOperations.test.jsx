@@ -32,6 +32,54 @@ afterEach(() => {
   });
 });
 
+test('shows a modern daily attendance summary and completion progress', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    let result = {};
+    if (url.endsWith('/attendance/today')) {
+      result = {
+        attendance: {
+          workDate: '2026-12-02',
+          checkInAt: '2026-12-02T01:15:00.000Z',
+          checkOutAt: null,
+        },
+      };
+    } else if (url.endsWith('/attendance/settings')) {
+      result = {
+        settings: {
+          timezone: 'Asia/Jakarta', workStart: '08:00', workEnd: '17:00',
+          workDays: [1, 2, 3, 4, 5, 6], graceMinutes: 15,
+        },
+      };
+    } else if (url.endsWith('/attendance/requests')) {
+      result = {
+        requests: [{
+          id: 'request-1',
+          userName: 'Karyawan',
+          requestType: 'permission',
+          startDate: '2026-12-02',
+          endDate: '2026-12-02',
+          reason: 'Urusan keluarga',
+          evidencePhotoUrl: '/proof.jpg',
+          status: 'pending',
+        }],
+      };
+    } else if (url.includes('/attendance/report')) {
+      result = { records: [{ userId: 'user-1', status: 'present' }] };
+    } else if (url.endsWith('/branches')) {
+      result = { branches: [] };
+    }
+    return { ok: true, json: async () => result };
+  }));
+  render(<AttendanceWorkspace isAuthenticated role="HRD" />);
+
+  expect(await screen.findByRole('heading', { name: 'Absensi & perizinan' })).toBeDefined();
+  expect(await screen.findByText('Sedang bekerja')).toBeDefined();
+  expect(screen.getByRole('progressbar', { name: 'Progres absensi 1 dari 2' }).getAttribute('aria-valuenow'))
+    .toBe('1');
+  expect(screen.getByText('1 pengajuan')).toBeDefined();
+  expect(await screen.findByText('Total karyawan')).toBeDefined();
+});
+
 test('shows branch add-on checkout only after the current quota is exhausted', async () => {
   const fetchMock = vi.fn(async (url) => ({
     ok: true,

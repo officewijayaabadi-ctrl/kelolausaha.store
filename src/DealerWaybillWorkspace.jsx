@@ -1,5 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getWaybillWhatsAppUrl, WaybillPrintDocument } from './DealerDocuments.jsx';
+
+function vehicleTokens(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/^honda\s+/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function isCompatibleStock(spk, unit) {
+  const requestedTokens = vehicleTokens([spk.brand, spk.model, spk.specification].join(' '));
+  const unitTokens = new Set(vehicleTokens([unit.brand, unit.model, unit.specification].join(' ')));
+  const requestedYear = spk.year == null || spk.year === '' ? null : Number(spk.year);
+  return requestedTokens.length > 0
+    && requestedTokens.every((token) => unitTokens.has(token))
+    && unit.branchId === spk.branchId
+    && (!spk.color || vehicleTokens(spk.color).join(' ') === vehicleTokens(unit.color).join(' '))
+    && (requestedYear === null || (Number.isInteger(requestedYear)
+      && requestedYear === Number(unit.modelYear)))
+    && Boolean(unit.frameNumber && unit.engineNumber);
+}
 
 const dateToday = () => {
   const date = new Date();
@@ -28,12 +51,15 @@ function waybillDraft(spk) {
 export default function DealerWaybillWorkspace({
   businessProfile,
   canManage,
+  canAssignStock,
   initialSpkId,
   isAuthenticated,
   onPrint,
   onSave,
+  onAssignStock,
   printingWaybill,
   spks,
+  stockUnits = [],
   workspaceName,
 }) {
   const eligibleSpks = useMemo(() => spks.filter((spk) => (
@@ -42,8 +68,10 @@ export default function DealerWaybillWorkspace({
   const [selectedSpkId, setSelectedSpkId] = useState('');
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [assigningStock, setAssigningStock] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const previousSpkId = useRef('');
   const selectedSpk = eligibleSpks.find((spk) => spk.id === selectedSpkId)
     || eligibleSpks.find((spk) => spk.id === initialSpkId)
     || eligibleSpks[0];
@@ -57,6 +85,28 @@ export default function DealerWaybillWorkspace({
     : deliveryComplete ? 'Sudah diserahkan'
       : deliveryReady ? 'PDI selesai · Siap driver'
         : 'Disetujui ADH · Menunggu PDI';
+  const stockOptions = useMemo(() => {
+    if (!selectedSpk) return [];
+    const linkedUnit = stockUnits.find((unit) => unit.id === selectedSpk.unitId) || {
+      id: selectedSpk.unitId,
+      branchId: selectedSpk.branchId,
+      brand: selectedSpk.brand,
+      model: selectedSpk.model,
+      specification: selectedSpk.specification,
+      modelYear: selectedSpk.year,
+      color: selectedSpk.color,
+      frameNumber: selectedSpk.frameNumber,
+      engineNumber: selectedSpk.engineNumber,
+      stockStatus: 'linked',
+    };
+    const candidates = stockUnits.filter((unit) => (
+      (unit.id === selectedSpk.unitId || unit.stockStatus === 'available')
+      && isCompatibleStock(selectedSpk, unit)
+    ));
+    return candidates.some((unit) => unit.id === linkedUnit.id)
+      ? candidates
+      : [linkedUnit, ...candidates];
+  }, [selectedSpk, stockUnits]);
   const shareUrl = selectedSpk?.waybillStatus === 'APPROVED'
     ? getWaybillWhatsAppUrl(selectedSpk, workspaceName)
     : '';
@@ -65,9 +115,12 @@ export default function DealerWaybillWorkspace({
     if (!selectedSpk) {
       setSelectedSpkId('');
       setDraft(null);
+      previousSpkId.current = '';
       return;
     }
     setSelectedSpkId(selectedSpk.id);
+    if (previousSpkId.current === selectedSpk.id) return;
+    previousSpkId.current = selectedSpk.id;
     setDraft(waybillDraft(selectedSpk));
     setError('');
     setMessage('');
@@ -77,6 +130,30 @@ export default function DealerWaybillWorkspace({
     setDraft((current) => ({ ...current, [field]: value }));
     setError('');
     setMessage('');
+  };
+
+  const changeStockUnit = async (event) => {
+    const unit = stockOptions.find((option) => option.id === event.target.value);
+    if (!selectedSpk || !unit || unit.id === selectedSpk.unitId) return;
+    setAssigningStock(true);
+    setError('');
+    setMessage('');
+    try {
+      await onAssignStock(selectedSpk, unit);
+      setDraft((current) => ({
+        ...current,
+        vehicleName: [unit.brand, unit.model, unit.specification].filter(Boolean).join(' '),
+        modelYear: String(unit.modelYear || ''),
+        color: unit.color || '',
+        frameNumber: unit.frameNumber || '',
+        engineNumber: unit.engineNumber || '',
+      }));
+      setMessage('Unit stok pada SPK berhasil diganti; data kendaraan dan nomor rangka/mesin diperbarui.');
+    } catch (assignError) {
+      setError(assignError.message || 'Unit stok pada SPK tidak dapat diganti.');
+    } finally {
+      setAssigningStock(false);
+    }
   };
 
   const submit = async (event) => {
@@ -150,7 +227,17 @@ export default function DealerWaybillWorkspace({
               <label className="field"><span>Nomor telepon penerima</span><input disabled={approved || !canManage} maxLength="30" onChange={(event) => updateDraft('recipientPhone', event.target.value)} type="tel" value={draft.recipientPhone} /></label>
               <label className="field waybill-form-wide"><span>Alamat tujuan</span><textarea disabled={approved || !canManage} maxLength="500" onChange={(event) => updateDraft('recipientAddress', event.target.value)} required rows="3" value={draft.recipientAddress} /></label>
               <label className="field"><span>Tanggal penyerahan</span><input disabled={approved || !canManage} onChange={(event) => updateDraft('deliveryDate', event.target.value)} required type="date" value={draft.deliveryDate} /></label>
-              <label className="field"><span>Kendaraan</span><input disabled={approved || !canManage} maxLength="200" onChange={(event) => updateDraft('vehicleName', event.target.value)} required value={draft.vehicleName} /></label>
+              <label className="field"><span>Kendaraan dari stok</span><select
+                aria-label="Kendaraan dari stok"
+                disabled={approved || !canAssignStock || assigningStock || saving}
+                onChange={(event) => void changeStockUnit(event)}
+                value={selectedSpk.unitId}
+              >
+                {stockOptions.map((unit) => <option key={unit.id} value={unit.id}>
+                  {[unit.brand, unit.model, unit.specification, unit.modelYear, unit.color, unit.frameNumber]
+                    .filter(Boolean).join(' · ')}
+                </option>)}
+              </select><small>Hanya unit stok tersedia dengan model, cabang, tahun, dan warna yang sesuai. Memilih unit lain akan mengganti unit pada SPK.</small></label>
               <label className="field"><span>Tahun</span><input disabled={approved || !canManage} inputMode="numeric" maxLength="4" onChange={(event) => updateDraft('modelYear', event.target.value)} value={draft.modelYear} /></label>
               <label className="field"><span>Warna</span><input disabled={approved || !canManage} maxLength="80" onChange={(event) => updateDraft('color', event.target.value)} required value={draft.color} /></label>
               <label className="field"><span>Nomor rangka</span><input disabled={approved || !canManage} maxLength="100" onChange={(event) => updateDraft('frameNumber', event.target.value)} required value={draft.frameNumber} /></label>
