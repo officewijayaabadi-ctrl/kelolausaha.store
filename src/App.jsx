@@ -40,6 +40,7 @@ import {
   DealerSpkQueuePage,
   DealerTargetsPage,
 } from './DealerSalesPages.jsx';
+import DealerWaybillWorkspace from './DealerWaybillWorkspace.jsx';
 import {
   getSpkWhatsAppUrl,
   getWaybillWhatsAppUrl,
@@ -285,6 +286,7 @@ const extraPermissionMenus = [
   ['Verifikasi SPK', '✓', 'spkVerify'],
   ['Approval', '✓', 'spkApprove'],
   ['Approval Surat Jalan', '✓', 'waybillApprove'],
+  ['Surat Jalan', '↗', 'waybillManage'],
   ['Customer', '♙', 'customerManage'],
   ['Sales', '♧', 'salesManage'],
   [stockManagementMenu, '▦', 'unitManage'],
@@ -323,6 +325,7 @@ function menuPermission(label) {
   if (label === 'User Management') return 'userManage';
   if (['Pengelolaan Akses', 'Struktur Workspace', 'Log Aktivitas'].includes(label)) return 'accessManage';
   if (label === 'Approval') return 'spkApprove';
+  if (label === 'Surat Jalan') return 'waybillManage';
   if (label === 'Verifikasi SPK' || label === 'Dokumen') return 'spkVerify';
   if (label === 'Customer') return 'customerManage';
   if (label === 'Sales') return 'salesManage';
@@ -402,7 +405,7 @@ const businessMenuLabels = {
 const dealerOnlyMenus = new Set([
   'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up',
   'Verifikasi SPK', 'Approval', 'Sales', 'Motor', 'Leasing', 'Leasing & Promo',
-  'Approval Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', stockManagementMenu,
+  'Approval Surat Jalan', 'Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', stockManagementMenu,
   ...stockSubmenuLabels, 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
 ]);
 
@@ -441,6 +444,7 @@ const initialSpks = [
     year: 2026,
     frameNumber: 'MH1DEMO12345678901',
     engineNumber: 'DEMO1234567',
+    unitId: 'preview-unit-scoopy',
     sales: 'Andi Saputra',
     amount: 22400000,
     otrPrice: 22400000,
@@ -1538,6 +1542,7 @@ function App() {
   const [printingMotorReceipt, setPrintingMotorReceipt] = useState('');
   const [printingSpk, setPrintingSpk] = useState('');
   const [printingWaybill, setPrintingWaybill] = useState('');
+  const [waybillFocusSpkId, setWaybillFocusSpkId] = useState('');
   const [deliveryScheduleDrafts, setDeliveryScheduleDrafts] = useState({});
   const [scheduleSavingId, setScheduleSavingId] = useState('');
   const [restaurantOrders, setRestaurantOrders] = useState([]);
@@ -2830,46 +2835,53 @@ function App() {
     }
   };
 
-  const issueWaybill = async (spk) => {
+  const openWaybillForSpk = (spk) => {
+    setWaybillFocusSpkId(spk.id);
+    openPage('Surat Jalan');
+  };
+
+  const saveWaybillDetails = async (spk, waybillDetails) => {
     if (!activeUser.permissions.includes('waybillManage')) {
-      setNotice('Akun ini tidak memiliki hak akses untuk membuat surat jalan.');
+      throw new Error('Akun ini tidak memiliki hak akses untuk mengelola surat jalan.');
+    }
+    if (!isAuthenticated) {
+      const waybillNumber = spk.waybillNumber || (spk.spkNumber || spk.id).replace(/^SPK-/, 'SJ-');
+      setSpks((current) => current.map((item) => (
+        item.id === spk.id
+          ? {
+            ...item,
+            waybillDetails,
+            waybillNumber,
+            waybillIssuedAt: new Date().toISOString(),
+            waybillStatus: 'APPROVED',
+            deliveryStatus: 'ready',
+          }
+          : item
+      )));
       return;
     }
-    if (spk.status !== 'DISETUJUI' || spk.waybillNumber) {
-      setNotice('Surat jalan hanya dapat dibuat untuk SPK yang disetujui dan belum memiliki surat jalan.');
-      return;
+    const isCorrection = spk.waybillStatus === 'PENDING_APPROVAL';
+    const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill`, {
+      method: isCorrection ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ waybillDetails }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Surat jalan tidak dapat disimpan.');
+    if (result.spk?.id !== spk.id
+      || !result.spk.waybillNumber
+      || result.spk.waybillStatus !== 'PENDING_APPROVAL'
+      || result.spk.deliveryStatus
+      || !result.spk.waybillDetails
+      || typeof result.spk.waybillDetails !== 'object') {
+      throw new Error('Data surat jalan dari server tidak valid.');
     }
-    if (isAuthenticated) {
-      try {
-        const response = await fetch(`/api/dealer-motor/spks/${spk.id}/waybill`, { method: 'POST' });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || 'Surat jalan tidak dapat dibuat.');
-        if (!result.spk?.waybillNumber || result.spk.waybillStatus !== 'PENDING_APPROVAL'
-          || result.spk.deliveryStatus) {
-          throw new Error('Data surat jalan dari server tidak valid.');
-        }
-        setSpks((current) => current.map((item) => (
-          item.id === spk.id ? { ...item, ...result.spk } : item
-        )));
-        setNotice(`Surat jalan ${result.spk.waybillNumber} menunggu approval ADH.`);
-      } catch (error) {
-        setNotice(error.message);
-      }
-      return;
-    }
-    const waybillNumber = (spk.spkNumber || spk.id).replace(/^SPK-/, 'SJ-');
     setSpks((current) => current.map((item) => (
-      item.id === spk.id
-        ? {
-          ...item,
-          waybillNumber,
-          waybillIssuedAt: new Date().toISOString(),
-          waybillStatus: 'APPROVED',
-          deliveryStatus: 'ready',
-        }
-        : item
+      item.id === spk.id ? { ...item, ...result.spk } : item
     )));
-    setNotice(`Surat jalan ${waybillNumber} berhasil dibuat.`);
+    setNotice(isCorrection
+      ? `Koreksi surat jalan ${result.spk.waybillNumber} berhasil disimpan.`
+      : `Surat jalan ${result.spk.waybillNumber} menunggu persetujuan ADH.`);
   };
 
   const reviewWaybill = async (spk, action) => {
@@ -3494,6 +3506,7 @@ function App() {
     'Verifikasi SPK': 'sales_orders',
     Approval: 'sales_orders',
     'Approval Surat Jalan': 'sales_orders',
+    'Surat Jalan': 'sales_orders',
     Dokumen: 'sales_orders',
   };
   const menus = getUserMenus(activeUser).filter(([label]) => (
@@ -3510,7 +3523,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -4243,7 +4256,9 @@ function App() {
         if (needsBranches) requests.push(fetch('/api/workspace/operations/branches'));
         const spkPermission = !canLoadSpks
           ? ''
-          : activePage === 'Approval Surat Jalan' && activeUser.permissions.includes('waybillApprove')
+          : activePage === 'Surat Jalan' && activeUser.permissions.includes('waybillManage')
+            ? 'waybillManage'
+            : activePage === 'Approval Surat Jalan' && activeUser.permissions.includes('waybillApprove')
             ? 'waybillApproval'
             : activePage === 'Verifikasi SPK' && activeUser.permissions.includes('spkVerify')
               ? 'verify'
@@ -6130,6 +6145,18 @@ function App() {
             stockSummaryLoading={dealerMotorStockLoading}
             stockSummaryError={dealerMotorStockError}
           />
+        ) : activePage === 'Surat Jalan' ? (
+          <DealerWaybillWorkspace
+            businessProfile={businessProfile}
+            canManage={activeUser.permissions.includes('waybillManage')}
+            initialSpkId={waybillFocusSpkId}
+            isAuthenticated={isAuthenticated}
+            onPrint={printWaybillDocument}
+            onSave={saveWaybillDetails}
+            printingWaybill={printingWaybill}
+            spks={spks}
+            workspaceName={workspaceName}
+          />
         ) : activePage === 'Absensi' ? (
           <AttendanceWorkspace isAuthenticated={isAuthenticated} role={activeUser.role} />
         ) : activePage === 'Struktur Workspace' ? (
@@ -6412,14 +6439,14 @@ function App() {
                   {activeUser.permissions.includes('waybillManage')
                     && item.status === 'DISETUJUI'
                     && item.unitId
-                    && (!item.waybillNumber || item.waybillStatus === 'REJECTED')
+                    && (!item.waybillNumber || ['REJECTED', 'PENDING_APPROVAL'].includes(item.waybillStatus))
                     && <div>
                       <button
-                        aria-label={`Buat surat jalan ${item.spkNumber || item.id}`}
+                        aria-label={`Kelola surat jalan ${item.spkNumber || item.id}`}
                         className="button button-primary"
-                        onClick={() => void issueWaybill(item)}
+                        onClick={() => openWaybillForSpk(item)}
                         type="button"
-                      >Input surat jalan</button>
+                      >Kelola surat jalan</button>
                     </div>}
                   {item.waybillStatus === 'PENDING_APPROVAL' && <small>Menunggu approval ADH</small>}
                   {item.waybillStatus === 'REJECTED' && <small>Ditolak ADH: {item.waybillRejectionReason}</small>}
@@ -6470,6 +6497,7 @@ function App() {
                     workspaceName={workspaceName}
                   />
                   {item.waybillNumber && <WaybillPrintDocument
+                    businessProfile={businessProfile}
                     delivery={item}
                     printing={printingWaybill === item.id}
                     workspaceName={workspaceName}

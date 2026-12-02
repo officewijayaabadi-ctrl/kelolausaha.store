@@ -38,14 +38,15 @@ export function getSpkWhatsAppUrl(spk, workspaceName) {
 }
 
 export function getWaybillWhatsAppUrl(delivery, workspaceName) {
-  const phone = normalizePhone(delivery.customerPhone);
+  const waybillDetails = delivery.waybillDetails || {};
+  const phone = normalizePhone(waybillDetails.recipientPhone ?? delivery.customerPhone);
   if (!phone || !delivery.waybillNumber) return '';
   const message = [
     `Surat Jalan dari ${workspaceName}.`,
     `Nomor Surat Jalan: ${delivery.waybillNumber}`,
     `Nomor SPK: ${delivery.spkNumber || '—'}`,
-    `Pelanggan: ${delivery.customerName || delivery.customer || '—'}`,
-    `Kendaraan: ${[delivery.brand, delivery.model, delivery.specification].filter(Boolean).join(' ') || '—'}`,
+    `Pelanggan: ${waybillDetails.recipientName ?? delivery.customerName ?? delivery.customer ?? '—'}`,
+    `Kendaraan: ${waybillDetails.vehicleName || [delivery.brand, delivery.model, delivery.specification].filter(Boolean).join(' ') || '—'}`,
     `Jadwal pengiriman: ${formatDateTime(delivery.deliveryScheduledAt)}`,
   ].join('\n');
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
@@ -117,21 +118,34 @@ export function SpkPrintDocument({
   </article>;
 }
 
-export function WaybillPrintDocument({ delivery, workspaceName, printing = false }) {
-  const vehicle = [delivery.brand, delivery.model, delivery.specification].filter(Boolean).join(' ');
+export function WaybillPrintDocument({
+  delivery,
+  workspaceName,
+  businessProfile = {},
+  printing = false,
+}) {
+  const waybillDetails = delivery.waybillDetails || {};
+  const vehicle = waybillDetails.vehicleName
+    || [delivery.brand, delivery.model, delivery.specification].filter(Boolean).join(' ');
+  const recipientName = waybillDetails.recipientName ?? delivery.customerName ?? delivery.customer;
+  const recipientAddress = waybillDetails.recipientAddress ?? delivery.customerAddress;
+  const recipientPhone = waybillDetails.recipientPhone ?? delivery.customerPhone;
+  const businessName = businessProfile.name || workspaceName;
   const rows = [
     ['Nomor Surat Jalan', delivery.waybillNumber],
     ['Nomor SPK', delivery.spkNumber],
     ['Tanggal terbit', formatDateTime(delivery.waybillIssuedAt)],
+    ['Tanggal penyerahan', waybillDetails.deliveryDate],
     ['Jadwal pengiriman', formatDateTime(delivery.deliveryScheduledAt)],
-    ['Penerima', delivery.customerName || delivery.customer],
-    ['Nomor telepon', delivery.customerPhone],
-    ['Alamat tujuan', delivery.customerAddress],
+    ['Penerima', recipientName],
+    ['Nomor telepon', recipientPhone],
+    ['Alamat tujuan', recipientAddress],
     ['Kendaraan', vehicle],
-    ['Tahun / warna', [delivery.modelYear, delivery.color].filter(Boolean).join(' / ')],
-    ['Nomor rangka', delivery.frameNumber],
-    ['Nomor mesin', delivery.engineNumber],
+    ['Tahun / warna', [waybillDetails.modelYear ?? delivery.modelYear, waybillDetails.color ?? delivery.color].filter(Boolean).join(' / ')],
+    ['Nomor rangka', waybillDetails.frameNumber ?? delivery.frameNumber],
+    ['Nomor mesin', waybillDetails.engineNumber ?? delivery.engineNumber],
   ];
+  if (waybillDetails.notes) rows.push(['Catatan', waybillDetails.notes]);
 
   return <article
     aria-hidden="true"
@@ -139,20 +153,27 @@ export function WaybillPrintDocument({ delivery, workspaceName, printing = false
     data-printing={printing ? 'true' : 'false'}
   >
     <header className="dealer-document-header">
-      <strong>{workspaceName}</strong>
+      <div className="waybill-document-brand">
+        {businessProfile.logoUrl && <img alt={`Logo ${businessName}`} src={businessProfile.logoUrl} />}
+        <div>
+          <strong>{businessName}</strong>
+          {businessProfile.address && <span>{businessProfile.address}</span>}
+          {businessProfile.phone && <span>{businessProfile.phone}</span>}
+        </div>
+      </div>
       <h1>SURAT JALAN</h1>
-      <p>{delivery.waybillNumber}</p>
+      <p>Nomor {delivery.waybillNumber}</p>
     </header>
     <dl className="dealer-document-fields">
       {rows.map(([label, value]) => <div key={label}>
         <dt>{label}</dt><dd>{valueOrDash(value)}</dd>
       </div>)}
     </dl>
-    <p className="dealer-document-note">Mohon periksa kondisi kendaraan dan kelengkapan dokumen saat serah terima.</p>
+    <p className="dealer-document-note">Dokumen operasional dealer ini merujuk pada SPK dan memuat rincian penyerahan kendaraan.</p>
     <footer className="dealer-document-signatures">
-      <div><span>Pengirim</span><strong>{workspaceName}</strong></div>
+      <div><span>Pengirim</span><strong>{businessName}</strong></div>
       <div><span>Driver</span><strong>{valueOrDash(delivery.driverName)}</strong></div>
-      <div><span>Penerima</span><strong>{valueOrDash(delivery.customerName || delivery.customer)}</strong></div>
+      <div><span>Penerima</span><strong>{valueOrDash(recipientName)}</strong></div>
     </footer>
   </article>;
 }

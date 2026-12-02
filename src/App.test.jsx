@@ -203,7 +203,27 @@ test('grants SPV stock access and gives administrators delivery schedule permiss
   expect(getDefaultRolePermissions('ADMIN')).toContain('deliveryScheduleManage');
   expect(getDefaultRolePermissions('ADMIN')).toContain('pdiManage');
   expect(getDefaultRolePermissions('ADMIN')).toContain('waybillManage');
+  expect(getUserMenus({
+    role: 'ADMIN',
+    permissions: getDefaultRolePermissions('ADMIN'),
+  }).some(([label]) => label === 'Surat Jalan')).toBe(true);
   expect(getWorkspaceModulesForBusiness('dealer_motor', ['dashboard'])).toContain('pdi');
+});
+
+test('opens the dealer waybill workspace and preloads the selected approved SPK', async () => {
+  render(<App />);
+  openOwnerPreview();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
+    target: { value: 'user-2' },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Surat Jalan' }));
+
+  expect(await screen.findByRole('heading', { name: 'Surat Jalan' })).toBeDefined();
+  expect(screen.getByRole('combobox', { name: 'Pilih SPK surat jalan' }).value)
+    .toBe('SPK-WAM-20261120-0001');
+  expect(screen.getByRole('textbox', { name: 'Nama penerima' }).value).toBe('Siti Rahmawati');
+  expect(screen.getByRole('textbox', { name: 'Nomor rangka' }).value).toBe('MH1DEMO12345678901');
+  expect(screen.getByRole('button', { name: 'Cetak surat jalan' })).toBeDefined();
 });
 
 test('gives the new dealer sales roles the same access and menus as Sales', () => {

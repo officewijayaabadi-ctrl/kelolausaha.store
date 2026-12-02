@@ -750,6 +750,18 @@ test('creates an SPK from pending intake stock before identity inspection', asyn
 });
 
 test('creates a waybill that waits for ADH approval before delivery is ready', async () => {
+  const waybillDetails = {
+    recipientName: 'Pelanggan A',
+    recipientPhone: '081234567890',
+    recipientAddress: 'Jalan Merdeka 10',
+    deliveryDate: '2026-11-23',
+    vehicleName: 'Honda Beat Deluxe',
+    modelYear: '2026',
+    color: 'Hitam',
+    frameNumber: 'FRAME-1',
+    engineNumber: 'ENGINE-1',
+    notes: '',
+  };
   const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT s.id, s.spk_number AS "spkNumber"')) {
@@ -778,6 +790,7 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
             waybillNumber: 'SJ-WAM-20261123-0001',
             waybillIssuedAt: '2026-11-23T12:00:00.000Z',
             waybillStatus: 'PENDING_APPROVAL',
+            waybillDetails,
           }],
         };
       }
@@ -791,7 +804,11 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
   });
   const response = await fetch(
     `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/waybill`,
-    { method: 'POST' },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ waybillDetails }),
+    },
   );
   const result = await response.json();
 
@@ -800,7 +817,79 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
   expect(result.spk.waybillStatus).toBe('PENDING_APPROVAL');
   expect(result.spk.deliveryStatus).toBeNull();
   expect(result.spk.pdiStatus).toBe('in_progress');
-  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_spks'))).toBe(true);
+  expect(result.spk.waybillDetails).toEqual(waybillDetails);
+  const update = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
+  expect(update[0]).toContain("'{waybillDetails}'");
+  expect(JSON.parse(update[1][3])).toEqual(waybillDetails);
+});
+
+test('allows admins to correct waybill details only while ADH approval is pending', async () => {
+  const waybillDetails = {
+    recipientName: 'Pelanggan Baru',
+    recipientPhone: '081234567890',
+    recipientAddress: 'Alamat baru',
+    deliveryDate: '2026-11-24',
+    vehicleName: 'Honda Scoopy',
+    modelYear: '2026',
+    color: 'Merah',
+    frameNumber: 'FRAME-1',
+    engineNumber: 'ENGINE-1',
+    notes: 'Hubungi sebelum tiba',
+  };
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rowCount: 0, rows: [] };
+      if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
+        return { rowCount: 1, rows: [{ status: 'DISETUJUI', waybillStatus: 'PENDING_APPROVAL' }] };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            spkNumber: 'SPK-WAM-20261123-0001',
+            status: 'DISETUJUI',
+            deliveryStatus: null,
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            waybillIssuedAt: '2026-11-23T12:00:00.000Z',
+            waybillStatus: 'PENDING_APPROVAL',
+            waybillDetails,
+          }],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['waybillManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/waybill`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ waybillDetails }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.spk.waybillDetails).toEqual(waybillDetails);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes("'{waybillDetails}'"))).toBe(true);
+});
+
+test('limits the waybill management list to the current branch unless stock access is granted', async () => {
+  const pool = {
+    query: vi.fn(async () => ({ rowCount: 0, rows: [] })),
+  };
+  const baseUrl = await startApi({ permissions: ['waybillManage'], pool });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks?scope=waybillManage`);
+
+  expect(response.status).toBe(200);
+  expect(pool.query.mock.calls[0][0]).toContain('($2::boolean OR s.branch_id = $3)');
+  expect(pool.query.mock.calls[0][1]).toEqual([companyId, false, branchId]);
 });
 
 test('does not allow a driver to claim a waybill before PDI is complete', async () => {

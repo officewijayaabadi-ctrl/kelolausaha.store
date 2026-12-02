@@ -1402,11 +1402,11 @@ export function DriverDeliveryWorkspace({ isAuthenticated, notice, view = 'deliv
       {!loading && deliveries.filter((delivery) => !delivery.isStockTransfer).length === 0 && <section className="table-card receipt-empty"><h2>Tidak ada lokasi konsumen</h2><p>SPK pengiriman yang memiliki surat jalan akan muncul di sini.</p></section>}
     </div> : <div className="delivery-list">
       {deliveries.map((delivery) => <article className="table-card delivery-card" key={delivery.id}>
-        <div className="section-heading"><div><h2>{delivery.isStockTransfer ? delivery.waybillNumber : `${delivery.spkNumber} · ${delivery.customerName}`}</h2><p>{delivery.brand} {delivery.model} {delivery.specification} · {delivery.color}</p></div>
+        <div className="section-heading"><div><h2>{delivery.isStockTransfer ? delivery.waybillNumber : `${delivery.spkNumber} · ${delivery.waybillDetails?.recipientName ?? delivery.customerName}`}</h2><p>{delivery.waybillDetails?.vehicleName ?? `${delivery.brand} ${delivery.model} ${delivery.specification}`} · {delivery.waybillDetails?.color ?? delivery.color}</p></div>
           <strong>{delivery.deliveryStatus === 'ready' ? 'Tersedia untuk diambil' : 'Tugas Anda'}</strong></div>
         <p>{delivery.isStockTransfer
           ? `${delivery.fromBranchName} → ${delivery.toBranchName}${delivery.toBranchAddress ? ` · ${delivery.toBranchAddress}` : ''}`
-          : `${delivery.customerPhone} · ${delivery.customerAddress}`}</p>
+          : `${delivery.waybillDetails?.recipientPhone ?? delivery.customerPhone} · ${delivery.waybillDetails?.recipientAddress ?? delivery.customerAddress}`}</p>
         <p><strong>Surat Jalan:</strong> {delivery.waybillNumber || '—'}{!delivery.isStockTransfer && <> · <strong>SPK:</strong> {delivery.spkNumber}</>}</p>
         {delivery.deliveryScheduledAt && <p><strong>Jadwal pengiriman:</strong> {dateTime(delivery.deliveryScheduledAt)}</p>}
         <div className="delivery-document-actions">

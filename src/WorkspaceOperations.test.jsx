@@ -1,12 +1,21 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AttendanceWorkspace, BranchManagement, buildAttendanceCsv } from './WorkspaceOperations';
+import { strFromU8, unzipSync } from 'fflate';
+import {
+  AttendanceWorkspace,
+  BranchManagement,
+  buildAttendanceCsv,
+  buildAttendancePdf,
+  buildAttendanceXlsx,
+} from './WorkspaceOperations';
 
 const mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
 const geolocationDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
 const canvasGetContextDescriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
 const canvasToBlobDescriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const createObjectUrlDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const revokeObjectUrlDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,6 +24,8 @@ afterEach(() => {
     [navigator, 'geolocation', geolocationDescriptor],
     [HTMLCanvasElement.prototype, 'getContext', canvasGetContextDescriptor],
     [HTMLCanvasElement.prototype, 'toBlob', canvasToBlobDescriptor],
+    [URL, 'createObjectURL', createObjectUrlDescriptor],
+    [URL, 'revokeObjectURL', revokeObjectUrlDescriptor],
   ].forEach(([target, key, descriptor]) => {
     if (descriptor) Object.defineProperty(target, key, descriptor);
     else delete target[key];
@@ -175,6 +186,68 @@ test('exports filtered attendance data as safe CSV rows', () => {
   expect(csv).toContain('"Cabang ""Utama"""');
   expect(csv).toContain('"Hadir"');
   expect(csv).toContain('"https://maps.google.com/?q=-7.1,112.2"');
+});
+
+test('exports attendance data to a valid XLSX workbook with escaped, non-formula cells', async () => {
+  const bytes = await buildAttendanceXlsx([{
+    userName: '=SUM(1,1)',
+    role: 'SALES',
+    branchName: 'Cabang & Utama',
+    status: 'present',
+    checkInAt: '2026-11-23T01:00:00.000Z',
+    checkOutAt: null,
+    checkInMapsUrl: 'https://maps.google.com/?q=-7.1,112.2',
+  }], '2026-11-23');
+  const workbook = unzipSync(bytes);
+  const worksheet = strFromU8(workbook['xl/worksheets/sheet1.xml']);
+
+  expect(workbook['[Content_Types].xml']).toBeDefined();
+  expect(worksheet).toContain('<dimension ref="A1:H2"/>');
+  expect(worksheet).toContain('&apos;=SUM(1,1)');
+  expect(worksheet).toContain('Cabang &amp; Utama');
+  expect(worksheet).toContain('Hadir');
+});
+
+test('exports attendance data to a multi-page-ready PDF document', async () => {
+  const bytes = await buildAttendancePdf([{
+    userName: 'Ayu Pratama',
+    role: 'SALES',
+    branchName: 'Cabang Utama',
+    status: 'present',
+    checkInAt: '2026-11-23T01:00:00.000Z',
+    checkOutAt: null,
+    checkInMapsUrl: 'https://maps.google.com/?q=-7.1,112.2',
+  }], '2026-11-23', 'Cabang Utama');
+  const signature = new TextDecoder().decode(bytes.slice(0, 5));
+
+  expect(signature).toBe('%PDF-');
+});
+
+test('downloads the filtered attendance report as an XLSX file from the report controls', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    let result = {};
+    if (url.endsWith('/attendance/today')) result = { attendance: null };
+    else if (url.endsWith('/branches')) result = { branches: [] };
+    else if (url.endsWith('/attendance/settings')) {
+      result = { settings: { timezone: 'Asia/Jakarta', workStart: '08:00', workEnd: '17:00', workDays: [1, 2, 3, 4, 5, 6], graceMinutes: 15 } };
+    } else if (url.includes('/attendance/report')) {
+      result = { records: [{ userId: 'user-1', userName: 'Ayu Pratama', role: 'ADMIN', branchName: 'Cabang Utama', status: 'present' }] };
+    } else if (url.includes('/attendance/requests')) result = { requests: [] };
+    return { ok: true, json: async () => result };
+  }));
+  const createObjectURL = vi.fn(() => 'blob:attendance-report');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(<AttendanceWorkspace isAuthenticated role="ADMIN" />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Ekspor XLSX' }));
+
+  await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+  expect(createObjectURL.mock.calls[0][0].type)
+    .toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  expect(clickDownload).toHaveBeenCalledOnce();
+  expect((await screen.findByRole('status')).textContent).toContain('berhasil diekspor sebagai XLSX');
 });
 
 test('requires a live camera photo for attendance instead of an image file', async () => {

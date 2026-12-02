@@ -96,34 +96,251 @@ function csvCell(value) {
   return `"${safeText.replaceAll('"', '""')}"`;
 }
 
-export function buildAttendanceCsv(report, reportDate) {
-  const rows = [
-    ['Tanggal', 'Nama karyawan', 'Peran', 'Cabang', 'Status', 'Jam masuk', 'Jam pulang', 'Lokasi masuk'],
-    ...report.map((item) => [
-      reportDate,
-      item.userName,
-      item.role,
-      item.branchName,
-      statusLabel(item.status),
-      item.checkInAt ? new Date(item.checkInAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '',
-      item.checkOutAt ? new Date(item.checkOutAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '',
-      item.checkInMapsUrl,
-    ]),
-  ];
-  return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+const attendanceHeaders = [
+  'Tanggal', 'Nama karyawan', 'Peran', 'Cabang', 'Status',
+  'Jam masuk', 'Jam pulang', 'Lokasi masuk',
+];
+
+function formatAttendanceTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
-function downloadAttendanceReport(report, reportDate, branchName) {
-  const csv = buildAttendanceCsv(report, reportDate);
-  const blobUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+export function buildAttendanceRows(report, reportDate) {
+  return [
+    attendanceHeaders,
+    ...report.map((item) => [
+      reportDate,
+      item.userName || '',
+      item.role || '',
+      item.branchName || '',
+      statusLabel(item.status),
+      formatAttendanceTime(item.checkInAt),
+      formatAttendanceTime(item.checkOutAt),
+      item.checkInMapsUrl || '',
+    ]),
+  ];
+}
+
+export function buildAttendanceCsv(report, reportDate) {
+  return `\uFEFF${buildAttendanceRows(report, reportDate)
+    .map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+}
+
+function attendanceFilename(reportDate, branchName, extension) {
+  const filePart = String(branchName || 'semua-cabang')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `laporan-kehadiran-${reportDate}-${filePart || 'cabang'}.${extension}`;
+}
+
+function downloadAttendanceFile(blob, reportDate, branchName, extension) {
+  const blobUrl = URL.createObjectURL(blob);
   const downloadLink = document.createElement('a');
-  const filePart = (branchName || 'semua-cabang').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   downloadLink.href = blobUrl;
-  downloadLink.download = `laporan-kehadiran-${reportDate}-${filePart || 'cabang'}.csv`;
-  document.body.append(downloadLink);
-  downloadLink.click();
-  downloadLink.remove();
-  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+  downloadLink.download = attendanceFilename(reportDate, branchName, extension);
+  try {
+    document.body.append(downloadLink);
+    downloadLink.click();
+  } finally {
+    downloadLink.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+  }
+}
+
+function xmlEscape(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function spreadsheetCell(value, reference, isHeader = false) {
+  const text = String(value ?? '');
+  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `<c r="${reference}" t="inlineStr"${isHeader ? ' s="1"' : ''}><is><t xml:space="preserve">${xmlEscape(safeText)}</t></is></c>`;
+}
+
+function spreadsheetColumnName(index) {
+  let number = index + 1;
+  let name = '';
+  while (number > 0) {
+    const remainder = (number - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    number = Math.floor((number - 1) / 26);
+  }
+  return name;
+}
+
+export async function buildAttendanceXlsx(report, reportDate) {
+  const { strToU8, zipSync } = await import('fflate');
+  const rows = buildAttendanceRows(report, reportDate);
+  const lastRow = Math.max(1, rows.length);
+  const sheetRows = rows.map((row, rowIndex) => {
+    const cells = row.map((value, columnIndex) => (
+      spreadsheetCell(value, `${spreadsheetColumnName(columnIndex)}${rowIndex + 1}`, rowIndex === 0)
+    )).join('');
+    const height = rowIndex === 0 ? 28 : 22;
+    return `<row r="${rowIndex + 1}" ht="${height}" customHeight="1">${cells}</row>`;
+  }).join('');
+  const worksheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <dimension ref="A1:H${lastRow}"/>
+  <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <sheetFormatPr defaultRowHeight="22"/>
+  <cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="4" width="26" customWidth="1"/><col min="5" max="5" width="22" customWidth="1"/><col min="6" max="7" width="14" customWidth="1"/><col min="8" max="8" width="48" customWidth="1"/></cols>
+  <sheetData>${sheetRows}</sheetData>
+  <autoFilter ref="A1:H${lastRow}"/>
+  <pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+  <pageSetup orientation="landscape" paperSize="9"/>
+</worksheet>`;
+  const files = {
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    'xl/workbook.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Kehadiran" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
+    'xl/styles.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF2563EB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'),
+    'xl/worksheets/sheet1.xml': strToU8(worksheet),
+  };
+  return zipSync(files, { level: 6 });
+}
+
+export async function buildAttendancePdf(report, reportDate, branchName) {
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 12;
+  const columns = [
+    { title: 'Nama karyawan', width: 42, value: (item) => item.userName || '-' },
+    { title: 'Peran', width: 24, value: (item) => item.role || '-' },
+    { title: 'Cabang', width: 39, value: (item) => item.branchName || '-' },
+    { title: 'Status', width: 31, value: (item) => statusLabel(item.status) },
+    { title: 'Jam masuk', width: 20, value: (item) => formatAttendanceTime(item.checkInAt) || '-' },
+    { title: 'Jam pulang', width: 20, value: (item) => formatAttendanceTime(item.checkOutAt) || '-' },
+    {
+      title: 'Lokasi masuk',
+      width: pageWidth - (margin * 2) - 196,
+      value: (item) => (item.checkInMapsUrl || '-').replace(/([/?&=])/g, '$1 '),
+    },
+  ];
+  const reportCounts = report.reduce((counts, item) => {
+    counts[item.status] = (counts[item.status] || 0) + 1;
+    return counts;
+  }, {});
+  const reportRows = report.map((item) => columns.map(({ value }) => value(item)));
+  let y = margin;
+  let rowIndex = 0;
+
+  const drawTableHeader = () => {
+    let x = margin;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setFillColor(37, 99, 235);
+    pdf.setTextColor(255, 255, 255);
+    columns.forEach(({ title, width }) => {
+      pdf.rect(x, y, width, 9, 'F');
+      pdf.text(title, x + 2, y + 6);
+      x += width;
+    });
+    y += 9;
+  };
+
+  const startPage = (firstPage = false) => {
+    y = margin;
+    if (firstPage) {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(17);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text('Laporan Kehadiran', margin, y + 6);
+      y += 12;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(71, 85, 105);
+      pdf.text(`Tanggal: ${reportDate}   Cabang: ${branchName}`, margin, y + 3);
+      y += 7;
+      pdf.text(
+        `Total ${report.length}   Hadir ${reportCounts.present || 0}   Alfa ${reportCounts.absent || 0}   Izin ${reportCounts.excused || 0}`,
+        margin,
+        y + 3,
+      );
+      y += 6;
+    }
+    drawTableHeader();
+  };
+
+  startPage(true);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(7.5);
+  pdf.setTextColor(30, 41, 59);
+  reportRows.forEach((row) => {
+    const wrapped = row.map((value, index) => pdf.splitTextToSize(String(value), columns[index].width - 4));
+    const lineCount = Math.max(1, ...wrapped.map((lines) => lines.length));
+    const height = Math.max(9, lineCount * 3.8 + 4);
+    if (y + height > pageHeight - 13) {
+      pdf.addPage();
+      startPage();
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(30, 41, 59);
+    }
+    let x = margin;
+    columns.forEach(({ width }, index) => {
+      if (rowIndex % 2 === 1) {
+        pdf.setFillColor(243, 247, 252);
+        pdf.rect(x, y, width, height, 'F');
+      }
+      pdf.setDrawColor(219, 226, 236);
+      pdf.rect(x, y, width, height);
+      pdf.text(wrapped[index], x + 2, y + 4);
+      x += width;
+    });
+    y += height;
+    rowIndex += 1;
+  });
+
+  const totalPages = pdf.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page += 1) {
+    pdf.setPage(page);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`Halaman ${page} dari ${totalPages}`, pageWidth - margin, pageHeight - 6, { align: 'right' });
+  }
+  return new Uint8Array(pdf.output('arraybuffer'));
+}
+
+async function downloadAttendanceReport(report, reportDate, branchName, format) {
+  if (format === 'csv') {
+    downloadAttendanceFile(
+      new Blob([buildAttendanceCsv(report, reportDate)], { type: 'text/csv;charset=utf-8' }),
+      reportDate,
+      branchName,
+      'csv',
+    );
+    return;
+  }
+  if (format === 'xlsx') {
+    const bytes = await buildAttendanceXlsx(report, reportDate);
+    downloadAttendanceFile(
+      new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      reportDate,
+      branchName,
+      'xlsx',
+    );
+    return;
+  }
+  if (format === 'pdf') {
+    const bytes = await buildAttendancePdf(report, reportDate, branchName);
+    downloadAttendanceFile(new Blob([bytes], { type: 'application/pdf' }), reportDate, branchName, 'pdf');
+    return;
+  }
+  throw new Error('Format ekspor absensi tidak dikenali.');
 }
 
 function PhotoField({ label, onChange, required = true }) {
@@ -438,6 +655,7 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [exportingFormat, setExportingFormat] = useState('');
   const canViewReport = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN'].includes(role);
   const canManageSchedule = ['OWNER', 'HRD'].includes(role);
   const canReview = ['OWNER', 'SUPER ADMIN', 'HRD'].includes(role);
@@ -589,6 +807,20 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
   }, {}), [report]);
   const selectedBranchName = branches.find((branch) => branch.id === branchId)?.name || 'Semua cabang';
 
+  const exportReport = async (format) => {
+    setExportingFormat(format);
+    setError('');
+    setMessage('');
+    try {
+      await downloadAttendanceReport(report, reportDate, selectedBranchName, format);
+      setMessage(`Laporan kehadiran berhasil diekspor sebagai ${format.toUpperCase()}.`);
+    } catch (exportError) {
+      setError(exportError.message || 'Laporan kehadiran tidak dapat diekspor.');
+    } finally {
+      setExportingFormat('');
+    }
+  };
+
   if (!isAuthenticated) return <section className="content"><div className="page-heading"><div><div className="eyebrow">KARYAWAN <span>/</span> KEHADIRAN</div><h1>Absensi & perizinan</h1></div></div><div className="notice">Pratinjau saja. Masuk ke workspace untuk mencatat absensi dan melihat laporan yang tersimpan.</div></section>;
 
   return <section className="content attendance-workspace">
@@ -634,7 +866,15 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
       <div className="table-heading"><div><h2>Laporan kehadiran</h2><p>Data alfa dihitung dari jadwal dan toleransi jam kerja yang ditetapkan.</p></div><div className="attendance-report-filters">
         <label className="field"><span>Tanggal</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label>
         <label className="field"><span>Cabang</span><select onChange={(event) => setBranchId(event.target.value)} value={branchId}>{canSeeAllBranches && <option value="">Semua cabang</option>}{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-        <button className="button button-quiet" onClick={() => downloadAttendanceReport(report, reportDate, selectedBranchName)} type="button">Ekspor CSV</button>
+        <div className="attendance-export-actions" aria-label="Ekspor laporan kehadiran">
+          {['PDF', 'XLSX', 'CSV'].map((format) => <button
+            className="button button-quiet"
+            disabled={Boolean(exportingFormat)}
+            key={format}
+            onClick={() => void exportReport(format.toLowerCase())}
+            type="button"
+          >{exportingFormat === format.toLowerCase() ? 'Menyiapkan…' : `Ekspor ${format}`}</button>)}
+        </div>
       </div></div>
       <div className="attendance-counts">{[['present', 'Hadir'], ['absent', 'Alfa'], ['excused', 'Izin disetujui']].map(([key, label]) => <span key={key}>{label}: <strong>{reportCounts[key] || 0}</strong></span>)}</div>
       <div className="table-scroll"><table><thead><tr><th>NAMA</th><th>CABANG</th><th>STATUS</th><th>MASUK</th><th>BUKTI & LOKASI</th></tr></thead><tbody>

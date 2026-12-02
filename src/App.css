@@ -259,7 +259,9 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .spk-form .four-columns { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .spk-form .field { display: flex; min-width: 0; flex-direction: column; gap: 9px; color: #35463b; font-size: 13px; font-weight: 600; }
 .field i, .form-footer > span i { color: #d36a56; font-style: normal; }
-.field input, .field select, .table-tools input { width: 100%; height: 35px; min-width: 0; padding: 0 10px; border: 1px solid #e1e8e3; border-radius: 5px; outline: 0; color: #35463b; background: #fff; font-size: 10px; font-weight: 400; }
+.field input, .field select, .field textarea, .table-tools input { width: 100%; min-width: 0; padding: 0 10px; border: 1px solid #e1e8e3; border-radius: 5px; outline: 0; color: #35463b; background: #fff; font-size: 10px; font-weight: 400; }
+.field input, .field select, .table-tools input { height: 35px; }
+.field textarea { min-height: 76px; resize: vertical; padding-block: 9px; font-family: inherit; }
 .spk-form .field input, .spk-form .field select { height: 46px; padding: 0 12px; border-color: #dfe6e1; border-radius: 8px; font-size: 14px; }
 .spk-form .field input:read-only { color: #69766e; background: #f7f9f7; }
 .spk-radio-options { display: grid; gap: 10px; padding: 6px 0; }
@@ -696,6 +698,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .weekday-picker input { accent-color: var(--green); }
 .attendance-report-filters { display: flex; gap: 10px; }
 .attendance-report-filters .field { margin: 0; }
+.attendance-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .attendance-counts { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 20px 14px; color: var(--muted); font-size: 12px; }
 .attendance-counts strong { color: #23332d; }
 .attendance-proof { display: flex; align-items: center; gap: 8px; }
@@ -723,6 +726,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .attendance-request-submit > .button { margin: 0 14px 14px; }
   .attendance-report-filters { width: 100%; flex-direction: column; }
   .attendance-report-filters .field { width: 100%; }
+  .attendance-export-actions { width: 100%; }
+  .attendance-export-actions .button { flex: 1; }
+  .waybill-form-grid { grid-template-columns: minmax(0, 1fr); padding: 0 14px 14px; }
+  .waybill-form-wide { grid-column: auto; }
+  .waybill-editor-actions { align-items: stretch; flex-direction: column; padding: 14px; }
+  .waybill-editor-actions > .button, .waybill-approved-actions .button { width: 100%; }
+  .waybill-approved-actions { flex-direction: column; }
 }
 
 .auth-select {
@@ -1082,6 +1092,31 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .dealer-document-header > strong { color: #26352c; font-size: 16px; }
 .dealer-document-header h1 { margin: 12px 0 5px; color: #26352c; font-size: 18px; letter-spacing: .5px; }
 .dealer-document-header p { color: #56625a; font-size: 11px; }
+.waybill-print-document .dealer-document-header { padding: 8mm; border: 0; border-radius: 8px; color: #fff; background: linear-gradient(120deg, #0d584b, #1d7f91 58%, #3574b9); text-align: left; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.waybill-document-brand { display: flex; min-height: 15mm; align-items: center; gap: 12px; }
+.waybill-document-brand > img { width: 20mm; max-height: 16mm; object-fit: contain; }
+.waybill-document-brand > div { display: grid; gap: 3px; }
+.waybill-document-brand strong { color: #fff; font-size: 14px; }
+.waybill-document-brand span { color: #e8f4f4; font-size: 9px; }
+.waybill-print-document .dealer-document-header h1 { margin: 8mm 0 2mm; color: #fff; font-size: 22px; letter-spacing: 1.2px; }
+.waybill-print-document .dealer-document-header p { color: #e8f4f4; font-size: 10px; }
+.waybill-print-document .dealer-document-signatures { margin-top: 24mm; }
+.waybill-selector-card { padding: 18px 20px; }
+.waybill-selector-card .field { width: min(100%, 520px); margin: 0; }
+.waybill-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.waybill-editor-card { overflow: hidden; }
+.waybill-editor-card > .table-heading { align-items: center; }
+.waybill-editor-card .status-badge.status-approved { color: #17734d; background: #e8f6ee; }
+.waybill-editor-card .status-badge.status-pending { color: #926018; background: #fff4dc; }
+.waybill-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 0 20px 20px; }
+.waybill-form-grid .field { display: grid; align-content: start; gap: 7px; color: var(--ui-muted, #56645c); font-size: 11px; }
+.waybill-form-grid .field input, .waybill-form-grid .field select, .waybill-form-grid .field textarea { font-size: 12px; }
+.waybill-form-wide { grid-column: 1 / -1; }
+.waybill-rejection-note { margin: 0 20px 16px; padding: 10px 12px; border-radius: 7px; color: #8d3c3c; background: #fff1f0; font-size: 11px; }
+.waybill-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 20px; border-top: 1px solid var(--ui-border, #e6ece8); }
+.waybill-editor-actions > p { max-width: 600px; color: var(--ui-muted, #708078); font-size: 11px; line-height: 1.6; }
+.waybill-approved-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.waybill-preview-note { margin-top: 12px; color: var(--ui-muted, #77847c); font-size: 11px; }
 .dealer-document-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; margin: 20px 0; }
 .dealer-document-fields > div { display: grid; min-width: 0; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid #e4e8e4; }
 .dealer-document-fields dt { min-width: 0; color: #637067; font-size: 10px; overflow-wrap: anywhere; }
@@ -1336,6 +1371,9 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .spk-document-banner { margin-bottom: 8mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .spk-document-banner-image { max-height: 36mm; }
     .dealer-document-header h1 { font-size: 18pt; }
+    .waybill-print-document .dealer-document-header h1 { font-size: 22pt; }
+    .waybill-document-brand strong { font-size: 14pt; }
+    .waybill-document-brand span { font-size: 9pt; }
     .dealer-document-fields dt, .dealer-document-fields dd, .dealer-document-note, .dealer-document-signatures span, .dealer-document-signatures strong { font-size: 10pt; }
   }
 

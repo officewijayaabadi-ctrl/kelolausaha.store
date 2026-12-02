@@ -125,6 +125,51 @@ function validDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
+function normalizeWaybillDetails(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw invalid('Data surat jalan tidak valid.');
+  }
+  const fieldLimits = {
+    recipientName: 160,
+    recipientPhone: 30,
+    recipientAddress: 500,
+    deliveryDate: 10,
+    vehicleName: 200,
+    modelYear: 4,
+    color: 80,
+    frameNumber: 100,
+    engineNumber: 100,
+    notes: 500,
+  };
+  const details = {};
+  for (const [field, maxLength] of Object.entries(fieldLimits)) {
+    const value = input[field] === undefined || input[field] === null ? '' : input[field];
+    if (typeof value !== 'string' || value.length > maxLength) {
+      throw invalid(`Data ${field} surat jalan tidak valid.`);
+    }
+    details[field] = value.trim();
+  }
+  const requiredFields = [
+    'recipientName', 'recipientAddress', 'deliveryDate', 'vehicleName',
+    'color', 'frameNumber', 'engineNumber',
+  ];
+  if (requiredFields.some((field) => !details[field])) {
+    throw invalid('Lengkapi nama dan alamat penerima, tanggal, kendaraan, warna, nomor rangka, serta nomor mesin.');
+  }
+  if (!validDate(details.deliveryDate)) throw invalid('Tanggal surat jalan tidak valid.');
+  if (details.modelYear && !/^\d{4}$/.test(details.modelYear)) {
+    throw invalid('Tahun kendaraan harus terdiri dari empat angka.');
+  }
+  if (details.recipientPhone) {
+    const phoneDigits = details.recipientPhone.replace(/\D/g, '');
+    if (!/^[+0-9\s()-]+$/.test(details.recipientPhone)
+      || phoneDigits.length < 10 || phoneDigits.length > 15) {
+      throw invalid('Nomor telepon penerima tidak valid.');
+    }
+  }
+  return details;
+}
+
 function normalizeSpkLabel(value) {
   return String(value || '').toLowerCase().replace(/^honda\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
@@ -248,6 +293,7 @@ function shapeSpk(row) {
     year: row.modelYear || details.modelYear || '',
     frameNumber: row.frameNumber || details.frameNumber || '',
     engineNumber: row.engineNumber || details.engineNumber || '',
+    waybillDetails: details.waybillDetails || {},
     otrPrice: Number(details.otrPrice ?? row.otrPrice),
     customerNik: row.customerNik,
     branchId: row.branchId,
@@ -1109,6 +1155,7 @@ export function createDealerMotorRouter({
       mine: 'spkViewOwn',
       verify: 'spkVerify',
       approval: 'spkApprove',
+      waybillManage: 'waybillManage',
       waybillApproval: 'waybillApprove',
     }[scope];
     if (!requiredPermission) return res.status(400).json({ message: 'Filter SPK tidak valid.' });
@@ -1120,6 +1167,7 @@ export function createDealerMotorRouter({
       mine: 's.submitted_by = $2',
       verify: "s.status = 'SUBMITTED'",
       approval: "s.status = 'APPROVAL SVP'",
+      waybillManage: "s.status = 'DISETUJUI' AND s.unit_id IS NOT NULL AND ($2::boolean OR s.branch_id = $3)",
       waybillApproval: "s.waybill_status = 'PENDING_APPROVAL'",
     }[scope];
     try {
@@ -1133,6 +1181,13 @@ export function createDealerMotorRouter({
           return res.status(403).json({ message: 'Akun ini bukan verifikator default SPK.' });
         }
       }
+      const canViewAllBranches = req.user.permissions.includes('unitManage')
+        || req.user.permissions.includes('branchManage');
+      const queryValues = scope === 'mine'
+        ? [req.user.company_id, req.user.id]
+        : scope === 'waybillManage'
+          ? [req.user.company_id, canViewAllBranches, req.user.branch_id]
+          : [req.user.company_id];
       const result = await pool.query(
         `SELECT s.id, s.spk_number AS "spkNumber", s.customer_name AS "customerName",
                 s.customer_nik AS "customerNik",
@@ -1172,17 +1227,18 @@ export function createDealerMotorRouter({
          LEFT JOIN users driver ON driver.id = s.driver_id AND driver.company_id = s.company_id
          WHERE s.company_id = $1 AND ${scopeClause}
          ORDER BY s.created_at DESC LIMIT 1000`,
-        scope === 'mine' ? [req.user.company_id, req.user.id] : [req.user.company_id],
+        queryValues,
       );
       const spks = result.rows.map(shapeSpk);
       res.json({
-        spks: scope === 'waybillApproval'
+        spks: ['waybillApproval', 'waybillManage'].includes(scope)
           ? spks.map((spk) => ({
             ...spk,
             customerNik: '',
-            customerPhone: '',
-            customerAddress: '',
             details: {},
+            ...(scope === 'waybillApproval'
+              ? { customerPhone: '', customerAddress: '' }
+              : {}),
           }))
           : spks,
       });
@@ -2212,6 +2268,9 @@ export function createDealerMotorRouter({
     requirePermission('waybillManage'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });
       try {
+        const waybillDetails = req.body?.waybillDetails === undefined
+          ? null
+          : normalizeWaybillDetails(req.body.waybillDetails);
         const spk = await withTransaction(pool, async (client) => {
           const canViewAllBranches = req.user.permissions.includes('unitManage')
             || req.user.permissions.includes('branchManage');
@@ -2240,7 +2299,9 @@ export function createDealerMotorRouter({
           }
           const updated = await client.query(
             `UPDATE dealer_motor_spks
-             SET delivery_status = NULL, waybill_status = 'PENDING_APPROVAL',
+             SET details = CASE WHEN $4::jsonb IS NULL THEN COALESCE(details, '{}'::jsonb)
+                                ELSE jsonb_set(COALESCE(details, '{}'::jsonb), '{waybillDetails}', $4::jsonb, true) END,
+                 delivery_status = NULL, waybill_status = 'PENDING_APPROVAL',
                  waybill_number = COALESCE(waybill_number, 'SJ-' || substring(spk_number FROM 5)),
                  waybill_issued_at = now(), waybill_issued_by = $1,
                  waybill_approved_by = NULL, waybill_approved_at = NULL,
@@ -2253,11 +2314,56 @@ export function createDealerMotorRouter({
                        delivery_status AS "deliveryStatus",
                        waybill_number AS "waybillNumber",
                        waybill_issued_at AS "waybillIssuedAt",
-                       waybill_status AS "waybillStatus"`,
-            [req.user.id, req.params.id, req.user.company_id],
+                       waybill_status AS "waybillStatus",
+                       details -> 'waybillDetails' AS "waybillDetails"`,
+            [req.user.id, req.params.id, req.user.company_id, waybillDetails && JSON.stringify(waybillDetails)],
           );
           if (!updated.rowCount) throw invalid('SPK sudah berubah atau surat jalan telah dibuat.', 409);
           return { ...updated.rows[0], pdiStatus: row.pdiStatus };
+        });
+        res.json({ spk });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        next(error);
+      }
+    });
+
+  router.patch('/spks/:id/waybill', authenticate, requireTenant, requireActiveTenant,
+    requirePermission('waybillManage'), async (req, res, next) => {
+      if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'SPK tidak valid.' });
+      try {
+        const waybillDetails = normalizeWaybillDetails(req.body?.waybillDetails);
+        const spk = await withTransaction(pool, async (client) => {
+          const canViewAllBranches = req.user.permissions.includes('unitManage')
+            || req.user.permissions.includes('branchManage');
+          const current = await client.query(
+            `SELECT status, waybill_status AS "waybillStatus"
+             FROM dealer_motor_spks
+             WHERE id = $1 AND company_id = $2
+               AND ($3::boolean OR branch_id = $4)
+             FOR UPDATE`,
+            [req.params.id, req.user.company_id, canViewAllBranches, req.user.branch_id],
+          );
+          if (!current.rowCount) throw invalid('SPK tidak ditemukan atau di luar cabang Anda.', 404);
+          if (current.rows[0].status !== 'DISETUJUI'
+            || current.rows[0].waybillStatus !== 'PENDING_APPROVAL') {
+            throw invalid('Koreksi hanya dapat disimpan sebelum Surat Jalan disetujui ADH.', 409);
+          }
+          const updated = await client.query(
+            `UPDATE dealer_motor_spks
+             SET details = jsonb_set(COALESCE(details, '{}'::jsonb), '{waybillDetails}', $1::jsonb, true),
+                 updated_at = now()
+             WHERE id = $2 AND company_id = $3 AND waybill_status = 'PENDING_APPROVAL'
+             RETURNING id, spk_number AS "spkNumber", status,
+                       delivery_status AS "deliveryStatus",
+                       waybill_number AS "waybillNumber",
+                       waybill_issued_at AS "waybillIssuedAt",
+                       waybill_status AS "waybillStatus",
+                       details -> 'waybillDetails' AS "waybillDetails"`,
+            [JSON.stringify(waybillDetails), req.params.id, req.user.company_id],
+          );
+          if (!updated.rowCount) throw invalid('Status Surat Jalan sudah berubah.', 409);
+          return updated.rows[0];
         });
         res.json({ spk });
       } catch (error) {
@@ -2644,6 +2750,7 @@ export function createDealerMotorRouter({
                   s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
                   s.waybill_number AS "waybillNumber",
                   s.waybill_issued_at AS "waybillIssuedAt",
+                  s.details -> 'waybillDetails' AS "waybillDetails",
                   s.delivery_scheduled_at AS "deliveryScheduledAt",
                   s.created_at AS "createdAt", u.brand, u.model, u.specification,
                   u.model_year AS "modelYear", u.color,
