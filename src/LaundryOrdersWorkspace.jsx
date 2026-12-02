@@ -1,0 +1,190 @@
+import { useState } from 'react';
+import { industryWorkflows } from '../shared/industry-workflows.js';
+
+const laundryStatuses = industryWorkflows.laundry.statuses;
+const currency = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+});
+
+function normalizeWhatsAppNumber(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+function whatsAppUrl(order, workspaceName, includeReceipt = false) {
+  const phone = normalizeWhatsAppNumber(order.customerPhone);
+  if (phone.length < 10 || phone.length > 15) return '';
+  const statusLabel = laundryStatuses.find(([status]) => status === order.status)?.[1] || order.status;
+  const dueAt = order.details?.dueAt
+    ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' }).format(new Date(`${order.details.dueAt}T00:00:00`))
+    : '-';
+  const lines = includeReceipt
+    ? [
+      `NOTA PEMBAYARAN LAUNDRY`,
+      `No. Order: ${order.orderNumber}`,
+      `Pelanggan: ${order.customerName}`,
+      `Layanan:`,
+      ...(order.items || []).map((item) => `- ${item.name}: ${item.quantity} ${item.unit} x ${currency.format(item.unitPrice)} = ${currency.format(item.total)}`),
+      `Total: ${currency.format(order.total)}`,
+      `Status pembayaran: LUNAS`,
+      `Terima kasih telah menggunakan layanan ${workspaceName}.`,
+    ]
+    : [
+      `Halo ${order.customerName}, cucian Anda di ${workspaceName} ${order.status === 'received' ? 'telah kami terima' : `sekarang berstatus: ${statusLabel}`}.`,
+      `No. Order: ${order.orderNumber}`,
+      `Estimasi selesai: ${dueAt}`,
+      `Terima kasih.`,
+    ];
+  return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+function formatQuantity(quantity) {
+  return Number(quantity).toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+
+export default function LaundryOrdersWorkspace({
+  orders,
+  workspaceName,
+  notice,
+  busyOrderId,
+  onAdvanceStatus,
+  onRecordPayment,
+}) {
+  const [paymentDrafts, setPaymentDrafts] = useState({});
+  const [paymentMethods, setPaymentMethods] = useState({});
+
+  const submitPayment = (event, order) => {
+    event.preventDefault();
+    const amount = Number(paymentDrafts[order.id] || 0);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    onRecordPayment(order, amount, paymentMethods[order.id] || 'Tunai');
+  };
+
+  return (
+    <section className="content laundry-orders-page">
+      <header className="laundry-orders-hero">
+        <div>
+          <span className="laundry-orders-kicker">OPERASIONAL LAUNDRY</span>
+          <h1>Status cucian</h1>
+          <p>Kelola perjalanan cucian dari diterima hingga selesai, dan siapkan pembaruan untuk pelanggan.</p>
+        </div>
+        <div className="laundry-orders-summary">
+          <span>Pesanan aktif</span>
+          <strong>{orders.filter((order) => !['picked_up', 'cancelled'].includes(order.status)).length}</strong>
+        </div>
+      </header>
+
+      {notice && <div className="notice" role="status">{notice}</div>}
+
+      <div className="laundry-orders-list">
+        {orders.map((order) => {
+          const currentIndex = laundryStatuses.findIndex(([status]) => status === order.status);
+          const nextStatus = laundryStatuses[currentIndex + 1];
+          const totalPaid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+          const remaining = Math.max(0, Number(order.total) - totalPaid);
+          const isPaid = order.paymentStatus === 'paid' || remaining === 0;
+          const statusLabel = laundryStatuses[currentIndex]?.[1] || order.status;
+          const messageUrl = whatsAppUrl(order, workspaceName);
+          const receiptUrl = isPaid ? whatsAppUrl(order, workspaceName, true) : '';
+          const dueAt = order.details?.dueAt
+            ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(`${order.details.dueAt}T00:00:00`))
+            : 'Belum ditentukan';
+
+          return (
+            <article className="laundry-order-card" key={order.id}>
+              <div className="laundry-order-card-heading">
+                <div>
+                  <span className="laundry-order-number">{order.orderNumber}</span>
+                  <h2>{order.customerName}</h2>
+                  <p>{order.customerPhone || 'Nomor WhatsApp belum dicatat'} <span>·</span> Estimasi {dueAt}</p>
+                </div>
+                <span className={`laundry-status-badge status-${order.status}`}>{statusLabel}</span>
+              </div>
+
+              <ol aria-label={`Tahapan cucian ${order.orderNumber}`} className="laundry-progress">
+                {laundryStatuses.map(([status, label], index) => (
+                  <li className={index <= currentIndex ? 'complete' : ''} key={status}>
+                    <span>{index < currentIndex ? '✓' : index + 1}</span>
+                    <small>{label}</small>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="laundry-order-items">
+                {(order.items || []).map((item, index) => (
+                  <div className="laundry-order-item" key={`${item.productId || item.name}-${index}`}>
+                    <span><strong>{item.name}</strong><small>{formatQuantity(item.quantity)} {item.unit} × {currency.format(item.unitPrice)}</small></span>
+                    <strong>{currency.format(item.total)}</strong>
+                  </div>
+                ))}
+              </div>
+
+              <div className="laundry-order-total">
+                <span>Total cucian <strong>{currency.format(order.total)}</strong></span>
+                <span className={`laundry-payment-state ${isPaid ? 'paid' : ''}`}>{isPaid ? 'Lunas' : `Sisa ${currency.format(remaining)}`}</span>
+              </div>
+
+              {!isPaid && order.status !== 'cancelled' && (
+                <form className="laundry-payment-form" onSubmit={(event) => submitPayment(event, order)}>
+                  <label className="field">
+                    <span>Catat pembayaran</span>
+                    <input
+                      aria-label={`Jumlah pembayaran ${order.orderNumber}`}
+                      max={remaining}
+                      min="1"
+                      onChange={(event) => setPaymentDrafts((current) => ({ ...current, [order.id]: event.target.value }))}
+                      placeholder={String(remaining)}
+                      required
+                      type="number"
+                      value={paymentDrafts[order.id] || ''}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Metode</span>
+                    <select
+                      aria-label={`Metode pembayaran ${order.orderNumber}`}
+                      onChange={(event) => setPaymentMethods((current) => ({ ...current, [order.id]: event.target.value }))}
+                      value={paymentMethods[order.id] || 'Tunai'}
+                    >
+                      {['Tunai', 'Transfer', 'QRIS', 'Kartu'].map((method) => <option key={method}>{method}</option>)}
+                    </select>
+                  </label>
+                  <button className="button button-secondary" disabled={busyOrderId === order.id} type="submit">
+                    {busyOrderId === order.id ? 'Menyimpan…' : 'Simpan pembayaran'}
+                  </button>
+                </form>
+              )}
+
+              <footer className="laundry-order-actions">
+                {nextStatus && order.status !== 'cancelled' && (
+                  <button
+                    className="button button-primary"
+                    disabled={busyOrderId === order.id}
+                    onClick={() => onAdvanceStatus(order, nextStatus[0])}
+                    type="button"
+                  >
+                    {busyOrderId === order.id ? 'Memperbarui…' : `Lanjutkan: ${nextStatus[1]}`} <span>→</span>
+                  </button>
+                )}
+                {messageUrl && <a className="button button-quiet" href={messageUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Update status</a>}
+                {receiptUrl && <a className="button button-secondary" href={receiptUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Nota lunas</a>}
+              </footer>
+              <small className="laundry-manual-wa-note">WhatsApp membuka pesan siap-kirim. Staf perlu menekan Kirim di WhatsApp.</small>
+            </article>
+          );
+        })}
+        {!orders.length && (
+          <section className="laundry-orders-empty">
+            <span>✦</span>
+            <h2>Belum ada cucian masuk</h2>
+            <p>Pesanan dari kasir akan muncul di sini untuk diproses dan dipantau sampai selesai.</p>
+          </section>
+        )}
+      </div>
+    </section>
+  );
+}

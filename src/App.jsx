@@ -25,6 +25,7 @@ import {
 } from './themes.js';
 import DashboardThemeSettings from './DashboardThemeSettings.jsx';
 import IndustryDashboard from './IndustryDashboard.jsx';
+import LaundryOrdersWorkspace from './LaundryOrdersWorkspace.jsx';
 import { AttendanceWorkspace, BranchManagement } from './WorkspaceOperations.jsx';
 import {
   DealerMotorStockTransfers,
@@ -90,6 +91,7 @@ const roleMenus = {
     ['Kasir', '＋'],
     ['Daftar Harga', 'Rp'],
     ['Transaksi', '▤'],
+    ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
     ['Pesanan', '☷'],
@@ -111,6 +113,7 @@ const roleMenus = {
     ['Pengelolaan Akses', '♙'],
     ['Daftar Harga', 'Rp'],
     ['Transaksi', '▤'],
+    ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
     ['Pesanan', '☷'],
@@ -137,6 +140,7 @@ const roleMenus = {
     ['Kasir', '＋'],
     ['Daftar Harga', 'Rp'],
     ['Transaksi', '▤'],
+    ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
     ['Pesanan', '☷'],
@@ -160,6 +164,7 @@ const roleMenus = {
     ['Kasir', '＋'],
     ['Daftar Harga', 'Rp'],
     ['Transaksi', '▤'],
+    ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
     ['Pesanan', '☷'],
@@ -333,6 +338,7 @@ function menuPermission(label) {
   if (label === 'Kasir') return 'posAccess';
   if (label === 'Daftar Harga') return 'priceManage';
   if (label === 'Transaksi') return 'transactionsView';
+  if (label === 'Status Cucian') return 'transactionsView';
   if (label === 'Nota Digital') return 'receiptsView';
   if (['Menu Digital', 'Pesanan'].includes(label)) return 'posAccess';
   if (label === 'Aktivasi') return 'activationManage';
@@ -391,7 +397,7 @@ function getWorkspaceModulesForBusiness(businessType, configuredModules) {
 }
 
 const businessMenuLabels = {
-  laundry: { Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
+  laundry: { Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Status Cucian': 'Status Cucian & Pengambilan', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
   dealer_motor: {},
   retail: { Kasir: 'Kasir Toko', 'Daftar Harga': 'Produk & Harga', Transaksi: 'Transaksi Toko', 'Nota Digital': 'Nota Toko', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', Pesanan: 'Antrean Pesanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
@@ -589,6 +595,14 @@ function getNextSpkNumber(dateCode, items) {
 
 function getToday() {
   const date = new Date();
+  const month = `${date.getMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getDate()}`.padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function getDateAfterDays(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
   const month = `${date.getMonth() + 1}`.padStart(2, '0');
   const day = `${date.getDate()}`.padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
@@ -1532,6 +1546,12 @@ function App() {
     stockTracked: false,
   });
   const [cart, setCart] = useState([]);
+  const [selectedLaundryPackageId, setSelectedLaundryPackageId] = useState('');
+  const [laundryPackageQuantity, setLaundryPackageQuantity] = useState('1');
+  const [laundryDueDate, setLaundryDueDate] = useState(() => getDateAfterDays(1));
+  const [laundryOrders, setLaundryOrders] = useState([]);
+  const [laundryOrderBusyId, setLaundryOrderBusyId] = useState('');
+  const [laundryOrderSaving, setLaundryOrderSaving] = useState(false);
   const [posCustomer, setPosCustomer] = useState('');
   const [posWhatsApp, setPosWhatsApp] = useState('');
   const [posTableNumber, setPosTableNumber] = useState('');
@@ -1911,14 +1931,15 @@ function App() {
     }
   };
 
-  const addToCart = (priceItem) => {
+  const addToCart = (priceItem, quantity = 1) => {
+    if (!Number.isFinite(Number(quantity)) || Number(quantity) <= 0) return;
     setCart((current) => {
       const existing = current.find((item) => item.id === priceItem.id);
       return existing
         ? current.map((item) => item.id === priceItem.id
-          ? { ...item, quantity: item.quantity + 1 }
+          ? { ...item, quantity: item.quantity + Number(quantity) }
           : item)
-        : [...current, { ...priceItem, quantity: 1 }];
+        : [...current, { ...priceItem, quantity: Number(quantity) }];
     });
   };
 
@@ -1926,6 +1947,18 @@ function App() {
     setCart((current) => quantity <= 0
       ? current.filter((item) => item.id !== itemId)
       : current.map((item) => item.id === itemId ? { ...item, quantity } : item));
+  };
+
+  const addSelectedLaundryPackage = () => {
+    const selectedPackage = priceItems.find((item) => item.id === selectedLaundryPackageId)
+      || priceItems[0];
+    const quantity = Number(laundryPackageQuantity);
+    if (!selectedPackage || !Number.isFinite(quantity) || quantity <= 0) {
+      setNotice('Pilih paket laundry dan isi jumlah yang valid.');
+      return;
+    }
+    addToCart(selectedPackage, quantity);
+    setLaundryPackageQuantity('1');
   };
 
   const addPriceItem = async (event) => {
@@ -1976,7 +2009,7 @@ function App() {
     setNotice(`${newItem.name} berhasil ditambahkan ke daftar harga.`);
   };
 
-  const savePosTransaction = (event) => {
+  const savePosTransaction = async (event) => {
     event.preventDefault();
     if (cart.length === 0) {
       setNotice('Tambahkan minimal satu produk atau jasa ke transaksi.');
@@ -1988,6 +2021,159 @@ function App() {
       setNotice(`Stok ${insufficientItem.name} tidak mencukupi. Stok tersedia ${insufficientItem.stock} ${insufficientItem.unit}.`);
       return;
     }
+    if (businessType === 'laundry') {
+      const customerName = posCustomer.trim();
+      const amountToPay = Math.round(amountPaid);
+      const total = cart.reduce((sum, item) => sum + Math.round(item.price * item.quantity), 0);
+      if (!customerName || !posWhatsApp.trim()) {
+        setNotice('Nama dan nomor WhatsApp pelanggan wajib diisi untuk pesanan laundry.');
+        return;
+      }
+      if (!Number.isSafeInteger(amountPaid) || amountToPay < 0 || amountToPay > total) {
+        setNotice('Jumlah pembayaran harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
+        return;
+      }
+      if (!laundryDueDate) {
+        setNotice('Estimasi selesai cucian wajib ditentukan.');
+        return;
+      }
+
+      const pricingUnit = cart.every((item) => item.unit === 'kg') ? 'kg' : 'pcs';
+      const weight = cart
+        .filter((item) => item.unit === pricingUnit)
+        .reduce((sum, item) => sum + Number(item.quantity), 0);
+      const details = {
+        serviceName: cart.map((item) => item.name).join(', ').slice(0, 200),
+        pricingUnit,
+        weight,
+        dueAt: laundryDueDate,
+      };
+      setLaundryOrderSaving(true);
+      try {
+        let order;
+        if (isAuthenticated) {
+          const response = await fetch('/api/operations/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              customerName,
+              customerPhone: posWhatsApp.trim(),
+              items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
+              details,
+              initialPayment: amountToPay,
+              paymentMethod: amountToPay > 0 ? posPaymentMethod : undefined,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.message || 'Pesanan laundry tidak dapat disimpan.');
+          if (!result.order) throw new Error('Data pesanan laundry dari server tidak valid.');
+          order = result.order;
+        } else {
+          const dateCode = getToday().replaceAll('-', '');
+          const nextNumber = laundryOrders.filter((item) => item.orderNumber?.startsWith(`LDR-${dateCode}-`)).length + 1;
+          order = {
+            id: `demo-laundry-${Date.now()}`,
+            orderNumber: `LDR-${dateCode}-${`${nextNumber}`.padStart(4, '0')}`,
+            status: 'received',
+            paymentStatus: amountToPay === total ? 'paid' : amountToPay > 0 ? 'partial' : 'unpaid',
+            customerName,
+            customerPhone: posWhatsApp.trim(),
+            subtotal: total,
+            total,
+            details,
+            items: cart.map((item) => ({
+              productId: item.id,
+              name: item.name,
+              unit: item.unit,
+              quantity: item.quantity,
+              unitPrice: item.price,
+              total: Math.round(item.price * item.quantity),
+            })),
+            createdAt: new Date().toISOString(),
+          };
+        }
+
+        const orderItems = (Array.isArray(order.items) ? order.items : []).map((item) => ({
+          productId: item.productId || item.id,
+          name: item.name,
+          unit: item.unit,
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unitPrice ?? item.price),
+          total: Number(item.total ?? Math.round(Number(item.unitPrice ?? item.price) * Number(item.quantity))),
+        }));
+        const normalizedOrder = {
+          ...order,
+          id: order.id || `demo-laundry-${Date.now()}`,
+          orderNumber: order.orderNumber || order.order_number,
+          businessType: 'laundry',
+          status: order.status || 'received',
+          paymentStatus: order.paymentStatus || order.payment_status || 'unpaid',
+          customerName: order.customerName || customerName,
+          customerPhone: order.customerPhone || posWhatsApp.trim(),
+          subtotal: Number(order.subtotal ?? total),
+          total: Number(order.total ?? total),
+          details: order.details || details,
+          items: orderItems.length ? orderItems : cart.map((item) => ({
+            productId: item.id,
+            name: item.name,
+            unit: item.unit,
+            quantity: item.quantity,
+            unitPrice: item.price,
+            total: Math.round(item.price * item.quantity),
+          })),
+          payments: Array.isArray(order.payments)
+            ? order.payments
+            : amountToPay > 0
+              ? [{ amount: amountToPay, method: posPaymentMethod, paidAt: new Date().toISOString() }]
+              : [],
+          createdAt: order.createdAt || new Date().toISOString(),
+        };
+        const transaction = {
+          receiptNumber: normalizedOrder.orderNumber,
+          customer: normalizedOrder.customerName,
+          whatsapp: normalizedOrder.customerPhone,
+          items: normalizedOrder.items.map((item) => ({
+            id: item.productId || item.name,
+            name: item.name,
+            unit: item.unit,
+            quantity: item.quantity,
+            price: item.unitPrice,
+          })),
+          total: normalizedOrder.total,
+          amountPaid: amountToPay,
+          paymentMethod: posPaymentMethod,
+          paymentStatus: normalizedOrder.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS',
+          cashierName: activeUser.name,
+          createdAt: normalizedOrder.createdAt,
+        };
+        setLaundryOrders((current) => [normalizedOrder, ...current]);
+        setPosTransactions((current) => [transaction, ...current]);
+        setPriceItems((current) => current.map((item) => {
+          if (!item.stockTracked) return item;
+          const sold = cart.find((cartItem) => cartItem.id === item.id);
+          if (!sold) return item;
+          return {
+            ...item,
+            stock: Math.max(0, Number(item.stock) - Number(sold.quantity)),
+            stockOut: (Number(item.stockOut) || 0) + Number(sold.quantity),
+          };
+        }));
+        setCart([]);
+        setPosCustomer('');
+        setPosWhatsApp('');
+        setPosAmountPaid('');
+        setLaundryPackageQuantity('1');
+        setLaundryDueDate(getDateAfterDays(1));
+        setNotice(`${normalizedOrder.orderNumber} diterima. Tahap berikutnya: Proses cuci.`);
+        setActivePage('Status Cucian');
+      } catch (error) {
+        setNotice(error.message);
+      } finally {
+        setLaundryOrderSaving(false);
+      }
+      return;
+    }
+
     const dateCode = getToday().replaceAll('-', '');
     const prefix = `POS-${dateCode}-`;
     const nextNumber = posTransactions.reduce((highest, transaction) => {
@@ -2024,6 +2210,83 @@ function App() {
     setPosAmountPaid('');
     setNotice(`${transaction.receiptNumber} berhasil disimpan.`);
     setActivePage('Nota Digital');
+  };
+
+  const advanceLaundryOrder = async (order, status) => {
+    setLaundryOrderBusyId(order.id);
+    try {
+      let updatedOrder;
+      if (isAuthenticated) {
+        const response = await fetch(`/api/operations/orders/${order.id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Status cucian tidak dapat diperbarui.');
+        if (!result.order) throw new Error('Data status cucian dari server tidak valid.');
+        updatedOrder = { ...order, ...result.order };
+      } else {
+        updatedOrder = { ...order, status, updatedAt: new Date().toISOString() };
+      }
+      setLaundryOrders((current) => current.map((item) => item.id === order.id ? updatedOrder : item));
+      setNotice(`${order.orderNumber}: status diperbarui ke ${status}. Siapkan pesan WhatsApp untuk pelanggan.`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setLaundryOrderBusyId('');
+    }
+  };
+
+  const recordLaundryPayment = async (order, amount, method) => {
+    const paid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const remaining = Math.max(0, Number(order.total) - paid);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) {
+      setNotice('Jumlah pembayaran melebihi sisa tagihan atau tidak valid.');
+      return;
+    }
+    setLaundryOrderBusyId(order.id);
+    try {
+      let updatedOrder;
+      if (isAuthenticated) {
+        const response = await fetch(`/api/operations/orders/${order.id}/payments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount, method }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pembayaran tidak dapat disimpan.');
+        if (!result.order) throw new Error('Data pembayaran dari server tidak valid.');
+        updatedOrder = {
+          ...order,
+          ...result.order,
+          payments: [...(order.payments || []), { amount, method, paidAt: new Date().toISOString() }],
+        };
+      } else {
+        updatedOrder = {
+          ...order,
+          paymentStatus: paid + amount === Number(order.total) ? 'paid' : 'partial',
+          payments: [...(order.payments || []), { amount, method, paidAt: new Date().toISOString() }],
+        };
+      }
+      setLaundryOrders((current) => current.map((item) => item.id === order.id ? updatedOrder : item));
+      const newPaidTotal = paid + amount;
+      setPosTransactions((current) => current.map((transaction) => transaction.receiptNumber === order.orderNumber
+        ? {
+          ...transaction,
+          amountPaid: newPaidTotal,
+          paymentMethod: method,
+          paymentStatus: newPaidTotal >= Number(order.total) ? 'LUNAS' : 'BELUM LUNAS',
+        }
+        : transaction));
+      setNotice(newPaidTotal >= Number(order.total)
+        ? `${order.orderNumber} lunas. Nota siap dibagikan melalui WhatsApp.`
+        : `Pembayaran ${order.orderNumber} dicatat. Sisa tagihan ${rupiah(Number(order.total) - newPaidTotal)}.`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setLaundryOrderBusyId('');
+    }
   };
 
   const submitRestaurantOrder = (event) => {
@@ -3351,6 +3614,7 @@ function App() {
     setDealerMotorMovements([]);
     setSpks([]);
     setBusinessCustomers([]);
+    setLaundryOrders([]);
     setWorkspaceBranches([]);
     const businessName = result.business?.name || (user.role === 'PLATFORM_OWNER' ? 'KelolaUsaha.store' : workspaceName);
     const orderWorkspaceKey = result.business?.id || businessName;
@@ -3561,6 +3825,7 @@ function App() {
     Kasir: 'pos',
     'Daftar Harga': 'prices',
     Transaksi: 'transactions',
+    'Status Cucian': 'laundry_orders',
     'Nota Digital': 'digital_receipts',
     'Menu Digital': 'menu',
     Pesanan: 'orders',
@@ -3605,7 +3870,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -4289,6 +4554,9 @@ function App() {
         });
         if (!cancelled) {
           if (Array.isArray(result.customers)) setBusinessCustomers(result.customers);
+          if (Array.isArray(result.orders)) {
+            setLaundryOrders(result.orders.filter((order) => order.businessType === 'laundry'));
+          }
           setPriceItems(result.products.map((product) => ({
             id: product.id,
             name: product.name,
@@ -5664,8 +5932,17 @@ function App() {
               {!restaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>Pesanan dari Menu Digital akan muncul di antrean ini.</p><button className="button button-primary" onClick={() => openPage('Menu Digital')} type="button">Buka Menu Digital <span>→</span></button></section>}
             </div>
           </section>
+        ) : activePage === 'Status Cucian' && businessType === 'laundry' ? (
+          <LaundryOrdersWorkspace
+            orders={laundryOrders}
+            workspaceName={workspaceName}
+            notice={notice}
+            busyOrderId={laundryOrderBusyId}
+            onAdvanceStatus={advanceLaundryOrder}
+            onRecordPayment={recordLaundryPayment}
+          />
         ) : activePage === 'Kasir' ? (
-          <section className="content pos-page">
+          <section className="content pos-page" data-business-type={businessType}>
             <div className="page-heading">
               <div><div className="eyebrow">OPERASIONAL <span>/</span> POS</div><h1>Kasir</h1><p>Catat penjualan {businessTypes[businessType].label.toLowerCase()} dan siapkan nota untuk pelanggan.</p></div>
               <span className="pos-cashier">Kasir: {activeUser.name}</span>
@@ -5673,13 +5950,70 @@ function App() {
             {notice && <div className="notice" role="status">{notice}</div>}
             <div className="pos-layout">
               <section className="pos-catalog">
-                <div className="table-heading"><div><h2>Produk &amp; jasa</h2><p>Pilih item untuk menambahkannya ke transaksi</p></div></div>
-                <div className="pos-product-grid">
-                  {priceItems.map((item) => <button className="pos-product" key={item.id} onClick={() => addToCart(item)} type="button">
-                    <span className="pos-product-icon">＋</span><strong>{item.name}</strong><small>{rupiah(item.price)} / {item.unit}</small>
-                  </button>)}
-                  {priceItems.length === 0 && <p className="pos-empty">Belum ada harga. Tambahkan produk atau jasa melalui menu Daftar Harga.</p>}
-                </div>
+                {businessType === 'laundry' ? (
+                  <>
+                    <div className="table-heading"><div><span className="laundry-pos-eyebrow">LAYANAN LAUNDRY</span><h2>Pilih paket layanan</h2><p>Tentukan paket dan jumlah sebelum ditambahkan ke transaksi.</p></div></div>
+                    <div className="laundry-package-picker">
+                      {priceItems.length > 0 ? (
+                        <>
+                          <label className="field">
+                            <span>Paket laundry</span>
+                            <select
+                              aria-label="Pilih paket laundry"
+                              onChange={(event) => setSelectedLaundryPackageId(event.target.value)}
+                              value={priceItems.some((item) => item.id === selectedLaundryPackageId)
+                                ? selectedLaundryPackageId
+                                : priceItems[0].id}
+                            >
+                              {priceItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                          </label>
+                          {(() => {
+                            const selectedPackage = priceItems.find((item) => item.id === selectedLaundryPackageId)
+                              || priceItems[0];
+                            const isWeightBased = selectedPackage.unit === 'kg';
+                            const quantity = Number(laundryPackageQuantity) || 0;
+                            return (
+                              <>
+                                <div className="laundry-package-summary">
+                                  <span className="laundry-package-icon">✦</span>
+                                  <div><small>Harga per {selectedPackage.unit}</small><strong>{rupiah(selectedPackage.price)}</strong></div>
+                                  <div className="laundry-package-estimate"><small>Subtotal paket</small><strong>{rupiah(selectedPackage.price * quantity)}</strong></div>
+                                </div>
+                                <div className="laundry-package-actions">
+                                  <label className="field">
+                                    <span>Jumlah ({selectedPackage.unit})</span>
+                                    <input
+                                      aria-label="Jumlah paket laundry"
+                                      min={isWeightBased ? '0.1' : '1'}
+                                      onChange={(event) => setLaundryPackageQuantity(event.target.value)}
+                                      step={isWeightBased ? '0.1' : '1'}
+                                      type="number"
+                                      value={laundryPackageQuantity}
+                                    />
+                                  </label>
+                                  <button className="button button-primary" disabled={quantity <= 0} onClick={addSelectedLaundryPackage} type="button">
+                                    Tambah paket <span>＋</span>
+                                  </button>
+                                </div>
+                              </>
+                            );
+                          })()}
+                        </>
+                      ) : <p className="pos-empty">Paket belum tersedia. Tambahkan layanan melalui Daftar Harga.</p>}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="table-heading"><div><h2>Produk &amp; jasa</h2><p>Pilih item untuk menambahkannya ke transaksi</p></div></div>
+                    <div className="pos-product-grid">
+                      {priceItems.map((item) => <button className="pos-product" key={item.id} onClick={() => addToCart(item)} type="button">
+                        <span className="pos-product-icon">＋</span><strong>{item.name}</strong><small>{rupiah(item.price)} / {item.unit}</small>
+                      </button>)}
+                      {priceItems.length === 0 && <p className="pos-empty">Belum ada harga. Tambahkan produk atau jasa melalui menu Daftar Harga.</p>}
+                    </div>
+                  </>
+                )}
               </section>
               <form className="pos-cart" onSubmit={savePosTransaction}>
                 <div className="table-heading"><div><h2>Transaksi baru</h2><p>{cart.length} jenis item</p></div><button className="text-button" onClick={() => setCart([])} type="button">Kosongkan</button></div>
@@ -5695,14 +6029,15 @@ function App() {
                 <div className="pos-cart-items">
                   {cart.map((item) => <div className="pos-cart-row" key={item.id}>
                     <div><strong>{item.name}</strong><small>{rupiah(item.price)} / {item.unit}</small></div>
-                    <div className="pos-quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity - 1)} type="button">−</button><span>{item.quantity}</span><button aria-label={`Tambah ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity + 1)} type="button">+</button></div>
+                    <div className="pos-quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => updateCartQuantity(item.id, Number((item.quantity - (businessType === 'laundry' && item.unit === 'kg' ? 0.1 : 1)).toFixed(2)))} type="button">−</button><span>{item.quantity}</span><button aria-label={`Tambah ${item.name}`} onClick={() => updateCartQuantity(item.id, Number((item.quantity + (businessType === 'laundry' && item.unit === 'kg' ? 0.1 : 1)).toFixed(2)))} type="button">+</button></div>
                     <strong className="pos-line-total">{rupiah(item.price * item.quantity)}</strong>
                   </div>)}
                   {cart.length === 0 && <p className="pos-empty">Pilih produk atau jasa untuk mulai membuat transaksi.</p>}
                 </div>
                 <div className="pos-customer-fields">
-                  <label className="field"><span>Nama pelanggan</span><input onChange={(event) => setPosCustomer(event.target.value)} placeholder="Pelanggan umum" value={posCustomer} /></label>
+                  <label className="field"><span>Nama pelanggan</span><input onChange={(event) => setPosCustomer(event.target.value)} placeholder={businessType === 'laundry' ? 'Nama pelanggan' : 'Pelanggan umum'} required={businessType === 'laundry'} value={posCustomer} /></label>
                   <label className="field"><span>Nomor WhatsApp</span><input autoComplete="tel" onChange={(event) => setPosWhatsApp(event.target.value)} placeholder="08xxxxxxxxxx" required type="tel" value={posWhatsApp} /></label>
+                  {businessType === 'laundry' && <label className="field"><span>Estimasi cucian selesai</span><input aria-label="Estimasi cucian selesai" min={getToday()} onChange={(event) => setLaundryDueDate(event.target.value)} required type="date" value={laundryDueDate} /></label>}
                   <div className="form-grid two-columns">
                     <label className="field"><span>Metode pembayaran</span><select onChange={(event) => setPosPaymentMethod(event.target.value)} value={posPaymentMethod}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Kartu</option><option>Hutang</option></select></label>
                     <label className="field"><span>Jumlah dibayar</span><div className="input-prefix"><span>Rp</span><input aria-label="Jumlah dibayar" min="0" onChange={(event) => setPosAmountPaid(event.target.value)} placeholder="0" type="number" value={posAmountPaid} /></div></label>
@@ -5713,7 +6048,7 @@ function App() {
                   : <div className="notice" role="status">QRIS usaha belum diunggah. Minta Owner mengunggahnya melalui menu Profil Usaha.</div>)}
                 <div className="pos-total-row"><span>Total</span><strong>{rupiah(cartTotal)}</strong></div>
                 <div className="pos-total-row pos-change"><span>Kembalian</span><strong>{rupiah(changeDue)}</strong></div>
-                <button className="button button-primary pos-submit" disabled={!cart.length} type="submit">Simpan transaksi &amp; buat nota <span>→</span></button>
+                <button className="button button-primary pos-submit" disabled={!cart.length || laundryOrderSaving} type="submit">{laundryOrderSaving ? 'Menyimpan pesanan…' : 'Simpan transaksi & buat nota'} <span>→</span></button>
                 <small className="pos-demo-note">Data demo ini tersimpan sementara selama aplikasi dibuka.</small>
               </form>
             </div>

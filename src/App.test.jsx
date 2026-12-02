@@ -280,7 +280,7 @@ test('gives the dedicated PDI role inspection access without stock or sales perm
 });
 
 test('shows the read-only employee directory to HRD', async () => {
-  const fetchMock = vi.fn(async (url) => {
+  const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/auth/session') {
       return {
         ok: true,
@@ -496,8 +496,8 @@ test('opens the receipt studio for Owner and Super Admin and saves workspace pre
 });
 
 test('loads the Owner receipt settings in a cashier workspace without giving the cashier setup access', async () => {
-  let sessionRole = 'SALES';
-  const fetchMock = vi.fn(async (url) => {
+  const sessionRole = 'KASIR';
+  const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/auth/session') {
       return {
         ok: true,
@@ -515,7 +515,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
             id: 'laundry-business',
             name: 'LONDRI BERKAH ABADI',
             type: 'laundry',
-            modules: ['dashboard', 'products', 'prices', 'pos', 'transactions', 'digital_receipts', 'customers', 'employees'],
+            modules: ['dashboard', 'products', 'prices', 'pos', 'transactions', 'digital_receipts', 'customers', 'laundry_orders', 'employees'],
           },
         }),
       };
@@ -539,24 +539,77 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
         }),
       };
     }
+    if (url === '/api/operations/orders' && options.method === 'POST') {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          order: {
+            id: 'laundry-order-1',
+            orderNumber: 'LDR-20261202-0001',
+            status: 'received',
+            paymentStatus: 'paid',
+            customerName: 'Ayu',
+            customerPhone: '081234567890',
+            subtotal: 30000,
+            total: 30000,
+            details: JSON.parse(options.body).details,
+            items: [{
+              productId: 'wash-express',
+              name: 'Cuci komplit express',
+              unit: 'kg',
+              quantity: 2.5,
+              unitPrice: 12000,
+              total: 30000,
+            }],
+            createdAt: '2026-12-02T10:00:00.000Z',
+          },
+        }),
+      };
+    }
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
 
   render(<App />);
 
-  expect(await screen.findByText('SALES')).toBeDefined();
-  expect(screen.queryByRole('button', { name: 'Kasir' })).toBeNull();
-  sessionRole = 'KASIR';
-  fireEvent.focus(window);
   expect(await screen.findByText('KASIR')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Kasir' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Kasir Laundry/ }));
   expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih paket laundry' }), {
+    target: { value: 'wash-express' },
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah paket laundry' }), {
+    target: { value: '2.5' },
+  });
+  expect(screen.getAllByText(/30\.000/).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole('button', { name: /Tambah paket/ }));
+  expect(screen.getByText('2.5')).toBeDefined();
   expect(await screen.findByRole('region', { name: 'Pengaturan nota aktif' })).toBeDefined();
   expect(screen.getByText('Struk Thermal 58/80mm')).toBeDefined();
   expect(screen.getByText('Jl. Melati No. 18')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Pengaturan Nota' })).toBeNull();
   expect(fetchMock).toHaveBeenCalledWith('/api/workspace/theme');
+
+  fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Ayu' } });
+  fireEvent.change(screen.getByLabelText('Nomor WhatsApp'), { target: { value: '081234567890' } });
+  fireEvent.change(screen.getByLabelText('Jumlah dibayar'), { target: { value: '30000' } });
+  fireEvent.click(screen.getByRole('button', { name: /Simpan transaksi & buat nota/ }));
+  expect(await screen.findByRole('heading', { name: 'Status cucian' })).toBeDefined();
+  expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
+  expect(screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
+  const createOrderRequest = fetchMock.mock.calls.find(([url]) => url === '/api/operations/orders');
+  expect(JSON.parse(createOrderRequest[1].body)).toMatchObject({
+    customerName: 'Ayu',
+    customerPhone: '081234567890',
+    details: {
+      serviceName: 'Cuci komplit express',
+      pricingUnit: 'kg',
+      weight: 2.5,
+    },
+    initialPayment: 30000,
+  });
 });
 
 test('persists role changes and deactivation/reactivation of approved employees', async () => {
