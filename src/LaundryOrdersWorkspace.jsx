@@ -87,6 +87,8 @@ export default function LaundryOrdersWorkspace({
           const totalPaid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
           const remaining = Math.max(0, Number(order.total) - totalPaid);
           const isPaid = order.paymentStatus === 'paid' || remaining === 0;
+          const paymentWaitsForCompletion = order.paymentTiming === 'after_completion'
+            && !['ready', 'picked_up'].includes(order.status);
           const statusLabel = laundryStatuses[currentIndex]?.[1] || order.status;
           const messageUrl = whatsAppUrl(order, workspaceName);
           const receiptUrl = isPaid ? whatsAppUrl(order, workspaceName, true) : '';
@@ -128,7 +130,9 @@ export default function LaundryOrdersWorkspace({
                 <span className={`laundry-payment-state ${isPaid ? 'paid' : ''}`}>{isPaid ? 'Lunas' : `Sisa ${currency.format(remaining)}`}</span>
               </div>
 
-              {!isPaid && order.status !== 'cancelled' && (
+              {!isPaid && order.status !== 'cancelled' && (paymentWaitsForCompletion ? (
+                <p className="pos-empty">Pembayaran dapat dicatat setelah cucian berstatus siap diambil.</p>
+              ) : (
                 <form className="laundry-payment-form" onSubmit={(event) => submitPayment(event, order)}>
                   <label className="field">
                     <span>Catat pembayaran</span>
@@ -157,7 +161,7 @@ export default function LaundryOrdersWorkspace({
                     {busyOrderId === order.id ? 'Menyimpan…' : 'Simpan pembayaran'}
                   </button>
                 </form>
-              )}
+              ))}
 
               <footer className="laundry-order-actions">
                 {nextStatus && order.status !== 'cancelled' && (

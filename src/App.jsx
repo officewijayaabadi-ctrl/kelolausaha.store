@@ -1612,6 +1612,7 @@ function App() {
   const [selectedLaundryPackageId, setSelectedLaundryPackageId] = useState('');
   const [laundryPackageQuantity, setLaundryPackageQuantity] = useState('1');
   const [laundryDueDate, setLaundryDueDate] = useState(() => getDateAfterDays(1));
+  const [laundryPaymentTiming, setLaundryPaymentTiming] = useState('immediate');
   const [laundryOrders, setLaundryOrders] = useState([]);
   const [laundryOrderBusyId, setLaundryOrderBusyId] = useState('');
   const [laundryOrderSaving, setLaundryOrderSaving] = useState(false);
@@ -2086,7 +2087,7 @@ function App() {
     }
     if (businessType === 'laundry') {
       const customerName = posCustomer.trim();
-      const amountToPay = Math.round(amountPaid);
+      const amountToPay = laundryPaymentTiming === 'after_completion' ? 0 : Math.round(amountPaid);
       const total = cart.reduce((sum, item) => sum + Math.round(item.price * item.quantity), 0);
       if (!customerName || !posWhatsApp.trim()) {
         setNotice('Nama dan nomor WhatsApp pelanggan wajib diisi untuk pesanan laundry.');
@@ -2094,6 +2095,10 @@ function App() {
       }
       if (!Number.isSafeInteger(amountPaid) || amountToPay < 0 || amountToPay > total) {
         setNotice('Jumlah pembayaran harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
+        return;
+      }
+      if (laundryPaymentTiming === 'immediate' && amountToPay === 0) {
+        setNotice('Isi jumlah pembayaran sekarang atau pilih bayar setelah laundry selesai.');
         return;
       }
       if (!laundryDueDate) {
@@ -2123,6 +2128,7 @@ function App() {
               customerPhone: posWhatsApp.trim(),
               items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
               details,
+              paymentTiming: laundryPaymentTiming,
               initialPayment: amountToPay,
               paymentMethod: amountToPay > 0 ? posPaymentMethod : undefined,
             }),
@@ -2138,6 +2144,7 @@ function App() {
             id: `demo-laundry-${Date.now()}`,
             orderNumber: `LDR-${dateCode}-${`${nextNumber}`.padStart(4, '0')}`,
             status: 'received',
+            paymentTiming: laundryPaymentTiming,
             paymentStatus: amountToPay === total ? 'paid' : amountToPay > 0 ? 'partial' : 'unpaid',
             customerName,
             customerPhone: posWhatsApp.trim(),
@@ -2170,6 +2177,7 @@ function App() {
           orderNumber: order.orderNumber || order.order_number,
           businessType: 'laundry',
           status: order.status || 'received',
+          paymentTiming: order.paymentTiming || laundryPaymentTiming,
           paymentStatus: order.paymentStatus || order.payment_status || 'unpaid',
           customerName: order.customerName || customerName,
           customerPhone: order.customerPhone || posWhatsApp.trim(),
@@ -2225,9 +2233,12 @@ function App() {
         setPosCustomer('');
         setPosWhatsApp('');
         setPosAmountPaid('');
+        setLaundryPaymentTiming('immediate');
         setLaundryPackageQuantity('1');
         setLaundryDueDate(getDateAfterDays(1));
-        setNotice(`${normalizedOrder.orderNumber} diterima. Tahap berikutnya: Proses cuci.`);
+        setNotice(laundryPaymentTiming === 'after_completion'
+          ? `${normalizedOrder.orderNumber} diterima. Pembayaran dapat dicatat setelah cucian siap diambil.`
+          : `${normalizedOrder.orderNumber} diterima dan pembayaran dicatat. Tahap berikutnya: Proses cuci.`);
         setActivePage('Status Cucian');
       } catch (error) {
         setNotice(error.message);
@@ -6185,17 +6196,44 @@ function App() {
                   <label className="field"><span>Nama pelanggan</span><input onChange={(event) => setPosCustomer(event.target.value)} placeholder={businessType === 'laundry' ? 'Nama pelanggan' : 'Pelanggan umum'} required={businessType === 'laundry'} value={posCustomer} /></label>
                   <label className="field"><span>Nomor WhatsApp</span><input autoComplete="tel" onChange={(event) => setPosWhatsApp(event.target.value)} placeholder="08xxxxxxxxxx" required type="tel" value={posWhatsApp} /></label>
                   {businessType === 'laundry' && <label className="field"><span>Estimasi cucian selesai</span><input aria-label="Estimasi cucian selesai" min={getToday()} onChange={(event) => setLaundryDueDate(event.target.value)} required type="date" value={laundryDueDate} /></label>}
-                  <div className="form-grid two-columns">
-                    <label className="field"><span>Metode pembayaran</span><select onChange={(event) => setPosPaymentMethod(event.target.value)} value={posPaymentMethod}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Kartu</option><option>Hutang</option></select></label>
-                    <label className="field"><span>Jumlah dibayar</span><div className="input-prefix"><span>Rp</span><input aria-label="Jumlah dibayar" min="0" onChange={(event) => setPosAmountPaid(event.target.value)} placeholder="0" type="number" value={posAmountPaid} /></div></label>
-                  </div>
+                  {businessType === 'laundry' && (
+                    <label className="field">
+                      <span>Waktu pembayaran</span>
+                      <select
+                        aria-label="Waktu pembayaran laundry"
+                        onChange={(event) => {
+                          setLaundryPaymentTiming(event.target.value);
+                          setPosAmountPaid('');
+                        }}
+                        value={laundryPaymentTiming}
+                      >
+                        <option value="immediate">Lanjut ke pembayaran sekarang</option>
+                        <option value="after_completion">Bayar setelah laundry selesai</option>
+                      </select>
+                    </label>
+                  )}
+                  {businessType !== 'laundry' || laundryPaymentTiming === 'immediate' ? (
+                    <div className="form-grid two-columns">
+                      <label className="field"><span>Metode pembayaran</span><select onChange={(event) => setPosPaymentMethod(event.target.value)} value={posPaymentMethod}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Kartu</option><option>Hutang</option></select></label>
+                      <label className="field"><span>{businessType === 'laundry' ? 'Jumlah dibayar sekarang' : 'Jumlah dibayar'}</span><div className="input-prefix"><span>Rp</span><input aria-label={businessType === 'laundry' ? 'Jumlah dibayar sekarang' : 'Jumlah dibayar'} min="0" onChange={(event) => setPosAmountPaid(event.target.value)} placeholder="0" type="number" value={posAmountPaid} /></div></label>
+                    </div>
+                  ) : (
+                    <p className="pos-empty">Pembayaran dicatat setelah cucian berstatus siap diambil.</p>
+                  )}
                 </div>
-                {posPaymentMethod === 'QRIS' && (themeSettings.qrisUrl
+                {(businessType !== 'laundry' || laundryPaymentTiming === 'immediate') && posPaymentMethod === 'QRIS' && (themeSettings.qrisUrl
                   ? <div className="pos-qris-payment"><img alt={`QRIS pembayaran ${workspaceName}`} src={themeSettings.qrisUrl} /><div><strong>Scan QRIS {workspaceName}</strong><small>Pastikan jumlah pembayaran sesuai total transaksi {rupiah(cartTotal)}.</small></div></div>
                   : <div className="notice" role="status">QRIS usaha belum diunggah. Minta Owner mengunggahnya melalui menu Profil Usaha.</div>)}
                 <div className="pos-total-row"><span>Total</span><strong>{rupiah(cartTotal)}</strong></div>
                 <div className="pos-total-row pos-change"><span>Kembalian</span><strong>{rupiah(changeDue)}</strong></div>
-                <button className="button button-primary pos-submit" disabled={!cart.length || laundryOrderSaving} type="submit">{laundryOrderSaving ? 'Menyimpan pesanan…' : 'Simpan transaksi & buat nota'} <span>→</span></button>
+                <button className="button button-primary pos-submit" disabled={!cart.length || laundryOrderSaving} type="submit">
+                  {laundryOrderSaving
+                    ? 'Menyimpan pesanan…'
+                    : businessType === 'laundry'
+                      ? laundryPaymentTiming === 'immediate' ? 'Simpan pesanan & lanjut bayar' : 'Simpan pesanan, bayar setelah selesai'
+                      : 'Simpan transaksi & buat nota'}
+                  <span>→</span>
+                </button>
                 <small className="pos-demo-note">Data demo ini tersimpan sementara selama aplikasi dibuka.</small>
               </form>
             </div>

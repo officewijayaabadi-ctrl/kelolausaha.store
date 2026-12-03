@@ -72,3 +72,35 @@ test('records an outstanding payment for a laundry order', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
   expect(onRecordPayment).toHaveBeenCalledWith(unpaidOrder, 15000, 'Tunai');
 });
+
+test('holds deferred laundry payments until the order is ready for pickup', () => {
+  const deferredOrder = {
+    ...order,
+    paymentTiming: 'after_completion',
+    paymentStatus: 'unpaid',
+    payments: [],
+  };
+  const props = {
+    workspaceName: 'Laundry Contoh',
+    notice: '',
+    busyOrderId: '',
+    onAdvanceStatus: vi.fn(),
+    onRecordPayment: vi.fn(),
+  };
+
+  const { rerender } = render(<LaundryOrdersWorkspace orders={[deferredOrder]} {...props} />);
+  expect(screen.getByText('Pembayaran dapat dicatat setelah cucian berstatus siap diambil.')).toBeDefined();
+  expect(screen.queryByRole('spinbutton', {
+    name: `Jumlah pembayaran ${deferredOrder.orderNumber}`,
+  })).toBeNull();
+
+  rerender(
+    <LaundryOrdersWorkspace
+      orders={[{ ...deferredOrder, status: 'ready' }]}
+      {...props}
+    />,
+  );
+  expect(screen.getByRole('spinbutton', {
+    name: `Jumlah pembayaran ${deferredOrder.orderNumber}`,
+  })).toBeDefined();
+});

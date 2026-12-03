@@ -192,17 +192,22 @@ async function createOrder(client, { companyId, branchId, userId, businessType, 
     || discount > subtotal) throw invalid('Diskon, pajak, atau service charge tidak valid.');
   const total = subtotal - discount + tax + serviceCharge;
   if (!Number.isSafeInteger(total)) throw invalid('Total transaksi di luar batas yang diizinkan.');
+  const paymentTiming = businessType === 'laundry'
+    ? (body.paymentTiming ?? 'immediate')
+    : typeof body.paymentTiming === 'string' ? body.paymentTiming.slice(0, 40) : null;
+  if (businessType === 'laundry' && !['immediate', 'after_completion'].includes(paymentTiming)) {
+    throw invalid('Waktu pembayaran laundry tidak valid.');
+  }
   const customerId = await insertCustomer(client, companyId, customerName, customerPhone);
   const reference = orderNumber(businessType);
   const status = workflow.initialStatus;
-  const paymentTiming = typeof body.paymentTiming === 'string' ? body.paymentTiming.slice(0, 40) : null;
   const orderResult = await client.query(
     `INSERT INTO business_orders
        (company_id, branch_id, created_by, business_type, order_number, order_type, status,
         payment_timing, customer_id, customer_name, customer_phone, subtotal,
         discount, tax, service_charge, total, details)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-     RETURNING id, order_number, status, payment_status, total, created_at`,
+     RETURNING id, order_number, status, payment_status, payment_timing AS "paymentTiming", total, created_at`,
     [companyId, branchId, userId, businessType, reference, workflow.orderLabel, status,
       paymentTiming, customerId, customerName, customerPhone, subtotal,
       discount, tax, serviceCharge, total, JSON.stringify(details)],
@@ -229,6 +234,9 @@ async function createOrder(client, { companyId, branchId, userId, businessType, 
   if (!Number.isSafeInteger(initialPayment) || initialPayment < 0 || initialPayment > total) {
     throw invalid('Jumlah pembayaran awal tidak valid.');
   }
+  if (businessType === 'laundry' && paymentTiming === 'after_completion' && initialPayment > 0) {
+    throw invalid('Pembayaran pesanan laundry ini hanya dapat dicatat setelah cucian siap diambil.');
+  }
   if (initialPayment > 0) {
     if (!paymentMethods.has(body.paymentMethod)) throw invalid('Metode pembayaran tidak valid.');
     await client.query(
@@ -241,7 +249,7 @@ async function createOrder(client, { companyId, branchId, userId, businessType, 
       [initialPayment === total ? 'paid' : 'partial', order.id, companyId],
     );
   }
-  return { ...order, payment_status: initialPayment === 0 ? order.payment_status : initialPayment === total ? 'paid' : 'partial', subtotal, discount, tax, serviceCharge, details, items: lineItems.map((item) => ({
+  return { ...order, paymentTiming, payment_status: initialPayment === 0 ? order.payment_status : initialPayment === total ? 'paid' : 'partial', subtotal, discount, tax, serviceCharge, details, items: lineItems.map((item) => ({
     productId: item.product.id,
     name: item.product.name,
     unit: item.product.unit,
@@ -881,7 +889,8 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
       }
       const result = await withTransaction(pool, async (client) => {
         const orderResult = await client.query(
-          `SELECT id, total, payment_status, status FROM business_orders
+          `SELECT id, total, payment_status, status, business_type, payment_timing
+           FROM business_orders
            WHERE id = $1 AND company_id = $2
              AND ($3::uuid IS NULL OR branch_id = $3) FOR UPDATE`,
           [req.params.id, req.user.company_id, branchId],
@@ -890,6 +899,10 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
         const order = orderResult.rows[0];
         if (['cancelled', 'returned'].includes(order.status) || order.payment_status === 'refunded') {
           throw invalid('Pembayaran tidak dapat ditambahkan pada transaksi ini.');
+        }
+        if (order.business_type === 'laundry' && order.payment_timing === 'after_completion'
+          && !['ready', 'picked_up'].includes(order.status)) {
+          throw invalid('Pembayaran baru dapat dicatat setelah cucian siap diambil.');
         }
         const paidResult = await client.query(
           'SELECT COALESCE(sum(amount), 0)::bigint AS paid FROM business_payments WHERE order_id = $1 AND company_id = $2',

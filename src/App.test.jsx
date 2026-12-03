@@ -733,15 +733,19 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
       };
     }
     if (url === '/api/operations/orders' && options.method === 'POST') {
+      const request = JSON.parse(options.body);
       return {
         ok: true,
         status: 201,
         json: async () => ({
           order: {
-            id: 'laundry-order-1',
-            orderNumber: 'LDR-20261202-0001',
+            id: `laundry-order-${request.paymentTiming}`,
+            orderNumber: request.paymentTiming === 'after_completion'
+              ? 'LDR-20261202-0002'
+              : 'LDR-20261202-0001',
             status: 'received',
-            paymentStatus: 'paid',
+            paymentTiming: request.paymentTiming,
+            paymentStatus: request.initialPayment ? 'paid' : 'unpaid',
             customerName: 'Ayu',
             customerPhone: '081234567890',
             subtotal: 30000,
@@ -787,8 +791,8 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
 
   fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Ayu' } });
   fireEvent.change(screen.getByLabelText('Nomor WhatsApp'), { target: { value: '081234567890' } });
-  fireEvent.change(screen.getByLabelText('Jumlah dibayar'), { target: { value: '30000' } });
-  fireEvent.click(screen.getByRole('button', { name: /Simpan transaksi & buat nota/ }));
+  fireEvent.change(screen.getByLabelText('Jumlah dibayar sekarang'), { target: { value: '30000' } });
+  fireEvent.click(screen.getByRole('button', { name: /Simpan pesanan & lanjut bayar/ }));
   expect(await screen.findByRole('heading', { name: 'Status cucian' })).toBeDefined();
   expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
   expect(screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
@@ -801,7 +805,27 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
       pricingUnit: 'kg',
       weight: 2.5,
     },
+    paymentTiming: 'immediate',
     initialPayment: 30000,
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: /Kasir Laundry/ }));
+  expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: /Tambah paket/ }));
+  fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Ayu' } });
+  fireEvent.change(screen.getByLabelText('Nomor WhatsApp'), { target: { value: '081234567890' } });
+  fireEvent.change(screen.getByLabelText('Waktu pembayaran laundry'), {
+    target: { value: 'after_completion' },
+  });
+  expect(screen.queryByLabelText('Jumlah dibayar sekarang')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Simpan pesanan, bayar setelah selesai/ }));
+  expect(await screen.findByText('LDR-20261202-0002')).toBeDefined();
+  const deferredOrderRequest = fetchMock.mock.calls
+    .filter(([url]) => url === '/api/operations/orders')
+    .map(([, options]) => JSON.parse(options.body))[1];
+  expect(deferredOrderRequest).toMatchObject({
+    paymentTiming: 'after_completion',
+    initialPayment: 0,
   });
 });
 
