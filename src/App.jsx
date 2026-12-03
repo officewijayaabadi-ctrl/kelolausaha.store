@@ -34,6 +34,7 @@ import {
 } from './DealerMotorWorkspace.jsx';
 import UserManual from './UserManual.jsx';
 import { BusinessProfileSettings } from './BusinessProfileSettings.jsx';
+import WhatsAppSettings from './whatsapp/WhatsAppSettings.jsx';
 import {
   DealerCustomersPage,
   DealerSalesReportPage,
@@ -124,6 +125,7 @@ const roleMenus = {
     ['User Management', '♙'],
     ['Tampilan Dashboard', '⚙'],
     ['Pengaturan Nota', '▧'],
+    ['WhatsApp', '☏'],
   ],
   SVP: [
     ['Dashboard', '▦'],
@@ -346,6 +348,7 @@ function menuPermission(label) {
   if (label === 'Pusat Bantuan') return 'supportManage';
   if (['Tampilan Dashboard', 'Profil Usaha'].includes(label)) return 'themeManage';
   if (label === 'Pengaturan Nota') return 'themeManage';
+  if (label === 'WhatsApp') return 'themeManage';
   if (label === 'Absensi') return 'attendanceView';
   if (label === 'Cabang') return 'branchManage';
   return null;
@@ -3877,7 +3880,7 @@ function App() {
     { title: 'KARYAWAN', labels: ['Absensi'] },
     { title: 'LAPORAN', labels: ['Laporan Penjualan', 'Performance', 'Target'] },
     { title: 'PLATFORM', labels: ['Semua Usaha', 'Pusat Bantuan'] },
-    { title: 'PENGATURAN', labels: ['Profil Usaha', 'Struktur Workspace', 'Tampilan Dashboard', 'Pengaturan Nota'] },
+    { title: 'PENGATURAN', labels: ['Profil Usaha', 'Struktur Workspace', 'Tampilan Dashboard', 'Pengaturan Nota', 'WhatsApp'] },
   ].map((section) => ({
     ...section,
     items: menus.filter(([label]) => section.labels.includes(label)),
@@ -5730,6 +5733,14 @@ function App() {
             </div>
             <p className="billing-copyright">© 2026 KelolaUsaha.store. Data rekap hanya tersedia untuk Owner platform.</p>
           </section>
+        ) : activePage === 'WhatsApp' && activeUser.role === 'OWNER' ? (
+          <WhatsAppSettings
+            branches={workspaceBranches}
+            initialBranchId={activeUser.branchId
+              || activeUser.branch_id
+              || workspaceBranches.find((branch) => branch.isPrimary)?.id
+              || ''}
+          />
         ) : activePage === 'Profil Usaha' ? (
           <BusinessProfileSettings
             canEdit={['OWNER', 'SUPER ADMIN'].includes(activeUser.role)

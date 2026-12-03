@@ -29,6 +29,7 @@ import { createOperationsRouter, createPublicOperationsRouter } from './operatio
 import { addCalendarMonths, getBranchAddon, getPlan, plans, branchAddons, subscriptionStatus, trialEndsAt } from './plans.js';
 import { resolveTenantSlug, slugifyBusinessName, workspaceUrlFor } from './tenant-domain.js';
 import { createWorkspaceOperationsRouter } from './workspace-operations.js';
+import { createWhatsAppRouter } from './whatsapp/routes/index.js';
 import { processInboundSupportEmail } from './support-email.js';
 import { hashPassword, isValidPassword, verifyPassword } from './passwords.js';
 import {
@@ -542,6 +543,9 @@ app.use('/api/public', createPublicOperationsRouter({ pool }));
 app.use('/api/workspace/operations', createWorkspaceOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requireRole, upload,
   privateAttendanceDirectory, fileTypeFromBuffer,
+}));
+app.use('/api/whatsapp', createWhatsAppRouter({
+  pool, authenticate, requireTenant, requireActiveTenant, requireRole,
 }));
 
 app.post('/api/auth/login', requestOtpLimit, async (req, res, next) => {

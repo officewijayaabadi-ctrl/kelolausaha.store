@@ -1,0 +1,1 @@
+The router is mounted under `/api/whatsapp` from `server/index.js` and receives the existing `authenticate`, `requireTenant`, `requireActiveTenant`, `requireRole`, and `pool` dependencies. Connection-management routes are Owner-only and validate the selected branch against the authenticated company. Inbox and webhook routes are not implemented yet.
