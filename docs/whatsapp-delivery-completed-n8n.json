@@ -1,9 +1,9 @@
 {
-  "name": "KelolaUsaha - WhatsApp delivery completed (Evolution API)",
+  "name": "KelolaUsaha - WhatsApp notification (selected business types)",
   "nodes": [
     {
       "parameters": {
-        "content": "## WhatsApp sesudah serah-terima\n\nWebhook menerima `dealer.delivery.completed`, memeriksa `x-kelolausaha-token`, lalu mengirim pesan teks lewat Evolution API.\n\nAtur environment pada n8n:\n- `KU_N8N_WEBHOOK_TOKEN`: rahasia acak yang sama dengan pengirim webhook KelolaUsaha.\n- `EVOLUTION_API_URL`: URL dasar Evolution API yang dapat dijangkau dari n8n.\n- `EVOLUTION_API_KEY`: API key Evolution, simpan hanya di environment n8n.\n\nPayload body: `{ event, eventId, instanceName, business: { name }, customer: { name, phone }, delivery: { spkNumber, waybillNumber, vehicleName, deliveredAt } }`.\n\nAktifkan akses environment untuk expressions pada n8n self-hosted. Jangan letakkan token/API key pada payload atau workflow JSON.",
+        "content": "## Notifikasi WhatsApp untuk jenis usaha terpilih\n\nWebhook menerima `business.whatsapp.notification`, memeriksa token dan jenis usaha, lalu mengirim pesan teks lewat Evolution API. Jenis yang diizinkan: `laundry`, `retail`, `restaurant` (termasuk kafe), `salon` (termasuk barbershop), dan `services`.\n\nAtur environment pada n8n:\n- `KU_N8N_WEBHOOK_TOKEN`: rahasia acak yang hanya disimpan di n8n dan backend pengirim.\n- `EVOLUTION_API_URL`: URL dasar Evolution API yang dapat dijangkau dari n8n.\n- `EVOLUTION_API_KEY`: API key Evolution, simpan hanya di environment n8n.\n\nPayload body: `{ event, eventId, businessType, instanceName, business: { name }, customer: { phone }, message }`. Backend aplikasi belum mengirim event ini otomatis; webhook siap menerima pengirim yang dikonfigurasi.\n\nAktifkan akses environment untuk expressions pada n8n self-hosted. Jangan letakkan token/API key pada payload atau workflow JSON.",
         "height": 390,
         "width": 520
       },
@@ -19,12 +19,12 @@
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "kelolausaha/delivery-completed",
+        "path": "kelolausaha/whatsapp-notification",
         "responseMode": "responseNode",
         "options": {}
       },
       "id": "44bdd526-125d-49d5-8ccf-55424ea1e315",
-      "name": "Terima event pengiriman",
+      "name": "Terima notifikasi usaha",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.1,
       "position": [
@@ -77,10 +77,10 @@
     },
     {
       "parameters": {
-        "jsCode": "const request = $input.item.json.body ?? $input.item.json;\nif (request.event !== 'dealer.delivery.completed') {\n  throw new Error('Unsupported event type.');\n}\nconst required = [\n  request.eventId,\n  request.instanceName,\n  request.business?.name,\n  request.customer?.name,\n  request.customer?.phone,\n  request.delivery?.spkNumber,\n  request.delivery?.waybillNumber,\n  request.delivery?.vehicleName,\n];\nif (required.some((value) => typeof value !== 'string' || !value.trim())) {\n  throw new Error('Missing required delivery notification fields.');\n}\nlet phone = request.customer.phone.replace(/\\D/g, '');\nif (phone.startsWith('0')) phone = `62${phone.slice(1)}`;\nelse if (phone.startsWith('8')) phone = `62${phone}`;\nif (phone.length < 10 || phone.length > 15) {\n  throw new Error('Customer WhatsApp number is invalid.');\n}\nconst deliveredAt = request.delivery.deliveredAt\n  ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })\n    .format(new Date(request.delivery.deliveredAt))\n  : '';\nconst message = [\n  `Halo ${request.customer.name}, pengiriman kendaraan Anda telah selesai.`,\n  `Surat Jalan: ${request.delivery.waybillNumber}`,\n  `Nomor SPK: ${request.delivery.spkNumber}`,\n  `Kendaraan: ${request.delivery.vehicleName}`,\n  deliveredAt ? `Waktu serah-terima: ${deliveredAt}` : '',\n  `Terima kasih, ${request.business.name}.`,\n].filter(Boolean).join('\\n');\nreturn {\n  json: {\n    eventId: request.eventId,\n    instanceName: request.instanceName,\n    phone,\n    message,\n  },\n};"
+        "jsCode": "const request = $input.item.json.body ?? $input.item.json;\nconst supportedBusinessTypes = new Set(['laundry', 'retail', 'restaurant', 'salon', 'services']);\nif (request.event !== 'business.whatsapp.notification') {\n  throw new Error('Unsupported event type.');\n}\nif (!supportedBusinessTypes.has(request.businessType)) {\n  throw new Error('WhatsApp is not enabled for this business type.');\n}\nconst required = [request.eventId, request.instanceName, request.business?.name, request.customer?.phone, request.message];\nif (required.some((value) => typeof value !== 'string' || !value.trim())) {\n  throw new Error('Missing required WhatsApp notification fields.');\n}\nlet phone = request.customer.phone.replace(/\\D/g, '');\nif (phone.startsWith('0')) phone = '62' + phone.slice(1);\nelse if (phone.startsWith('8')) phone = '62' + phone;\nif (phone.length < 10 || phone.length > 15) {\n  throw new Error('Customer WhatsApp number is invalid.');\n}\nreturn {\n  json: {\n    eventId: request.eventId,\n    instanceName: request.instanceName,\n    phone,\n    message: request.message.trim(),\n  },\n};"
       },
       "id": "bf2b2ac7-c97f-4efb-8603-0f92572e5889",
-      "name": "Validasi & susun pesan",
+      "name": "Validasi tipe usaha & pesan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -120,7 +120,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { accepted: true, eventId: $('Validasi & susun pesan').item.json.eventId } }}",
+        "responseBody": "={{ { accepted: true, eventId: $('Validasi tipe usaha & pesan').item.json.eventId } }}",
         "options": {
           "responseCode": 200
         }
@@ -153,7 +153,7 @@
     }
   ],
   "connections": {
-    "Terima event pengiriman": {
+    "Terima notifikasi usaha": {
       "main": [
         [
           {
@@ -168,7 +168,7 @@
       "main": [
         [
           {
-            "node": "Validasi & susun pesan",
+            "node": "Validasi tipe usaha & pesan",
             "type": "main",
             "index": 0
           }
@@ -182,7 +182,7 @@
         ]
       ]
     },
-    "Validasi & susun pesan": {
+    "Validasi tipe usaha & pesan": {
       "main": [
         [
           {

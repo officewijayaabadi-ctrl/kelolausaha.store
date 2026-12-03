@@ -220,6 +220,18 @@ export const businessTypes = {
 
 export const businessTypeIds = new Set(Object.keys(businessTypes));
 
+export const whatsappBusinessTypeIds = new Set([
+  'laundry',
+  'retail',
+  'restaurant',
+  'salon',
+  'services',
+]);
+
+export function isWhatsAppAvailableForBusiness(businessType) {
+  return whatsappBusinessTypeIds.has(businessType);
+}
+
 const permissionBusinessModules = {
   dashboard: 'dashboard',
   spkCreate: 'sales_orders',

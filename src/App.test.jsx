@@ -1428,12 +1428,17 @@ test('applies the workspace receipt settings to its shareable image', () => {
 
 test('lets business Owners configure their own receipts without legacy theme permission', () => {
   const ownerMenus = getUserMenus({ role: 'OWNER', permissions: ['dashboard'] });
-  const ownerSettingsMenus = getUserMenus({ role: 'OWNER', permissions: ['dashboard', 'themeManage'] });
+  const owner = { role: 'OWNER', permissions: ['dashboard', 'themeManage'] };
+  const ownerSettingsMenus = getUserMenus(owner);
   const superAdminMenus = getUserMenus({ role: 'SUPER ADMIN', permissions: ['dashboard'] });
 
   expect(ownerMenus.some(([label]) => label === 'Pengaturan Nota')).toBe(true);
   expect(ownerSettingsMenus.some(([label]) => label === 'WhatsApp')).toBe(true);
   expect(superAdminMenus.some(([label]) => label === 'Pengaturan Nota')).toBe(true);
+  expect(getMenusForWorkspaceModules(owner, [], 'laundry')
+    .some(([label]) => label === 'WhatsApp')).toBe(true);
+  expect(getMenusForWorkspaceModules(owner, [], 'dealer_motor')
+    .some(([label]) => label === 'WhatsApp')).toBe(false);
 });
 
 test('creates and prints a motorcycle purchase receipt from submitted SPK data', async () => {

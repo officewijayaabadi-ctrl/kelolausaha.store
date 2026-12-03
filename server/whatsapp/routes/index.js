@@ -1,4 +1,5 @@
 import express from 'express';
+import { isWhatsAppAvailableForBusiness } from '../../../shared/business-modules.js';
 import { EvolutionClient } from '../providers/evolution-client.js';
 import { createWhatsAppInstance } from '../services/instance-service.js';
 
@@ -44,11 +45,21 @@ export function createWhatsAppRouter({
   evolutionClient,
 }) {
   const router = express.Router();
+  function requireSupportedBusinessType(req, res, next) {
+    if (!isWhatsAppAvailableForBusiness(req.user.business_type)) {
+      return res.status(403).json({
+        message: 'Integrasi WhatsApp hanya tersedia untuk Laundry, Retail, Restoran/Kafe, Salon/Barbershop, dan Jasa/Layanan.',
+      });
+    }
+    return next();
+  }
+
   const ownerAccess = [
     authenticate,
     requireTenant,
     requireActiveTenant,
     requireRole('OWNER'),
+    requireSupportedBusinessType,
   ];
 
   function getEvolutionClient() {

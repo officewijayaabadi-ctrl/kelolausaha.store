@@ -1,7 +1,26 @@
 import { describe, expect, test } from 'vitest';
-import { businessTypes, filterPermissionsForBusiness, isPermissionAvailableForBusiness } from './business-modules.js';
+import {
+  businessTypes,
+  filterPermissionsForBusiness,
+  isPermissionAvailableForBusiness,
+  isWhatsAppAvailableForBusiness,
+} from './business-modules.js';
 
 describe('business access permissions', () => {
+  test.each([
+    ['laundry', true],
+    ['retail', true],
+    ['restaurant', true],
+    ['salon', true],
+    ['services', true],
+    ['dealer_motor', false],
+    ['dealer_vehicle', false],
+    ['workshop', false],
+    ['printing', false],
+  ])('limits WhatsApp access for %s', (businessType, available) => {
+    expect(isWhatsAppAvailableForBusiness(businessType)).toBe(available);
+  });
+
   test('limits access options to modules enabled for the selected business', () => {
     expect(filterPermissionsForBusiness([
       'dashboard',

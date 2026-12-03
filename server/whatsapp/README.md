@@ -5,6 +5,7 @@ This module is designed for the existing Express + PostgreSQL application. Tenan
 ## Implemented
 
 - Owner-only branch connection settings and temporary QR display.
+- Access limited to Laundry, Retail, Restaurant/Cafe, Salon/Barbershop, and Services business types in both the UI and API.
 - Authenticated instance creation, status checks, and removal.
 - Evolution API client with a server-only API key.
 - A PostgreSQL trigger limiting each branch to two non-deleted instances.

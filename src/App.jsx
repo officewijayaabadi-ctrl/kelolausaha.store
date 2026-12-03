@@ -7,6 +7,7 @@ import { plans as activationPlans } from '../shared/plans.js';
 import {
   businessTypes,
   filterPermissionsForBusiness,
+  isWhatsAppAvailableForBusiness,
   isPermissionAvailableForBusiness,
 } from '../shared/business-modules.js';
 import { dealerSalesRoles, isDealerSalesRole } from '../shared/dealer-sales-roles.js';
@@ -429,9 +430,10 @@ const menuModules = {
   Dokumen: 'sales_orders',
 };
 
-export function getMenusForWorkspaceModules(user, workspaceModules) {
+export function getMenusForWorkspaceModules(user, workspaceModules, businessType) {
   return getUserMenus(user).filter(([label]) => (
-    !menuModules[label] || workspaceModules.includes(menuModules[label])
+    (label !== 'WhatsApp' || isWhatsAppAvailableForBusiness(businessType))
+    && (!menuModules[label] || workspaceModules.includes(menuModules[label]))
   ));
 }
 
@@ -3918,7 +3920,7 @@ function App() {
   const priorityPdiCount = dealerMotorUnits.filter((unit) => (
     unit.spkNumber && unit.pdiStatus !== 'completed'
   )).length;
-  const menus = getMenusForWorkspaceModules(activeUser, workspaceModules).filter(([label]) => (
+  const menus = getMenusForWorkspaceModules(activeUser, workspaceModules, businessType).filter(([label]) => (
     (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
     && (label !== 'Verifikasi SPK' || canVerifySpk)
     && (label !== 'Pesanan' || businessType === 'restaurant')
@@ -5791,7 +5793,8 @@ function App() {
             </div>
             <p className="billing-copyright">© 2026 KelolaUsaha.store. Data rekap hanya tersedia untuk Owner platform.</p>
           </section>
-        ) : activePage === 'WhatsApp' && activeUser.role === 'OWNER' ? (
+        ) : activePage === 'WhatsApp' && activeUser.role === 'OWNER'
+          && isWhatsAppAvailableForBusiness(businessType) ? (
           <WhatsAppSettings
             branches={workspaceBranches}
             initialBranchId={activeUser.branchId

@@ -28,11 +28,16 @@ afterEach(async () => {
   })));
 });
 
-async function startRouter({ pool, provider, role = 'OWNER' }) {
+async function startRouter({ pool, provider, role = 'OWNER', businessType = 'laundry' }) {
   const app = express();
   app.use(express.json());
   const authenticate = (req, res, next) => {
-    req.user = { id: '7a000000-0000-4000-8000-000000000004', company_id: companyId, role };
+    req.user = {
+      id: '7a000000-0000-4000-8000-000000000004',
+      company_id: companyId,
+      role,
+      business_type: businessType,
+    };
     next();
   };
   const requireTenant = (req, res, next) => (req.user.company_id
@@ -155,4 +160,18 @@ test('only allows the owner role to manage WhatsApp connections', async () => {
 
   expect(response.status).toBe(403);
   expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('rejects WhatsApp connections for business types outside the supported list', async () => {
+  const pool = { query: vi.fn() };
+  const provider = { getQr: vi.fn() };
+  const baseUrl = await startRouter({ pool, provider, businessType: 'dealer_motor' });
+
+  const response = await fetch(`${baseUrl}/instances?branchId=${branchId}`);
+  const result = await response.json();
+
+  expect(response.status).toBe(403);
+  expect(result.message).toMatch(/hanya tersedia untuk Laundry/);
+  expect(pool.query).not.toHaveBeenCalled();
+  expect(provider.getQr).not.toHaveBeenCalled();
 });
