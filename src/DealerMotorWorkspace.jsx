@@ -396,6 +396,7 @@ export function DealerMotorWorkspace({
   const [pdiNotes, setPdiNotes] = useState({});
   const [pdiIdentifiers, setPdiIdentifiers] = useState({});
   const [pdiChecklistDrafts, setPdiChecklistDrafts] = useState({});
+  const [pdiExpandedUnitId, setPdiExpandedUnitId] = useState('');
   const [pdiError, setPdiError] = useState('');
   const [pdiSavingId, setPdiSavingId] = useState('');
   const [stockSearch, setStockSearch] = useState('');
@@ -1028,84 +1029,23 @@ export function DealerMotorWorkspace({
               : (unit.pdiStatus || 'pending') === 'pending' && <button
                 className="button button-quiet"
                 disabled={pdiSavingId === unit.id}
-                onClick={() => updatePdiStatus(null, unit, 'start')}
+                onClick={() => {
+                  setPdiExpandedUnitId(unit.id);
+                  updatePdiStatus(null, unit, 'start');
+                }}
                 type="button"
               >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Mulai inspeksi'}</button>}
-            {canInspectChecklist && <form
-              className="pdi-action"
-              onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}
-            >
-              {unit.pdiStatus === 'in_progress' && <>
-                <label className="field"><span>Verifikasi nomor rangka <i>*</i></span>
-                  <input
-                    autoComplete="off"
-                    maxLength="80"
-                    onChange={(event) => setPdiIdentifiers((current) => ({
-                      ...current,
-                      [unit.id]: { ...current[unit.id], frameNumber: event.target.value },
-                    }))}
-                    required
-                    value={pdiIdentifiers[unit.id]?.frameNumber ?? unit.frameNumber ?? ''}
-                  />
-                </label>
-                <label className="field"><span>Verifikasi nomor mesin <i>*</i></span>
-                  <input
-                    autoComplete="off"
-                    maxLength="80"
-                    onChange={(event) => setPdiIdentifiers((current) => ({
-                      ...current,
-                      [unit.id]: { ...current[unit.id], engineNumber: event.target.value },
-                    }))}
-                    required
-                    value={pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? ''}
-                  />
-                </label>
-              </>}
-              <fieldset className="pdi-checklist">
-                <legend>Kelengkapan Surat Jalan</legend>
-                {WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => (
-                  <label className="pdi-checklist-row" key={item.id}>
-                    <span>{item.label} <small>({item.quantity})</small></span>
-                    <select
-                      aria-label={`${item.label} PDI ${unit.model}`}
-                      onChange={(event) => setPdiChecklistDrafts((current) => ({
-                        ...current,
-                        [unit.id]: {
-                          ...(current[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist)),
-                          [item.id]: event.target.value,
-                        },
-                      }))}
-                      required
-                      value={checklistAnswers[item.id]}
-                    >
-                      <option value="">Pilih</option>
-                      <option value="yes">Ya</option>
-                      <option value="no">Tidak</option>
-                    </select>
-                  </label>
-                ))}
-              </fieldset>
-              <label className="field"><span>Keterangan PDI</span>
-                <textarea
-                  aria-label={`Catatan PDI ${unit.model}`}
-                  maxLength="500"
-                  onChange={(event) => setPdiNotes((current) => ({ ...current, [unit.id]: event.target.value }))}
-                  placeholder="Catatan pemeriksaan atau perbaikan"
-                  value={pdiNotes[unit.id] || ''}
-                />
-              </label>
-              <button
-                className="button button-quiet"
-                disabled={pdiSavingId === unit.id}
-                onClick={() => updatePdiStatus(null, unit, 'save_checklist')}
-                type="button"
-              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Simpan checklist'}</button>
-              {unit.pdiStatus === 'in_progress' && <button
-                className="button button-primary"
-                disabled={pdiSavingId === unit.id || !checklistComplete}
-                type="submit"
-              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Selesaikan PDI'}</button>}
-            </form>}
+            {canInspectChecklist && <button
+              aria-controls={`pdi-detail-${unit.id}`}
+              aria-expanded={pdiExpandedUnitId === unit.id}
+              className="button button-secondary pdi-open-button"
+              onClick={() => setPdiExpandedUnitId((current) => (
+                current === unit.id ? '' : unit.id
+              ))}
+              type="button"
+            >{pdiExpandedUnitId === unit.id
+              ? 'Tutup checklist'
+              : unit.pdiStatus === 'completed' ? 'Lihat checklist' : 'Isi checklist'}</button>}
           </td>}
           {canManage && !pdiOnly && <td>
             {!unit.frameNumber || !unit.engineNumber
@@ -1116,6 +1056,98 @@ export function DealerMotorWorkspace({
               : '—'}
           </td>}
         </tr>
+        {pdiExpandedUnitId === unit.id && canInspectChecklist && <tr className="pdi-detail-row">
+          <td colSpan={unitColumnCount}>
+            <section aria-label={`Pemeriksaan PDI ${unit.model || ''}`} className="pdi-detail-panel" id={`pdi-detail-${unit.id}`}>
+              <div className="pdi-detail-heading">
+                <div>
+                  <h3>Checklist PDI dan verifikasi unit</h3>
+                  <p>{unit.brand} {unit.model} {unit.specification} · No. Surat Jalan {unit.waybillNumber}</p>
+                </div>
+                <button
+                  aria-label="Tutup checklist PDI"
+                  className="button button-quiet"
+                  onClick={() => setPdiExpandedUnitId('')}
+                  type="button"
+                >Tutup</button>
+              </div>
+              <form className="pdi-action pdi-detail-form" onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}>
+                {unit.pdiStatus === 'in_progress' && <>
+                  <label className="field"><span>Verifikasi nomor rangka <i>*</i></span>
+                    <input
+                      autoComplete="off"
+                      maxLength="80"
+                      onChange={(event) => setPdiIdentifiers((current) => ({
+                        ...current,
+                        [unit.id]: { ...current[unit.id], frameNumber: event.target.value },
+                      }))}
+                      required
+                      value={pdiIdentifiers[unit.id]?.frameNumber ?? unit.frameNumber ?? ''}
+                    />
+                  </label>
+                  <label className="field"><span>Verifikasi nomor mesin <i>*</i></span>
+                    <input
+                      autoComplete="off"
+                      maxLength="80"
+                      onChange={(event) => setPdiIdentifiers((current) => ({
+                        ...current,
+                        [unit.id]: { ...current[unit.id], engineNumber: event.target.value },
+                      }))}
+                      required
+                      value={pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? ''}
+                    />
+                  </label>
+                </>}
+                <fieldset className="pdi-checklist">
+                  <legend>Kelengkapan Surat Jalan</legend>
+                  {WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => (
+                    <label className="pdi-checklist-row" key={item.id}>
+                      <span>{item.label} <small>({item.quantity})</small></span>
+                      <select
+                        aria-label={`${item.label} PDI ${unit.model}`}
+                        onChange={(event) => setPdiChecklistDrafts((current) => ({
+                          ...current,
+                          [unit.id]: {
+                            ...(current[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist)),
+                            [item.id]: event.target.value,
+                          },
+                        }))}
+                        required
+                        value={checklistAnswers[item.id]}
+                      >
+                        <option value="">Pilih</option>
+                        <option value="yes">Ya</option>
+                        <option value="no">Tidak</option>
+                      </select>
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="field pdi-note-field"><span>Keterangan PDI</span>
+                  <textarea
+                    aria-label={`Catatan PDI ${unit.model}`}
+                    maxLength="500"
+                    onChange={(event) => setPdiNotes((current) => ({ ...current, [unit.id]: event.target.value }))}
+                    placeholder="Catatan pemeriksaan atau perbaikan"
+                    value={pdiNotes[unit.id] || ''}
+                  />
+                </label>
+                <div className="pdi-detail-actions">
+                  <button
+                    className="button button-quiet"
+                    disabled={pdiSavingId === unit.id}
+                    onClick={() => updatePdiStatus(null, unit, 'save_checklist')}
+                    type="button"
+                  >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Simpan checklist'}</button>
+                  {unit.pdiStatus === 'in_progress' && <button
+                    className="button button-primary"
+                    disabled={pdiSavingId === unit.id || !checklistComplete}
+                    type="submit"
+                  >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Selesaikan PDI'}</button>}
+                </div>
+              </form>
+            </section>
+          </td>
+        </tr>}
         {identityUnitId === unit.id && (!unit.frameNumber || !unit.engineNumber) && <tr>
           <td colSpan={unitColumnCount}><form className="form-grid four-columns" onSubmit={(event) => completeUnitInspection(event, unit)}>
             <label className="field"><span>Nomor rangka <i>*</i></span><input autoComplete="off" maxLength="80" onChange={(event) => setIdentityDraft((current) => ({ ...current, frameNumber: event.target.value }))} required value={identityDraft.frameNumber} /></label>
