@@ -1001,7 +1001,9 @@ test('reassigns a waybill SPK to a matching available stock unit and updates its
   const updateWaybillSpk = client.query.mock.calls.find(([sql]) => (
     sql.includes('SET unit_id = $1')
   ));
-  expect(updateWaybillSpk[0]).toContain("jsonb_set(details, '{waybillDetails}'");
+  expect(updateWaybillSpk[0]).toContain("jsonb_set");
+  expect(updateWaybillSpk[0]).toContain("WHEN COALESCE(details, '{}'::jsonb) ? 'waybillDetails'");
+  expect(updateWaybillSpk[0]).toContain("ELSE $2::jsonb");
 });
 
 test('locks stock reassignment once ADH has approved the waybill', async () => {

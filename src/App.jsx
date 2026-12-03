@@ -3125,6 +3125,14 @@ function App() {
             frameNumber: unit.frameNumber,
             engineNumber: unit.engineNumber,
             pdiStatus: unit.pdiStatus,
+            waybillDetails: {
+              ...(item.waybillDetails || {}),
+              vehicleName: [unit.brand, unit.model, unit.specification].filter(Boolean).join(' '),
+              modelYear: String(unit.modelYear || ''),
+              color: unit.color,
+              frameNumber: unit.frameNumber,
+              engineNumber: unit.engineNumber,
+            },
           }
           : item
       )));

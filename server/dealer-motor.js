@@ -2413,10 +2413,15 @@ export function createDealerMotorRouter({
           const movedSpk = await client.query(
             `UPDATE dealer_motor_spks
              SET unit_id = $1,
-                 details = CASE WHEN details ? 'waybillDetails' THEN
-                   jsonb_set(details, '{waybillDetails}',
-                     (details->'waybillDetails') || $2::jsonb, true)
-                   ELSE details END,
+                 details = jsonb_set(
+                   COALESCE(details, '{}'::jsonb),
+                   '{waybillDetails}',
+                   CASE WHEN COALESCE(details, '{}'::jsonb) ? 'waybillDetails'
+                     THEN (COALESCE(details, '{}'::jsonb)->'waybillDetails') || $2::jsonb
+                     ELSE $2::jsonb
+                   END,
+                   true
+                 ),
                  updated_at = now()
              WHERE id = $3 AND company_id = $4 AND unit_id = $5
                AND waybill_status IS DISTINCT FROM 'APPROVED'
