@@ -1,0 +1,217 @@
+{
+  "name": "KelolaUsaha - WhatsApp delivery completed (Evolution API)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WhatsApp sesudah serah-terima\n\nWebhook menerima `dealer.delivery.completed`, memeriksa `x-kelolausaha-token`, lalu mengirim pesan teks lewat Evolution API.\n\nAtur environment pada n8n:\n- `KU_N8N_WEBHOOK_TOKEN`: rahasia acak yang sama dengan pengirim webhook KelolaUsaha.\n- `EVOLUTION_API_URL`: URL dasar Evolution API yang dapat dijangkau dari n8n.\n- `EVOLUTION_API_KEY`: API key Evolution, simpan hanya di environment n8n.\n\nPayload body: `{ event, eventId, instanceName, business: { name }, customer: { name, phone }, delivery: { spkNumber, waybillNumber, vehicleName, deliveredAt } }`.\n\nAktifkan akses environment untuk expressions pada n8n self-hosted. Jangan letakkan token/API key pada payload atau workflow JSON.",
+        "height": 390,
+        "width": 520
+      },
+      "id": "e8c2f542-00e4-4d7b-b627-0b7060c0ec9d",
+      "name": "Setup & payload",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kelolausaha/delivery-completed",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "44bdd526-125d-49d5-8ccf-55424ea1e315",
+      "name": "Terima event pengiriman",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -360,
+        0
+      ],
+      "webhookId": "abef9bce-7685-4e31-b96c-6e8ca122ed32"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "69acdcf1-750c-4c43-86cc-37eb6c004195",
+              "leftValue": "={{$json.headers['x-kelolausaha-token']}}",
+              "rightValue": "={{$env.KU_N8N_WEBHOOK_TOKEN}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "f40b10e8-e5d8-470a-a509-443a5e3dcbdb",
+              "leftValue": "={{$env.KU_N8N_WEBHOOK_TOKEN}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5c3218de-4e6d-437e-98d9-4da5f2bbd911",
+      "name": "Validasi token webhook",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $input.item.json.body ?? $input.item.json;\nif (request.event !== 'dealer.delivery.completed') {\n  throw new Error('Unsupported event type.');\n}\nconst required = [\n  request.eventId,\n  request.instanceName,\n  request.business?.name,\n  request.customer?.name,\n  request.customer?.phone,\n  request.delivery?.spkNumber,\n  request.delivery?.waybillNumber,\n  request.delivery?.vehicleName,\n];\nif (required.some((value) => typeof value !== 'string' || !value.trim())) {\n  throw new Error('Missing required delivery notification fields.');\n}\nlet phone = request.customer.phone.replace(/\\D/g, '');\nif (phone.startsWith('0')) phone = `62${phone.slice(1)}`;\nelse if (phone.startsWith('8')) phone = `62${phone}`;\nif (phone.length < 10 || phone.length > 15) {\n  throw new Error('Customer WhatsApp number is invalid.');\n}\nconst deliveredAt = request.delivery.deliveredAt\n  ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })\n    .format(new Date(request.delivery.deliveredAt))\n  : '';\nconst message = [\n  `Halo ${request.customer.name}, pengiriman kendaraan Anda telah selesai.`,\n  `Surat Jalan: ${request.delivery.waybillNumber}`,\n  `Nomor SPK: ${request.delivery.spkNumber}`,\n  `Kendaraan: ${request.delivery.vehicleName}`,\n  deliveredAt ? `Waktu serah-terima: ${deliveredAt}` : '',\n  `Terima kasih, ${request.business.name}.`,\n].filter(Boolean).join('\\n');\nreturn {\n  json: {\n    eventId: request.eventId,\n    instanceName: request.instanceName,\n    phone,\n    message,\n  },\n};"
+      },
+      "id": "bf2b2ac7-c97f-4efb-8603-0f92572e5889",
+      "name": "Validasi & susun pesan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL.replace(/\\/+$/, '') + '/message/sendText/' + encodeURIComponent($json.instanceName)}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{$env.EVOLUTION_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { number: $json.phone, text: $json.message } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "55ac19d0-dd64-4e94-8b5a-8be492fa1376",
+      "name": "Kirim WhatsApp via Evolution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, eventId: $('Validasi & susun pesan').item.json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "fdb8b94f-367f-49ac-a522-ebc60659d2b7",
+      "name": "Konfirmasi terkirim",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: false, message: 'Unauthorized' } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "b9e352c9-dc31-41ae-8fa9-e83632f9a7cb",
+      "name": "Tolak token tidak valid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        140,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Terima event pengiriman": {
+      "main": [
+        [
+          {
+            "node": "Validasi token webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi token webhook": {
+      "main": [
+        [
+          {
+            "node": "Validasi & susun pesan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tolak token tidak valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi & susun pesan": {
+      "main": [
+        [
+          {
+            "node": "Kirim WhatsApp via Evolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim WhatsApp via Evolution": {
+      "main": [
+        [
+          {
+            "node": "Konfirmasi terkirim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "714008ec-98ba-4290-9c60-2fa5eab885e3",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

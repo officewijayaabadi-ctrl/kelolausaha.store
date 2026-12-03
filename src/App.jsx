@@ -187,6 +187,11 @@ const roleMenus = {
     ['Cabang', '⌂'],
     ['User Management', '♙'],
   ],
+  ADH: [
+    ['Dashboard', '▦'],
+    ['Approval Surat Jalan', '✓'],
+    ['Absensi', '◷'],
+  ],
   PDI: [
     ['Dashboard', '▦'],
     ['Absensi', '◷'],
@@ -386,6 +391,48 @@ function getUserMenus(user) {
     ...stockSubmenuItems.map(({ label, icon }) => [label, icon]),
     ...legacyStockMenu,
   ];
+}
+
+const menuModules = {
+  Kasir: 'pos',
+  'Daftar Harga': 'prices',
+  Transaksi: 'transactions',
+  'Status Cucian': 'laundry_orders',
+  'Nota Digital': 'digital_receipts',
+  'Menu Digital': 'menu',
+  Pesanan: 'orders',
+  Customer: 'customers',
+  Sales: 'sales_team',
+  Leasing: 'financing',
+  'Leasing & Promo': 'financing',
+  'Laporan Penjualan': 'sales_reports',
+  Performance: 'sales_reports',
+  Target: 'targets',
+  Stok: 'vehicles',
+  [stockManagementMenu]: 'vehicles',
+  ...Object.fromEntries(stockSubmenuItems.map(({ label }) => [label, 'vehicles'])),
+  PDI: 'pdi',
+  'Semua Unit': 'vehicles',
+  'Unit Dealer': 'vehicles',
+  'Unit & Motor': 'vehicles',
+  Motor: 'vehicles',
+  'Input SPK': 'sales_orders',
+  'Semua SPK': 'sales_orders',
+  SPK: 'sales_orders',
+  'SPK Saya': 'sales_orders',
+  'Data Inden': 'sales_orders',
+  Pengajuan: 'sales_orders',
+  'Verifikasi SPK': 'sales_orders',
+  Approval: 'sales_orders',
+  'Approval Surat Jalan': 'delivery',
+  'Surat Jalan': 'delivery',
+  Dokumen: 'sales_orders',
+};
+
+export function getMenusForWorkspaceModules(user, workspaceModules) {
+  return getUserMenus(user).filter(([label]) => (
+    !menuModules[label] || workspaceModules.includes(menuModules[label])
+  ));
 }
 
 function getWorkspaceModulesForBusiness(businessType, configuredModules) {
@@ -3871,44 +3918,8 @@ function App() {
   const priorityPdiCount = dealerMotorUnits.filter((unit) => (
     unit.spkNumber && unit.pdiStatus !== 'completed'
   )).length;
-  const enabledMenus = {
-    Kasir: 'pos',
-    'Daftar Harga': 'prices',
-    Transaksi: 'transactions',
-    'Status Cucian': 'laundry_orders',
-    'Nota Digital': 'digital_receipts',
-    'Menu Digital': 'menu',
-    Pesanan: 'orders',
-    Customer: 'customers',
-    Sales: 'sales_team',
-    Leasing: 'financing',
-    'Leasing & Promo': 'financing',
-    'Laporan Penjualan': 'sales_reports',
-    Performance: 'sales_reports',
-    Target: 'targets',
-    Stok: 'vehicles',
-    [stockManagementMenu]: 'vehicles',
-    ...Object.fromEntries(stockSubmenuItems.map(({ label }) => [label, 'vehicles'])),
-    PDI: 'pdi',
-    'Semua Unit': 'vehicles',
-    'Unit Dealer': 'vehicles',
-    'Unit & Motor': 'vehicles',
-    Motor: 'vehicles',
-    'Input SPK': 'sales_orders',
-    'Semua SPK': 'sales_orders',
-    SPK: 'sales_orders',
-    'SPK Saya': 'sales_orders',
-    'Data Inden': 'sales_orders',
-    Pengajuan: 'sales_orders',
-    'Verifikasi SPK': 'sales_orders',
-    Approval: 'sales_orders',
-    'Approval Surat Jalan': 'sales_orders',
-    'Surat Jalan': 'sales_orders',
-    Dokumen: 'sales_orders',
-  };
-  const menus = getUserMenus(activeUser).filter(([label]) => (
-    (!enabledMenus[label] || workspaceModules.includes(enabledMenus[label]))
-    && (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
+  const menus = getMenusForWorkspaceModules(activeUser, workspaceModules).filter(([label]) => (
+    (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
     && (label !== 'Verifikasi SPK' || canVerifySpk)
     && (label !== 'Pesanan' || businessType === 'restaurant')
     && (!['Pengiriman', 'Map Konsumen'].includes(label) || activeUser.role === 'DRIVER')

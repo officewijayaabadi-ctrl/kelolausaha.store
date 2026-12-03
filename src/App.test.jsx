@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App, {
   createPosReceiptSvg,
   getDefaultRolePermissions,
+  getMenusForWorkspaceModules,
   getUserMenus,
   getWorkspaceModulesForBusiness,
 } from './App';
@@ -208,6 +209,18 @@ test('grants SPV stock access and gives administrators delivery schedule permiss
     permissions: getDefaultRolePermissions('ADMIN'),
   }).some(([label]) => label === 'Surat Jalan')).toBe(true);
   expect(getWorkspaceModulesForBusiness('dealer_motor', ['dashboard'])).toContain('pdi');
+});
+
+test('shows ADH waybill approval when delivery is enabled without SPK sales', () => {
+  const adh = {
+    role: 'ADH',
+    permissions: getDefaultRolePermissions('ADH'),
+  };
+
+  expect(getMenusForWorkspaceModules(adh, ['delivery'])
+    .map(([label]) => label)).toContain('Approval Surat Jalan');
+  expect(getMenusForWorkspaceModules(adh, ['sales_orders'])
+    .map(([label]) => label)).not.toContain('Approval Surat Jalan');
 });
 
 test('opens the dealer waybill workspace and preloads the selected approved SPK', async () => {
