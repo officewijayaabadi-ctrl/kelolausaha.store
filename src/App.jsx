@@ -7,6 +7,8 @@ import { plans as activationPlans } from '../shared/plans.js';
 import {
   businessTypes,
   filterPermissionsForBusiness,
+  filterPermissionsForRole,
+  getRequiredPermissionsForRole,
   isWhatsAppAvailableForBusiness,
   isPermissionAvailableForBusiness,
 } from '../shared/business-modules.js';
@@ -1569,6 +1571,7 @@ function App() {
       : isTenantWorkspaceHost() ? 'login' : null
   ));
   const [spks, setSpks] = useState(initialSpks);
+  const [pendingWaybillApprovalCount, setPendingWaybillApprovalCount] = useState(0);
   const [dealerSalespeople, setDealerSalespeople] = useState([]);
   const [businessCustomers, setBusinessCustomers] = useState([]);
   const [users, setUsers] = useState(initialUsers);
@@ -3336,6 +3339,7 @@ function App() {
       setSpks((current) => current.map((item) => (
         item.id === spk.id ? { ...item, ...result.spk } : item
       )));
+      setPendingWaybillApprovalCount((current) => Math.max(0, current - 1));
       setNotice(action === 'approve'
         ? `Surat Jalan ${result.spk.waybillNumber} disetujui ADH.`
         : `Surat Jalan ${result.spk.waybillNumber} ditolak; Admin dapat mengajukan ulang.`);
@@ -3444,7 +3448,7 @@ function App() {
   const editUserAccess = (user) => {
     setAccessDraft({
       ...user,
-      permissions: filterPermissionsForBusiness(user.permissions, businessType, workspaceModules),
+      permissions: filterPermissionsForRole(user.permissions, user.role, businessType, workspaceModules),
     });
   };
 
@@ -3459,8 +3463,9 @@ function App() {
       setNotice('Hanya Owner yang dapat menetapkan peran Super Admin.');
       return;
     }
-    const businessPermissions = filterPermissionsForBusiness(
+    const businessPermissions = filterPermissionsForRole(
       accessDraft.permissions,
+      accessDraft.role,
       businessType,
       workspaceModules,
     );
@@ -3517,8 +3522,9 @@ function App() {
     const active = !user.active;
     if (!window.confirm(`${active ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}?`)) return;
 
-    const permissions = filterPermissionsForBusiness(
+    const permissions = filterPermissionsForRole(
       user.permissions ?? [],
+      user.role,
       businessType,
       workspaceModules,
     ).filter((permission) => user.role !== 'SUPER ADMIN'
@@ -3809,6 +3815,7 @@ function App() {
   };
 
   const togglePermission = (permissionId) => {
+    if (getRequiredPermissionsForRole(accessDraft?.role, businessType).includes(permissionId)) return;
     setAccessDraft((current) => ({
       ...current,
       permissions: current.permissions.includes(permissionId)
@@ -3914,6 +3921,11 @@ function App() {
     && (!isAuthenticated || demoMode
       || activeUser.id === dealerMotorWorkflowSettings?.defaultSpkVerifierId);
   const pendingApprovalCount = spks.filter((item) => item.status === 'APPROVAL SVP').length;
+  const pendingWaybillCount = isAuthenticated && !demoMode
+    ? pendingWaybillApprovalCount
+    : spks.filter((item) => item.waybillStatus === 'PENDING_APPROVAL').length;
+  const canApproveWaybill = ['dealer_motor', 'dealer_vehicle'].includes(businessType)
+    && activeUser.permissions.includes('waybillApprove');
   const canManagePdi = ['dealer_motor', 'dealer_vehicle'].includes(businessType)
     && workspaceModules.includes('pdi')
     && activeUser.permissions.includes('pdiManage');
@@ -4656,7 +4668,10 @@ function App() {
       && (activeUser.permissions.includes('unitManage')
         || activeUser.permissions.includes('spkCreate')
         || activeUser.permissions.includes('pdiManage'));
-    const canLoadSpks = workspaceModules.includes('sales_orders');
+    const canApproveWaybill = activeUser.permissions.includes('waybillApprove');
+    const canLoadSpks = workspaceModules.includes('sales_orders')
+      || canApproveWaybill
+      || activeUser.permissions.includes('waybillManage');
     if (isAuthenticated && !needsBusinessSetup && canLoadUnits) {
       setDealerMotorStockLoading(true);
       setDealerMotorStockError('');
@@ -4693,9 +4708,19 @@ function App() {
                 ? 'waybillApproval'
                 : activeUser.permissions.includes('spkVerify')
                 ? 'verify'
-                : activeUser.permissions.includes('spkApprove') ? 'approval' : '';
+                : activeUser.permissions.includes('spkApprove')
+                  ? 'approval'
+                  : activeUser.permissions.includes('waybillApprove')
+                    ? 'waybillApproval'
+                    : '';
         const spksIndex = spkPermission ? requests.length : -1;
         if (spkPermission) requests.push(fetch(`/api/dealer-motor/spks?scope=${spkPermission}`));
+        const waybillApprovalsIndex = canApproveWaybill && spkPermission !== 'waybillApproval'
+          ? requests.length
+          : -1;
+        if (waybillApprovalsIndex >= 0) {
+          requests.push(fetch('/api/dealer-motor/spks?scope=waybillApproval'));
+        }
         const responses = await Promise.all(requests);
         for (const response of responses) {
           if (!response.ok) throw new Error(await getApiError(response, 'Data stok atau SPK tidak dapat dimuat.'));
@@ -4703,10 +4728,14 @@ function App() {
         const unitsResult = unitsIndex >= 0 ? await responses[unitsIndex].json() : null;
         const branchesResult = branchesIndex >= 0 ? await responses[branchesIndex].json() : null;
         const spksResult = spksIndex >= 0 ? await responses[spksIndex].json() : null;
+        const waybillApprovalsResult = waybillApprovalsIndex >= 0
+          ? await responses[waybillApprovalsIndex].json()
+          : null;
         if ((unitsResult && (!Array.isArray(unitsResult.units) || !Array.isArray(unitsResult.movements)
           || !Array.isArray(unitsResult.intakes)))
           || (branchesResult && !Array.isArray(branchesResult.branches))
-          || (spksResult && !Array.isArray(spksResult.spks))) {
+          || (spksResult && !Array.isArray(spksResult.spks))
+          || (waybillApprovalsResult && !Array.isArray(waybillApprovalsResult.spks))) {
           throw new Error('Data stok, cabang, atau SPK dari server tidak valid.');
         }
         if (cancelled) return;
@@ -4718,7 +4747,15 @@ function App() {
           setDealerMotorStockError('');
         }
         if (branchesResult) setWorkspaceBranches(branchesResult.branches);
-        if (spksResult) setSpks(spksResult.spks);
+        if (spksResult) {
+          setSpks(spksResult.spks);
+          if (spkPermission === 'waybillApproval') {
+            setPendingWaybillApprovalCount(spksResult.spks.length);
+          }
+        }
+        if (waybillApprovalsResult) {
+          setPendingWaybillApprovalCount(waybillApprovalsResult.spks.length);
+        }
       } catch (error) {
         if (!cancelled) {
           setNotice(error.message);
@@ -5502,6 +5539,7 @@ function App() {
                   <span className="nav-icon" aria-hidden="true">{icon}</span>
                   <span>{isDealerPosWorkspace && label === 'Cabang' ? 'POS' : businessMenuLabels[businessType]?.[label] || label}</span>
                   {label === 'Approval' && pendingApprovalCount > 0 && <span className="nav-count">{pendingApprovalCount}</span>}
+                  {label === 'Approval Surat Jalan' && pendingWaybillCount > 0 && <span className="nav-count">{pendingWaybillCount}</span>}
                   {label === 'PDI' && priorityPdiCount > 0 && <span className="nav-count">{priorityPdiCount}</span>}
                 </button>;
               })}
@@ -5570,13 +5608,17 @@ function App() {
                 ? `Prioritas inspeksi PDI${priorityPdiCount ? `, ${priorityPdiCount} unit ber-SPK` : ''}`
                 : canApproveSpk
                 ? `Notifikasi persetujuan${pendingApprovalCount ? `, ${pendingApprovalCount} menunggu` : ''}`
+                : canApproveWaybill
+                  ? `Persetujuan Surat Jalan${pendingWaybillCount ? `, ${pendingWaybillCount} menunggu` : ''}`
                 : `Notifikasi${unreadBillingNotifications.length ? `, ${unreadBillingNotifications.length} belum dibaca` : ''}`}
               className="icon-button notification-button"
               onClick={() => openPage(canManagePdi
                 ? 'PDI'
                 : canApproveSpk
                   ? 'Approval'
-                : activeUser.role === 'PLATFORM_OWNER' ? 'Semua Usaha' : activeUser.role === 'OWNER' ? 'Aktivasi' : 'Dashboard')}
+                  : canApproveWaybill
+                    ? 'Approval Surat Jalan'
+                    : activeUser.role === 'PLATFORM_OWNER' ? 'Semua Usaha' : activeUser.role === 'OWNER' ? 'Aktivasi' : 'Dashboard')}
               type="button"
             >
               <svg aria-hidden="true" fill="none" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" /></svg>
@@ -5584,6 +5626,8 @@ function App() {
                 ? priorityPdiCount > 0 && <span className="notification-count">{priorityPdiCount}</span>
                 : canApproveSpk
                 ? pendingApprovalCount > 0 && <span className="notification-count">{pendingApprovalCount}</span>
+                : canApproveWaybill
+                  ? pendingWaybillCount > 0 && <span className="notification-count">{pendingWaybillCount}</span>
                 : unreadBillingNotifications.length > 0 && <span className="notification-dot" />}
             </button>}
             <UserManual
@@ -6541,8 +6585,9 @@ function App() {
                     <label className="field"><span>Peran pengguna</span><select onChange={(event) => setAccessDraft((current) => ({
                       ...current,
                       role: event.target.value,
-                      permissions: filterPermissionsForBusiness(
+                      permissions: filterPermissionsForRole(
                         rolePermissions[event.target.value] || [],
+                        event.target.value,
                         businessType,
                         workspaceModules,
                       ),
@@ -6551,11 +6596,16 @@ function App() {
                   </div>
                   <div className="permission-heading"><div><h3>Hak akses individual</h3><p>Hanya menampilkan hak akses yang sesuai dengan modul aktif pada usaha {businessTypes[businessType]?.label || 'ini'}.</p></div><button className="reset-permissions" onClick={() => setAccessDraft((current) => ({
                     ...current,
-                    permissions: filterPermissionsForBusiness(rolePermissions[current.role] || [], businessType, workspaceModules),
+                    permissions: filterPermissionsForRole(
+                      rolePermissions[current.role] || [],
+                      current.role,
+                      businessType,
+                      workspaceModules,
+                    ),
                   }))} type="button">Gunakan akses standar {accessDraft.role}</button></div>
                   <div className="permission-list">{availableAccessModules.map((module) => <label className="permission-row" key={module.id}>
                     <span><strong>{module.label}</strong><small>{module.group}</small></span>
-                    <input checked={accessDraft.permissions.includes(module.id)} disabled={accessDraft.role === 'SUPER ADMIN' && superAdminRestrictedPermissions.includes(module.id)} onChange={() => togglePermission(module.id)} type="checkbox" />
+                    <input checked={accessDraft.permissions.includes(module.id)} disabled={getRequiredPermissionsForRole(accessDraft.role, businessType).includes(module.id) || (accessDraft.role === 'SUPER ADMIN' && superAdminRestrictedPermissions.includes(module.id))} onChange={() => togglePermission(module.id)} type="checkbox" />
                     <span className="switch-track" />
                   </label>)}</div>
                 </div>

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { filterPermissionsForBusiness } from '../shared/business-modules.js';
+import { filterPermissionsForBusiness, filterPermissionsForRole } from '../shared/business-modules.js';
 import App, {
   createPosReceiptSvg,
   getDefaultRolePermissions,
@@ -217,8 +217,9 @@ test('shows ADH waybill approval when delivery is enabled without SPK sales', ()
     const savedModules = ['dashboard'];
     const adh = {
       role: 'ADH',
-      permissions: filterPermissionsForBusiness(
-        getDefaultRolePermissions('ADH'),
+      permissions: filterPermissionsForRole(
+        [],
+        'ADH',
         businessType,
         savedModules,
       ),
@@ -303,14 +304,70 @@ test('opens the PDI inspection queue from the notification bell', () => {
   expect(screen.getByRole('heading', { name: 'Antrean inspeksi PDI' })).toBeDefined();
 });
 
+test('shows pending waybill approvals on the ADH notification bell', async () => {
+  const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/auth/session') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          user: {
+            id: 'adh-user',
+            name: 'ADH Dealer',
+            email: 'adh@dealer.test',
+            role: 'ADH',
+            permissions: ['dashboard', 'waybillApprove', 'attendanceView'],
+          },
+          business: {
+            id: 'dealer-company',
+            name: 'Dealer Contoh',
+            type: 'dealer_motor',
+            modules: ['dashboard', 'employees', 'vehicles', 'pdi', 'delivery'],
+            subscription: { status: 'active' },
+          },
+        }),
+      };
+    }
+    if (url === '/api/dealer-motor/spks?scope=waybillApproval') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          spks: [{
+            id: 'spk-pending-waybill',
+            status: 'DISETUJUI',
+            waybillNumber: 'SJ-001',
+            waybillStatus: 'PENDING_APPROVAL',
+          }],
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ message: 'Not found' }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<App />);
+
+  const notificationButton = await screen.findByRole('button', {
+    name: 'Persetujuan Surat Jalan, 1 menunggu',
+  });
+  fireEvent.click(notificationButton);
+
+  expect(await screen.findByRole('heading', { name: 'Approval Surat Jalan' })).toBeDefined();
+});
+
 test('gives the dedicated PDI role inspection access without stock or sales permissions', () => {
-  const permissions = getDefaultRolePermissions('PDI');
+  const permissions = filterPermissionsForRole([], 'PDI', 'dealer_motor', ['dashboard']);
   const labels = getUserMenus({ role: 'PDI', permissions }).map(([label]) => label);
 
   expect(permissions).toEqual(['dashboard', 'pdiManage', 'attendanceView']);
   expect(labels).toContain('PDI');
   expect(labels).not.toContain('Stok');
   expect(labels).not.toContain('Input SPK');
+  expect(getMenusForWorkspaceModules(
+    { role: 'PDI', permissions },
+    ['dashboard'],
+    'dealer_motor',
+  ).map(([label]) => label)).toContain('Absensi');
 
   render(<App />);
   openOwnerPreview();

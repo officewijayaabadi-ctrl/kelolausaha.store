@@ -282,3 +282,22 @@ export function filterPermissionsForBusiness(permissions, businessType, enabledM
     isPermissionAvailableForBusiness(permission, businessType, enabledModules)
   ));
 }
+
+export function getRequiredPermissionsForRole(role, businessType) {
+  if (!['dealer_motor', 'dealer_vehicle'].includes(businessType)) return [];
+  if (role === 'ADH') {
+    return ['dashboard', 'waybillApprove', 'attendanceView'];
+  }
+  if (role === 'PDI') return ['dashboard', 'pdiManage', 'attendanceView'];
+  return [];
+}
+
+export function filterPermissionsForRole(permissions, role, businessType, enabledModules) {
+  const filteredPermissions = filterPermissionsForBusiness(permissions, businessType, enabledModules);
+  return [
+    ...new Set([
+      ...filteredPermissions,
+      ...getRequiredPermissionsForRole(role, businessType),
+    ]),
+  ];
+}

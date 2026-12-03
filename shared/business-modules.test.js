@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   businessTypes,
   filterPermissionsForBusiness,
+  filterPermissionsForRole,
+  getRequiredPermissionsForRole,
   isPermissionAvailableForBusiness,
   isWhatsAppAvailableForBusiness,
 } from './business-modules.js';
@@ -87,5 +89,20 @@ describe('business access permissions', () => {
         ['dashboard'],
       )).toEqual(['waybillApprove']);
     }
+  });
+
+  test('restores required ADH and PDI permissions when stored permissions are empty', () => {
+    for (const businessType of ['dealer_motor', 'dealer_vehicle']) {
+      expect(filterPermissionsForRole([], 'ADH', businessType, ['dashboard']))
+      .toEqual(['dashboard', 'waybillApprove', 'attendanceView']);
+      expect(filterPermissionsForRole([], 'PDI', businessType, ['dashboard']))
+      .toEqual(['dashboard', 'pdiManage', 'attendanceView']);
+      expect(getRequiredPermissionsForRole('ADH', businessType))
+      .toEqual(['dashboard', 'waybillApprove', 'attendanceView']);
+      expect(getRequiredPermissionsForRole('PDI', businessType))
+      .toEqual(['dashboard', 'pdiManage', 'attendanceView']);
+    }
+    expect(filterPermissionsForRole([], 'ADH', 'retail', ['dashboard'])).toEqual([]);
+    expect(getRequiredPermissionsForRole('ADMIN', 'dealer_motor')).toEqual([]);
   });
 });

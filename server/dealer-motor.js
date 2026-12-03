@@ -2658,7 +2658,7 @@ export function createDealerMotorRouter({
             `UPDATE dealer_motor_spks
              SET waybill_status = $1,
                  delivery_status = CASE
-                   WHEN $1 = 'APPROVED' AND $6 = 'completed' THEN 'ready'
+                   WHEN $1 = 'APPROVED' AND $6::text = 'completed' THEN 'ready'
                    ELSE NULL
                  END,
                  waybill_approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE NULL END,

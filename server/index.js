@@ -15,7 +15,7 @@ import { fileTypeFromBuffer } from 'file-type';
 import {
   businessTypes,
   businessTypeIds,
-  filterPermissionsForBusiness,
+  filterPermissionsForRole,
 } from '../shared/business-modules.js';
 import {
   getIndustryRoles,
@@ -259,8 +259,9 @@ async function authenticate(req, res, next) {
     if (!result.rowCount) return res.status(401).json({ message: 'Sesi telah berakhir. Silakan masuk kembali.' });
     req.user = {
       ...result.rows[0],
-      permissions: filterPermissionsForBusiness(
+      permissions: filterPermissionsForRole(
         result.rows[0].permissions,
+        result.rows[0].role,
         result.rows[0].business_type,
         result.rows[0].modules,
       ),
@@ -1212,8 +1213,9 @@ app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER
       );
       branchId = primaryBranch.rows[0]?.id || null;
     }
-    const permissions = filterPermissionsForBusiness(
+    const permissions = filterPermissionsForRole(
       permissionSets[role] || [],
+      role,
       req.user.business_type,
       req.user.modules,
     );
@@ -1246,8 +1248,9 @@ app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER
       user: {
         ...result.rows[0],
         branchName: branch.rows[0]?.name || null,
-        permissions: filterPermissionsForBusiness(
+        permissions: filterPermissionsForRole(
           result.rows[0].permissions,
+          result.rows[0].role,
           req.user.business_type,
           req.user.modules,
         ),
@@ -1346,8 +1349,9 @@ app.get('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER 
     res.json({
       users: result.rows.map((user) => ({
         ...user,
-        permissions: filterPermissionsForBusiness(
+        permissions: filterPermissionsForRole(
           user.permissions,
+          user.role,
           req.user.business_type,
           req.user.modules,
         ),
@@ -1394,8 +1398,9 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
       return res.status(403).json({ message: 'Hanya Owner yang dapat menetapkan peran Super Admin.' });
     }
 
-    const businessPermissions = filterPermissionsForBusiness(
+    const businessPermissions = filterPermissionsForRole(
       permissions,
+      role,
       req.user.business_type,
       req.user.modules,
     );
@@ -1414,8 +1419,9 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
     return res.json({
       user: {
         ...result.rows[0],
-        permissions: filterPermissionsForBusiness(
+        permissions: filterPermissionsForRole(
           result.rows[0].permissions,
+          result.rows[0].role,
           req.user.business_type,
           req.user.modules,
         ),

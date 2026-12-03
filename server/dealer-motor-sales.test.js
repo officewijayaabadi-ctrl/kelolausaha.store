@@ -1160,7 +1160,7 @@ test('ADH approval keeps an uninspected waybill out of the driver queue', async 
   expect(result.spk.waybillStatus).toBe('APPROVED');
   expect(result.spk.deliveryStatus).toBeNull();
   const approvalUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
-  expect(approvalUpdate[0]).toContain("$6 = 'completed'");
+  expect(approvalUpdate[0]).toContain("$6::text = 'completed'");
   expect(approvalUpdate[1][5]).toBe('pending');
 });
 
