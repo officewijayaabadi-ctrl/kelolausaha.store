@@ -1108,7 +1108,10 @@ test('locks stock reassignment once ADH has approved the waybill', async () => {
   expect(client.query.mock.calls.some(([sql]) => sql.includes('SET unit_id = $1'))).toBe(false);
 });
 
-test('ADH approval keeps an uninspected waybill out of the driver queue', async () => {
+test.each([
+  ['pending', null],
+  ['completed', 'ready'],
+])('ADH approval sets delivery status for PDI status %s', async (pdiStatus, expectedDeliveryStatus) => {
   const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT id, spk_number AS "spkNumber", status, waybill_number')) {
@@ -1120,7 +1123,7 @@ test('ADH approval keeps an uninspected waybill out of the driver queue', async 
             status: 'DISETUJUI',
             waybillNumber: 'SJ-WAM-20261123-0001',
             waybillStatus: 'PENDING_APPROVAL',
-            pdiStatus: 'pending',
+            pdiStatus,
           }],
         };
       }
@@ -1133,7 +1136,7 @@ test('ADH approval keeps an uninspected waybill out of the driver queue', async 
             status: 'DISETUJUI',
             waybillNumber: 'SJ-WAM-20261123-0001',
             waybillStatus: 'APPROVED',
-            deliveryStatus: null,
+            deliveryStatus: expectedDeliveryStatus,
           }],
         };
       }
@@ -1158,10 +1161,18 @@ test('ADH approval keeps an uninspected waybill out of the driver queue', async 
 
   expect(response.status).toBe(200);
   expect(result.spk.waybillStatus).toBe('APPROVED');
-  expect(result.spk.deliveryStatus).toBeNull();
+  expect(result.spk.deliveryStatus).toBe(expectedDeliveryStatus);
   const approvalUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
-  expect(approvalUpdate[0]).toContain("$6::text = 'completed'");
-  expect(approvalUpdate[1][5]).toBe('pending');
+  expect(approvalUpdate[0]).toContain('delivery_status = $5');
+  expect(approvalUpdate[1]).toEqual([
+    'APPROVED',
+    userId,
+    null,
+    null,
+    expectedDeliveryStatus,
+    '66666666-6666-4666-8666-666666666666',
+    companyId,
+  ]);
 });
 
 test('allows admins to correct waybill details only while ADH approval is pending', async () => {

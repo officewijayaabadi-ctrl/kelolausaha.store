@@ -2654,20 +2654,23 @@ export function createDealerMotorRouter({
             throw invalid('Surat Jalan tidak sedang menunggu verifikasi ADH.', 409);
           }
           const approved = action === 'approve';
+          const deliveryStatus = approved && current.rows[0].pdiStatus === 'completed'
+            ? 'ready'
+            : null;
+          const approvalUserId = approved ? req.user.id : null;
+          const rejectionUserId = approved ? null : req.user.id;
+          const rejectionReason = approved ? null : reason;
           const updated = await client.query(
             `UPDATE dealer_motor_spks
              SET waybill_status = $1,
-                 delivery_status = CASE
-                   WHEN $1 = 'APPROVED' AND $6::text = 'completed' THEN 'ready'
-                   ELSE NULL
-                 END,
-                 waybill_approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE NULL END,
+                 delivery_status = $5,
+                 waybill_approved_by = $2,
                  waybill_approved_at = CASE WHEN $1 = 'APPROVED' THEN now() ELSE NULL END,
-                 waybill_rejected_by = CASE WHEN $1 = 'REJECTED' THEN $2 ELSE NULL END,
+                 waybill_rejected_by = $3,
                  waybill_rejected_at = CASE WHEN $1 = 'REJECTED' THEN now() ELSE NULL END,
-                 waybill_rejection_reason = CASE WHEN $1 = 'REJECTED' THEN $3 ELSE NULL END,
+                 waybill_rejection_reason = $4,
                  updated_at = now()
-             WHERE id = $4 AND company_id = $5
+             WHERE id = $6 AND company_id = $7
                AND waybill_status = 'PENDING_APPROVAL'
              RETURNING id, spk_number AS "spkNumber", status,
                        waybill_number AS "waybillNumber",
@@ -2676,11 +2679,12 @@ export function createDealerMotorRouter({
                        delivery_status AS "deliveryStatus"`,
             [
               approved ? 'APPROVED' : 'REJECTED',
-              req.user.id,
-              reason || null,
+              approvalUserId,
+              rejectionUserId,
+              rejectionReason,
+              deliveryStatus,
               req.params.id,
               req.user.company_id,
-              current.rows[0].pdiStatus,
             ],
           );
           if (!updated.rowCount) throw invalid('Status Surat Jalan sudah berubah.', 409);
