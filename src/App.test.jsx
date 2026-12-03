@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { filterPermissionsForBusiness } from '../shared/business-modules.js';
 import App, {
   createPosReceiptSvg,
   getDefaultRolePermissions,
@@ -212,15 +213,24 @@ test('grants SPV stock access and gives administrators delivery schedule permiss
 });
 
 test('shows ADH waybill approval when delivery is enabled without SPK sales', () => {
-  const adh = {
-    role: 'ADH',
-    permissions: getDefaultRolePermissions('ADH'),
-  };
+  for (const businessType of ['dealer_motor', 'dealer_vehicle']) {
+    const savedModules = ['dashboard'];
+    const adh = {
+      role: 'ADH',
+      permissions: filterPermissionsForBusiness(
+        getDefaultRolePermissions('ADH'),
+        businessType,
+        savedModules,
+      ),
+    };
+    const workspaceModules = getWorkspaceModulesForBusiness(businessType, savedModules);
 
-  expect(getMenusForWorkspaceModules(adh, ['delivery'])
-    .map(([label]) => label)).toContain('Approval Surat Jalan');
-  expect(getMenusForWorkspaceModules(adh, ['sales_orders'])
-    .map(([label]) => label)).not.toContain('Approval Surat Jalan');
+    expect(adh.permissions).toContain('waybillApprove');
+    expect(getMenusForWorkspaceModules(adh, workspaceModules, businessType)
+      .filter(([label]) => label === 'Approval Surat Jalan')).toHaveLength(1);
+    expect(getMenusForWorkspaceModules(adh, ['sales_orders'], businessType)
+      .map(([label]) => label)).not.toContain('Approval Surat Jalan');
+  }
 });
 
 test('opens the dealer waybill workspace and preloads the selected approved SPK', async () => {

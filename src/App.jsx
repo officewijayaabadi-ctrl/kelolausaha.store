@@ -338,6 +338,7 @@ function menuPermission(label) {
   if (label === 'User Management') return 'userManage';
   if (['Pengelolaan Akses', 'Struktur Workspace', 'Log Aktivitas'].includes(label)) return 'accessManage';
   if (label === 'Approval') return 'spkApprove';
+  if (label === 'Approval Surat Jalan') return 'waybillApprove';
   if (label === 'Surat Jalan') return 'waybillManage';
   if (label === 'Verifikasi SPK' || label === 'Dokumen') return 'spkVerify';
   if (label === 'Customer') return 'customerManage';

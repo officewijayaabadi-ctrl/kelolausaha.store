@@ -259,6 +259,11 @@ const permissionBusinessModules = {
   attendanceManage: 'employees',
 };
 
+const requiredBusinessModules = {
+  dealer_motor: ['vehicles', 'pdi', 'delivery'],
+  dealer_vehicle: ['vehicles', 'pdi', 'delivery'],
+};
+
 export function isPermissionAvailableForBusiness(permission, businessType, enabledModules) {
   const moduleId = permissionBusinessModules[permission];
   if (!moduleId) return true;
@@ -266,7 +271,7 @@ export function isPermissionAvailableForBusiness(permission, businessType, enabl
   if (!business) return false;
   const businessModuleIds = new Set(business.modules.map(([id]) => id));
   const requestedModules = Array.isArray(enabledModules)
-    ? new Set(enabledModules)
+    ? new Set([...enabledModules, ...(requiredBusinessModules[businessType] || [])])
     : businessModuleIds;
   return businessModuleIds.has(moduleId) && requestedModules.has(moduleId);
 }

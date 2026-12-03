@@ -78,4 +78,14 @@ describe('business access permissions', () => {
         .toEqual(['pdiManage', 'waybillManage']);
     }
   });
+
+  test('preserves mandatory dealer approvals when saved modules predate delivery', () => {
+    for (const businessType of ['dealer_motor', 'dealer_vehicle']) {
+      expect(filterPermissionsForBusiness(
+        ['waybillApprove'],
+        businessType,
+        ['dashboard'],
+      )).toEqual(['waybillApprove']);
+    }
+  });
 });
