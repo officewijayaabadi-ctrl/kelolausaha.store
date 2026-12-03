@@ -25,6 +25,15 @@ test('prints and shares the corrected recipient and vehicle details on an approv
       frameNumber: 'FRAME-BARU',
       engineNumber: 'ENGINE-BARU',
       notes: 'Hubungi sebelum tiba',
+      pdiNote: 'Spion diperiksa ulang',
+      pdiChecklist: [
+        { id: 'motorcycle', result: 'yes' },
+        { id: 'ignitionKeys', result: 'yes' },
+        { id: 'mirrors', result: 'no' },
+        { id: 'helmet', result: 'yes' },
+        { id: 'plateHolder', result: 'yes' },
+        { id: 'serviceBook', result: 'yes' },
+      ],
     },
   };
   const { container } = render(
@@ -38,7 +47,15 @@ test('prints and shares the corrected recipient and vehicle details on an approv
   expect(printedText).toContain('Alamat tujuan baru');
   expect(printedText).toContain('FRAME-BARU');
   expect(printedText).toContain('ENGINE-BARU');
+  expect(printedText).toContain('Kelengkapan kendaraan (PDI)');
+  expect(printedText).toContain('Kunci kontak');
+  expect(printedText).toContain('Spion diperiksa ulang');
+  expect(container.querySelector('.waybill-checklist-table tbody tr:nth-child(3) td:nth-child(4)')?.textContent).toBe('✓');
   expect(printedText).not.toContain('Alamat lama');
+  const vehicleField = [...container.querySelectorAll('.dealer-document-fields > div')]
+    .find((field) => field.querySelector('dt')?.textContent === 'Kendaraan');
+  expect(vehicleField?.classList.contains('waybill-document-field-wide')).toBe(true);
+  expect(container.querySelector('.waybill-document-title h1')?.textContent).toBe('SURAT JALAN');
   expect(shareUrl.pathname).toBe('/6282222222222');
   expect(message).toContain('Honda Scoopy');
   expect(message).toContain('Nama penerima baru');

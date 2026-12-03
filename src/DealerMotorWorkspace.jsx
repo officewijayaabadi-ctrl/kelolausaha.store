@@ -1,6 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { getWaybillWhatsAppUrl, WaybillPrintDocument } from './DealerDocuments.jsx';
+import {
+  getWaybillPdiChecklistAnswers,
+  isWaybillPdiChecklistComplete,
+  WAYBILL_PDI_CHECKLIST_ITEMS,
+} from '../shared/waybill-pdi-checklist.js';
 
 const localDate = (date) => {
   const year = date.getFullYear();
@@ -390,6 +395,7 @@ export function DealerMotorWorkspace({
   const [identitySaving, setIdentitySaving] = useState(false);
   const [pdiNotes, setPdiNotes] = useState({});
   const [pdiIdentifiers, setPdiIdentifiers] = useState({});
+  const [pdiChecklistDrafts, setPdiChecklistDrafts] = useState({});
   const [pdiError, setPdiError] = useState('');
   const [pdiSavingId, setPdiSavingId] = useState('');
   const [stockSearch, setStockSearch] = useState('');
@@ -748,12 +754,22 @@ export function DealerMotorWorkspace({
         await onUpdatePdi(unit.id, action, pdiNotes[unit.id] || '', {
           frameNumber: pdiIdentifiers[unit.id]?.frameNumber ?? unit.frameNumber ?? '',
           engineNumber: pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? '',
-        });
+        }, pdiChecklistDrafts[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist));
+      } else if (action === 'save_checklist') {
+        await onUpdatePdi(
+          unit.id,
+          action,
+          pdiNotes[unit.id] || '',
+          undefined,
+          pdiChecklistDrafts[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist),
+        );
       } else {
         await onUpdatePdi(unit.id, action, pdiNotes[unit.id] || '');
       }
-      if (action === 'complete') {
+      if (action === 'complete' || action === 'save_checklist') {
         setPdiNotes((current) => ({ ...current, [unit.id]: '' }));
+      }
+      if (action === 'complete') {
         setPdiIdentifiers((current) => {
           const next = { ...current };
           delete next[unit.id];
@@ -970,7 +986,14 @@ export function DealerMotorWorkspace({
       </div>
       {pdiError && <p className="notice error-notice" role="alert">{pdiError}</p>}
       <div className="table-scroll"><table><thead><tr><th>TANGGAL MASUK / DAY</th><th>LOKASI</th><th>JENIS</th><th>KENDARAAN / KODE</th><th>TAHUN / WARNA</th><th>NO. RANGKA</th><th>NO. MESIN</th><th>FAKTUR</th><th>SUPPLIER</th><th>HARGA OTR</th>{!pdiOnly && <><th>STATUS</th><th>MUTASI TERAKHIR</th></>}{canInspectPdi && <th>PDI / PRIORITAS</th>}{canManage && !pdiOnly && <th>AKSI</th>}</tr></thead><tbody>
-        {filteredInventoryRows.map(({ unit, location }) => <Fragment key={unit.id}><tr>
+        {filteredInventoryRows.map(({ unit, location }) => {
+          const hasApprovedWaybill = unit.waybillStatus === 'APPROVED' && Boolean(unit.waybillNumber);
+          const checklistAnswers = pdiChecklistDrafts[unit.id]
+            || getWaybillPdiChecklistAnswers(unit.pdiChecklist);
+          const checklistComplete = isWaybillPdiChecklistComplete(checklistAnswers);
+          const canInspectChecklist = hasApprovedWaybill
+            && ['in_progress', 'completed'].includes(unit.pdiStatus);
+          return <Fragment key={unit.id}><tr>
           <td>{unit.stockEntryDate}<small>DAY {ageInDays(unit.stockEntryDate)}</small></td><td>{location.name || unit.branchName || '—'}</td>
           <td>{unit.vehicleCategory === 'mobil' ? 'Mobil' : 'Sepeda motor'}</td>
           <td>{unit.brand} {unit.model} {unit.specification}<small>{getStockUnitDetails(unit, location)}</small></td>
@@ -985,6 +1008,12 @@ export function DealerMotorWorkspace({
               && <span className="pdi-priority">Prioritas SPK {unit.spkNumber || spks.find((spk) => spk.unitId === unit.id)?.spkNumber}</span>}
             <strong>{unit.pdiStatus === 'completed' ? 'PDI selesai'
               : unit.pdiStatus === 'in_progress' ? 'PDI berjalan' : 'Menunggu PDI'}</strong>
+            {hasApprovedWaybill && <small className={checklistComplete && unit.pdiStatus === 'completed'
+              ? 'pdi-checklist-ready' : 'pdi-checklist-pending'}>
+              {checklistComplete && unit.pdiStatus === 'completed'
+                ? 'Checklist lengkap; unit siap diambil driver.'
+                : 'Semua item wajib Ya. Jika ada Tidak, unit tetap ditahan sampai diperbaiki dan diperiksa ulang.'}
+            </small>}
             {!unit.frameNumber || !unit.engineNumber
               ? <><small>Lengkapi nomor rangka dan mesin sebelum PDI.</small>
                 {canInspectPdi && <button className="button button-quiet" onClick={() => {
@@ -996,8 +1025,17 @@ export function DealerMotorWorkspace({
                 && (unit.spkNumber || spks.find((spk) => spk.unitId === unit.id)?.spkNumber)
                 && unit.waybillStatus !== 'APPROVED'
               ? <small>PDI menunggu SPK disetujui dan Surat Jalan disetujui ADH.</small>
-              : unit.pdiStatus === 'in_progress'
-              ? <form className="pdi-action" onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}>
+              : (unit.pdiStatus || 'pending') === 'pending' && <button
+                className="button button-quiet"
+                disabled={pdiSavingId === unit.id}
+                onClick={() => updatePdiStatus(null, unit, 'start')}
+                type="button"
+              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Mulai inspeksi'}</button>}
+            {canInspectChecklist && <form
+              className="pdi-action"
+              onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}
+            >
+              {unit.pdiStatus === 'in_progress' && <>
                 <label className="field"><span>Verifikasi nomor rangka <i>*</i></span>
                   <input
                     autoComplete="off"
@@ -1022,23 +1060,52 @@ export function DealerMotorWorkspace({
                     value={pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? ''}
                   />
                 </label>
-                <input
+              </>}
+              <fieldset className="pdi-checklist">
+                <legend>Kelengkapan Surat Jalan</legend>
+                {WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => (
+                  <label className="pdi-checklist-row" key={item.id}>
+                    <span>{item.label} <small>({item.quantity})</small></span>
+                    <select
+                      aria-label={`${item.label} PDI ${unit.model}`}
+                      onChange={(event) => setPdiChecklistDrafts((current) => ({
+                        ...current,
+                        [unit.id]: {
+                          ...(current[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist)),
+                          [item.id]: event.target.value,
+                        },
+                      }))}
+                      required
+                      value={checklistAnswers[item.id]}
+                    >
+                      <option value="">Pilih</option>
+                      <option value="yes">Ya</option>
+                      <option value="no">Tidak</option>
+                    </select>
+                  </label>
+                ))}
+              </fieldset>
+              <label className="field"><span>Keterangan PDI</span>
+                <textarea
                   aria-label={`Catatan PDI ${unit.model}`}
                   maxLength="500"
                   onChange={(event) => setPdiNotes((current) => ({ ...current, [unit.id]: event.target.value }))}
-                  placeholder="Catatan inspeksi (opsional)"
+                  placeholder="Catatan pemeriksaan atau perbaikan"
                   value={pdiNotes[unit.id] || ''}
                 />
-                <button className="button button-primary" disabled={pdiSavingId === unit.id} type="submit">
-                  {pdiSavingId === unit.id ? 'Menyimpan…' : 'Selesaikan PDI'}
-                </button>
-              </form>
-              : unit.pdiStatus !== 'completed' && <button
+              </label>
+              <button
                 className="button button-quiet"
                 disabled={pdiSavingId === unit.id}
-                onClick={() => updatePdiStatus(null, unit, 'start')}
+                onClick={() => updatePdiStatus(null, unit, 'save_checklist')}
                 type="button"
-              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Mulai inspeksi'}</button>}
+              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Simpan checklist'}</button>
+              {unit.pdiStatus === 'in_progress' && <button
+                className="button button-primary"
+                disabled={pdiSavingId === unit.id || !checklistComplete}
+                type="submit"
+              >{pdiSavingId === unit.id ? 'Menyimpan…' : 'Selesaikan PDI'}</button>}
+            </form>}
           </td>}
           {canManage && !pdiOnly && <td>
             {!unit.frameNumber || !unit.engineNumber
@@ -1057,8 +1124,8 @@ export function DealerMotorWorkspace({
             {identityError && <p className="notice error-notice" role="alert">{identityError}</p>}
           </form></td>
         </tr>}
-        </Fragment>
-        )}
+          </Fragment>;
+        })}
         {!filteredInventoryRows.length && <tr><td colSpan={unitColumnCount}>{prioritizedUnits.length
           ? 'Tidak ada unit yang sesuai dengan filter.'
           : pdiOnly

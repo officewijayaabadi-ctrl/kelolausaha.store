@@ -9,6 +9,14 @@ const companyId = '11111111-1111-4111-8111-111111111111';
 const branchId = '22222222-2222-4222-8222-222222222222';
 const otherBranchId = '33333333-3333-4333-8333-333333333333';
 const userId = '44444444-4444-4444-8444-444444444444';
+const passedWaybillChecklist = {
+  motorcycle: 'yes',
+  ignitionKeys: 'yes',
+  mirrors: 'yes',
+  helmet: 'yes',
+  plateHolder: 'yes',
+  serviceBook: 'yes',
+};
 let server;
 let spkTestDirectory;
 
@@ -160,7 +168,7 @@ test('saves a branch target with normalized sales identity', async () => {
 
 test('returns report totals scoped to the signed-in branch', async () => {
   const pool = {
-    query: vi.fn(async (sql) => {
+    query: vi.fn(async (sql, params) => {
       if (sql.includes('SELECT COUNT(*)::int AS "spkCount"')) {
         return { rows: [{ spkCount: 3, salesCount: 2, revenue: '40000000', deliveredCount: 1, rejectedCount: 0, pendingCount: 1 }] };
       }
@@ -425,6 +433,180 @@ test('requires final frame and engine verification before completing PDI', async
 test('makes an approved waybill available to drivers only after PDI is complete', async () => {
   const unitId = '55555555-5555-4555-8555-555555555555';
   const client = {
+    query: vi.fn(async (sql, params) => {
+      if (sql.includes('SELECT id, branch_id AS "branchId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            stockStatus: 'approved_for_delivery',
+            pdiStatus: 'in_progress',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
+          }],
+        };
+      }
+      if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            status: 'DISETUJUI',
+            waybillStatus: 'APPROVED',
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            details: { waybillDetails: {} },
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            stockStatus: 'approved_for_delivery',
+            pdiStatus: 'completed',
+            frameNumber: 'FRAME-FINAL',
+            engineNumber: 'ENGINE-FINAL',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            waybillDetails: {
+              ...JSON.parse(params[2]),
+            },
+            deliveryStatus: params[3] ? 'ready' : null,
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['pdiManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/units/${unitId}/pdi`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'complete',
+      note: 'Unit lolos pemeriksaan',
+      frameNumber: ' frame-final ',
+      engineNumber: ' engine-final ',
+      checklist: passedWaybillChecklist,
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.unit.frameNumber).toBe('FRAME-FINAL');
+  expect(result.unit.engineNumber).toBe('ENGINE-FINAL');
+  expect(result.unit.pdiChecklistComplete).toBe(true);
+  expect(result.deliveryStatus).toBe('ready');
+  const pdiUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_units'));
+  expect(pdiUpdate[0]).toContain('frame_number = CASE WHEN $4::boolean THEN $5');
+  expect(pdiUpdate[1]).toEqual([
+    'completed',
+    unitId,
+    companyId,
+    true,
+    'FRAME-FINAL',
+    'ENGINE-FINAL',
+  ]);
+  const readyUpdate = client.query.mock.calls.find(([sql]) => (
+    sql.includes('UPDATE dealer_motor_spks') && sql.includes('SET delivery_status = CASE')
+  ));
+  expect(readyUpdate[1][0]).toBe('66666666-6666-4666-8666-666666666666');
+  expect(readyUpdate[1][1]).toBe(companyId);
+  expect(JSON.parse(readyUpdate[1][2])).toEqual(expect.objectContaining({
+    pdiChecklistComplete: true,
+    frameNumber: 'FRAME-FINAL',
+    engineNumber: 'ENGINE-FINAL',
+  }));
+  expect(readyUpdate[1][3]).toBe(true);
+  expect(readyUpdate[0]).toContain("waybill_status = 'APPROVED'");
+  expect(readyUpdate[0]).toContain("'{waybillDetails}'");
+});
+
+test('saves a failed waybill checklist without releasing the unit to drivers', async () => {
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const checklist = { ...passedWaybillChecklist, mirrors: 'no' };
+  const client = {
+    query: vi.fn(async (sql, params) => {
+      if (sql.includes('SELECT id, branch_id AS "branchId"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: unitId,
+            branchId,
+            stockStatus: 'approved_for_delivery',
+            pdiStatus: 'in_progress',
+            frameNumber: 'FRAME-1',
+            engineNumber: 'ENGINE-1',
+          }],
+        };
+      }
+      if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            status: 'DISETUJUI',
+            waybillStatus: 'APPROVED',
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            details: { waybillDetails: {} },
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: unitId, branchId, stockStatus: 'approved_for_delivery', pdiStatus: 'in_progress' }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_spks')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            waybillDetails: JSON.parse(params[2]),
+            deliveryStatus: params[3] ? 'ready' : null,
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['pdiManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/units/${unitId}/pdi`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'save_checklist', checklist }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.unit.pdiChecklistComplete).toBe(false);
+  expect(result.deliveryStatus).toBeNull();
+  const waybillUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
+  expect(waybillUpdate[1][3]).toBe(false);
+  expect(JSON.parse(waybillUpdate[1][2]).pdiChecklist).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'mirrors', result: 'no' }),
+  ]));
+});
+
+test('blocks PDI completion while any approved-waybill checklist item is not Yes', async () => {
+  const unitId = '55555555-5555-4555-8555-555555555555';
+  const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT id, branch_id AS "branchId"')) {
         return {
@@ -442,23 +624,15 @@ test('makes an approved waybill available to drivers only after PDI is complete'
       if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
         return {
           rowCount: 1,
-          rows: [{ status: 'DISETUJUI', waybillStatus: 'APPROVED' }],
-        };
-      }
-      if (sql.includes('UPDATE dealer_motor_units')) {
-        return {
-          rowCount: 1,
           rows: [{
-            id: unitId,
-            branchId,
-            stockStatus: 'approved_for_delivery',
-            pdiStatus: 'completed',
-            frameNumber: 'FRAME-FINAL',
-            engineNumber: 'ENGINE-FINAL',
+            id: '66666666-6666-4666-8666-666666666666',
+            status: 'DISETUJUI',
+            waybillStatus: 'APPROVED',
+            waybillNumber: 'SJ-WAM-20261123-0001',
+            details: { waybillDetails: {} },
           }],
         };
       }
-      if (sql.includes('UPDATE dealer_motor_spks')) return { rowCount: 1, rows: [] };
       return { rowCount: 1, rows: [] };
     }),
     release: vi.fn(),
@@ -472,33 +646,16 @@ test('makes an approved waybill available to drivers only after PDI is complete'
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'complete',
-      note: 'Unit lolos pemeriksaan',
-      frameNumber: ' frame-final ',
-      engineNumber: ' engine-final ',
+      frameNumber: 'FRAME-1',
+      engineNumber: 'ENGINE-1',
+      checklist: { ...passedWaybillChecklist, mirrors: 'no' },
     }),
   });
   const result = await response.json();
 
-  expect(response.status).toBe(200);
-  expect(result.unit.frameNumber).toBe('FRAME-FINAL');
-  expect(result.unit.engineNumber).toBe('ENGINE-FINAL');
-  const pdiUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_units'));
-  expect(pdiUpdate[0]).toContain('frame_number = CASE WHEN $4::boolean THEN $5');
-  expect(pdiUpdate[1]).toEqual([
-    'completed',
-    unitId,
-    companyId,
-    true,
-    'FRAME-FINAL',
-    'ENGINE-FINAL',
-  ]);
-  const readyUpdate = client.query.mock.calls.find(([sql]) => (
-    sql.includes('UPDATE dealer_motor_spks') && sql.includes("SET delivery_status = 'ready'")
-  ));
-  expect(readyUpdate[1]).toEqual([companyId, unitId, 'FRAME-FINAL', 'ENGINE-FINAL']);
-  expect(readyUpdate[0]).toContain("waybill_status = 'APPROVED'");
-  expect(readyUpdate[0]).toContain("jsonb_build_object('frameNumber', $3, 'engineNumber', $4)");
-  expect(readyUpdate[0]).toContain('delivery_status IS NULL');
+  expect(response.status).toBe(409);
+  expect(result.message).toMatch(/Semua kelengkapan harus ditandai Ya/i);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes('UPDATE dealer_motor_units'))).toBe(false);
 });
 
 test('does not allow scheduling an approved waybill before PDI is complete', async () => {
@@ -1109,9 +1266,14 @@ test('locks stock reassignment once ADH has approved the waybill', async () => {
 });
 
 test.each([
-  ['pending', null],
-  ['completed', 'ready'],
-])('ADH approval sets delivery status for PDI status %s', async (pdiStatus, expectedDeliveryStatus) => {
+  ['pending', 'true', null],
+  ['completed', 'false', null],
+  ['completed', 'true', 'ready'],
+])('ADH approval sets delivery status for PDI status %s and checklist %s', async (
+  pdiStatus,
+  pdiChecklistComplete,
+  expectedDeliveryStatus,
+) => {
   const client = {
     query: vi.fn(async (sql) => {
       if (sql.includes('SELECT id, spk_number AS "spkNumber", status, waybill_number')) {
@@ -1124,6 +1286,7 @@ test.each([
             waybillNumber: 'SJ-WAM-20261123-0001',
             waybillStatus: 'PENDING_APPROVAL',
             pdiStatus,
+            pdiChecklistComplete,
           }],
         };
       }
@@ -1338,6 +1501,39 @@ test('does not allow a driver to claim a waybill before PDI is complete', async 
   expect(client.query.mock.calls.some(([sql]) => sql.includes('SET delivery_status ='))).toBe(false);
 });
 
+test('does not allow a driver to claim a waybill until its PDI checklist passes', async () => {
+  const client = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('FOR UPDATE OF s, u')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            unitId: '55555555-5555-4555-8555-555555555555',
+            pdiStatus: 'completed',
+            pdiChecklistComplete: 'false',
+          }],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    }),
+    release: vi.fn(),
+  };
+  const baseUrl = await startApi({
+    permissions: ['deliveryManage'],
+    pool: { connect: vi.fn(async () => client) },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/spks/66666666-6666-4666-8666-666666666666/claim-delivery`,
+    { method: 'PATCH' },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(409);
+  expect(result.message).toMatch(/checklist PDI dengan hasil Ya/i);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes("SET delivery_status = 'in_delivery'"))).toBe(false);
+});
+
 test('allows a driver to claim a waybill after PDI is complete', async () => {
   const client = {
     query: vi.fn(async (sql) => {
@@ -1348,6 +1544,7 @@ test('allows a driver to claim a waybill after PDI is complete', async () => {
             id: '66666666-6666-4666-8666-666666666666',
             unitId: '55555555-5555-4555-8555-555555555555',
             pdiStatus: 'completed',
+            pdiChecklistComplete: 'true',
           }],
         };
       }

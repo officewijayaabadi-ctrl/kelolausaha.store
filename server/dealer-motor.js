@@ -4,6 +4,10 @@ import { resolve } from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { dealerSalesRoles, isDealerSalesRole } from '../shared/dealer-sales-roles.js';
+import {
+  isWaybillPdiChecklistComplete,
+  normalizeWaybillPdiChecklist,
+} from '../shared/waybill-pdi-checklist.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -476,12 +480,18 @@ export function createDealerMotorRouter({
                   active_spk.spk_number AS "spkNumber",
                   active_spk.status AS "spkStatus",
                   active_spk.waybill_status AS "waybillStatus",
+                  active_spk.waybill_number AS "waybillNumber",
+                  active_spk.pdi_checklist AS "pdiChecklist",
+                  active_spk.pdi_checklist_complete AS "pdiChecklistComplete",
                   to_char(u.stock_entry_date, 'YYYY-MM-DD') AS "stockEntryDate",
                   u.status_updated_at AS "statusUpdatedAt", u.created_at AS "createdAt"
            FROM dealer_motor_units u
            JOIN business_branches b ON b.id = u.branch_id AND b.company_id = u.company_id
            LEFT JOIN LATERAL (
-             SELECT s.spk_number, s.status, s.waybill_status
+             SELECT s.spk_number, s.status, s.waybill_status, s.waybill_number,
+                    s.details -> 'waybillDetails' -> 'pdiChecklist' AS pdi_checklist,
+                    s.details -> 'waybillDetails' ->> 'pdiChecklistComplete' = 'true'
+                      AS pdi_checklist_complete
              FROM dealer_motor_spks s
              WHERE s.company_id = u.company_id AND s.unit_id = u.id
                AND s.status IN ('SUBMITTED', 'APPROVAL SVP', 'DISETUJUI')
@@ -580,7 +590,7 @@ export function createDealerMotorRouter({
     requirePermission('pdiManage'), async (req, res, next) => {
       if (!uuidPattern.test(req.params.id)) return res.status(400).json({ message: 'Unit tidak valid.' });
       const { action } = req.body || {};
-      if (!['start', 'complete'].includes(action)) {
+      if (!['start', 'save_checklist', 'complete'].includes(action)) {
         return res.status(400).json({ message: 'Tindakan PDI tidak valid.' });
       }
       const note = typeof req.body.note === 'string' ? req.body.note.trim() : '';
@@ -589,6 +599,7 @@ export function createDealerMotorRouter({
         ? req.body.frameNumber.trim().toUpperCase() : '';
       const engineNumber = typeof req.body.engineNumber === 'string'
         ? req.body.engineNumber.trim().toUpperCase() : '';
+      const checklistInput = req.body.checklist;
       if (action === 'complete'
         && (!frameNumber || frameNumber.length > 80 || !engineNumber || engineNumber.length > 80)) {
         return res.status(400).json({
@@ -596,7 +607,7 @@ export function createDealerMotorRouter({
         });
       }
       try {
-        const unit = await withTransaction(pool, async (client) => {
+        const result = await withTransaction(pool, async (client) => {
           const canViewAllBranches = req.user.permissions.includes('unitManage')
             || req.user.permissions.includes('branchManage');
           const current = await client.query(
@@ -618,7 +629,8 @@ export function createDealerMotorRouter({
             throw invalid('PDI hanya dapat dilakukan pada unit stok yang belum dikirim.', 409);
           }
           const activeSpk = await client.query(
-            `SELECT status, waybill_status AS "waybillStatus"
+            `SELECT status, waybill_status AS "waybillStatus", id,
+                    waybill_number AS "waybillNumber", details
              FROM dealer_motor_spks
              WHERE company_id = $1 AND unit_id = $2
                AND status IN ('SUBMITTED', 'APPROVAL SVP', 'DISETUJUI')
@@ -631,13 +643,38 @@ export function createDealerMotorRouter({
               || activeSpk.rows[0].waybillStatus !== 'APPROVED')) {
             throw invalid('PDI dapat dimulai setelah Surat Jalan disetujui ADH.', 409);
           }
+          const hasApprovedWaybill = Boolean(
+            activeSpk.rowCount
+            && activeSpk.rows[0].status === 'DISETUJUI'
+            && activeSpk.rows[0].waybillStatus === 'APPROVED'
+            && activeSpk.rows[0].waybillNumber,
+          );
+          if (action === 'save_checklist' && !hasApprovedWaybill) {
+            throw invalid('Checklist PDI hanya dapat disimpan setelah Surat Jalan disetujui ADH.', 409);
+          }
+          if (action === 'save_checklist'
+            && !['in_progress', 'completed'].includes(existing.pdiStatus)) {
+            throw invalid('Mulai PDI sebelum menyimpan checklist kelengkapan.', 409);
+          }
+          const checklist = action === 'save_checklist' || (action === 'complete' && hasApprovedWaybill)
+            ? normalizeWaybillPdiChecklist(checklistInput)
+            : null;
+          if ((action === 'save_checklist' || (action === 'complete' && hasApprovedWaybill)) && !checklist) {
+            throw invalid('Pilih Ya atau Tidak untuk setiap item kelengkapan PDI.');
+          }
+          if (action === 'complete' && hasApprovedWaybill
+            && !isWaybillPdiChecklistComplete(checklist)) {
+            throw invalid('Semua kelengkapan harus ditandai Ya sebelum unit dapat diserahkan kepada driver.', 409);
+          }
           if (action === 'start' && existing.pdiStatus !== 'pending') {
             throw invalid('PDI hanya dapat dimulai dari status menunggu.', 409);
           }
           if (action === 'complete' && existing.pdiStatus !== 'in_progress') {
             throw invalid('Mulai PDI sebelum menyelesaikan inspeksi.', 409);
           }
-          const nextStatus = action === 'start' ? 'in_progress' : 'completed';
+          const nextStatus = action === 'start'
+            ? 'in_progress'
+            : action === 'complete' ? 'completed' : existing.pdiStatus;
           const updated = await client.query(
             `UPDATE dealer_motor_units
              SET frame_number = CASE WHEN $4::boolean THEN $5 ELSE frame_number END,
@@ -657,35 +694,77 @@ export function createDealerMotorRouter({
               req.user.company_id,
               req.params.id,
               req.user.id,
-              action === 'start' ? 'pdi_started' : 'pdi_completed',
-              action === 'start' ? 'PDI dimulai' : (note || 'PDI selesai'),
+              action === 'start' ? 'pdi_started'
+                : action === 'complete' ? 'pdi_completed' : 'pdi_checklist_updated',
+              action === 'start' ? 'PDI dimulai'
+                : action === 'complete' ? (note || 'PDI selesai')
+                  : (note || 'Checklist kelengkapan Surat Jalan diperbarui'),
               JSON.stringify({
                 ...(note ? { note } : {}),
                 ...(action === 'complete' ? { frameNumber, engineNumber } : {}),
+                ...(checklist ? { pdiChecklist: checklist } : {}),
               }),
             ],
           );
-          if (action === 'complete') {
-            await client.query(
+          let waybillDetails;
+          let pdiChecklistComplete = false;
+          let deliveryStatus = null;
+          if (checklist && hasApprovedWaybill) {
+            const completedAt = new Date().toISOString();
+            const passed = isWaybillPdiChecklistComplete(checklist);
+            const previousWaybillDetails = activeSpk.rows[0].details?.waybillDetails;
+            const checklistDetails = {
+              pdiChecklist: checklist,
+              pdiChecklistComplete: passed,
+              pdiChecklistUpdatedAt: completedAt,
+              pdiChecklistUpdatedBy: req.user.name || req.user.email || 'PDI',
+              pdiNote: note,
+              ...(action === 'complete' ? {
+                pdiCompletedAt: completedAt,
+                pdiCompletedBy: req.user.name || req.user.email || 'PDI',
+                frameNumber,
+                engineNumber,
+              } : {}),
+            };
+            const releaseForDelivery = action === 'complete'
+              || (existing.pdiStatus === 'completed' && passed);
+            const updatedSpk = await client.query(
               `UPDATE dealer_motor_spks
-               SET delivery_status = 'ready',
+               SET delivery_status = CASE WHEN $4::boolean THEN 'ready' ELSE NULL END,
                    details = jsonb_set(
                      COALESCE(details, '{}'::jsonb),
                      '{waybillDetails}',
-                     COALESCE(details->'waybillDetails', '{}'::jsonb)
-                       || jsonb_build_object('frameNumber', $3, 'engineNumber', $4),
+                     CASE WHEN jsonb_typeof(details->'waybillDetails') = 'object'
+                       THEN details->'waybillDetails' ELSE '{}'::jsonb END || $3::jsonb,
                      true
                    ),
                    updated_at = now()
-               WHERE company_id = $1 AND unit_id = $2
+               WHERE id = $1 AND company_id = $2
                  AND status = 'DISETUJUI' AND waybill_status = 'APPROVED'
-                 AND waybill_number IS NOT NULL AND delivery_status IS NULL`,
-              [req.user.company_id, req.params.id, frameNumber, engineNumber],
+                 AND waybill_number IS NOT NULL
+               RETURNING details->'waybillDetails' AS "waybillDetails",
+                         delivery_status AS "deliveryStatus"`,
+              [activeSpk.rows[0].id, req.user.company_id, JSON.stringify(checklistDetails), releaseForDelivery],
             );
+            if (!updatedSpk.rowCount) throw invalid('Surat Jalan berubah; muat ulang sebelum memperbarui PDI.', 409);
+            waybillDetails = updatedSpk.rows[0].waybillDetails
+              || { ...(previousWaybillDetails || {}), ...checklistDetails };
+            pdiChecklistComplete = passed;
+            deliveryStatus = updatedSpk.rows[0].deliveryStatus;
           }
-          return updated.rows[0];
+          return {
+            unit: {
+              ...updated.rows[0],
+              ...(checklist ? {
+                pdiChecklist: waybillDetails.pdiChecklist,
+                pdiChecklistComplete,
+                waybillDetails,
+              } : {}),
+            },
+            ...(waybillDetails ? { waybillDetails, deliveryStatus } : {}),
+          };
         });
-        res.json({ unit });
+        res.json(result);
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
         if (error.code === '23505') {
@@ -2645,7 +2724,9 @@ export function createDealerMotorRouter({
                     waybill_status AS "waybillStatus",
                     (SELECT pdi_status FROM dealer_motor_units
                      WHERE id = dealer_motor_spks.unit_id
-                       AND company_id = dealer_motor_spks.company_id) AS "pdiStatus"
+                       AND company_id = dealer_motor_spks.company_id) AS "pdiStatus",
+                    details -> 'waybillDetails' ->> 'pdiChecklistComplete'
+                      AS "pdiChecklistComplete"
              FROM dealer_motor_spks
              WHERE id = $1 AND company_id = $2
              FOR UPDATE`,
@@ -2658,7 +2739,9 @@ export function createDealerMotorRouter({
             throw invalid('Surat Jalan tidak sedang menunggu verifikasi ADH.', 409);
           }
           const approved = action === 'approve';
-          const deliveryStatus = approved && current.rows[0].pdiStatus === 'completed'
+          const deliveryStatus = approved
+            && current.rows[0].pdiStatus === 'completed'
+            && current.rows[0].pdiChecklistComplete === 'true'
             ? 'ready'
             : null;
           const approvalUserId = approved ? req.user.id : null;
@@ -3042,6 +3125,8 @@ export function createDealerMotorRouter({
            AND s.waybill_status = 'APPROVED'
              AND s.delivery_status IN ('ready', 'in_delivery')
              AND u.pdi_status = 'completed'
+             AND (s.delivery_status = 'in_delivery'
+               OR s.details -> 'waybillDetails' ->> 'pdiChecklistComplete' = 'true')
              AND (s.driver_id IS NULL OR s.driver_id = $2)
              AND ($3::boolean OR s.branch_id = $4)
            ORDER BY s.created_at`,
@@ -3088,7 +3173,9 @@ export function createDealerMotorRouter({
           || req.user.permissions.includes('unitManage');
         const delivery = await withTransaction(pool, async (client) => {
           const result = await client.query(
-            `SELECT s.id, s.unit_id AS "unitId", u.pdi_status AS "pdiStatus"
+            `SELECT s.id, s.unit_id AS "unitId", u.pdi_status AS "pdiStatus",
+                    s.details -> 'waybillDetails' ->> 'pdiChecklistComplete'
+                      AS "pdiChecklistComplete"
              FROM dealer_motor_spks s
              JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
              WHERE s.id = $1 AND s.company_id = $2 AND s.delivery_status = 'ready'
@@ -3101,6 +3188,9 @@ export function createDealerMotorRouter({
           if (!result.rowCount) throw invalid('Pengiriman sudah diambil atau tidak tersedia.', 409);
           if (result.rows[0].pdiStatus !== 'completed') {
             throw invalid('Selesaikan PDI sebelum driver mengambil unit yang sudah memiliki surat jalan.', 409);
+          }
+          if (result.rows[0].pdiChecklistComplete !== 'true') {
+            throw invalid('Lengkapi semua checklist PDI dengan hasil Ya sebelum driver mengambil unit.', 409);
           }
           await client.query(
             'SELECT id FROM users WHERE id = $1 AND company_id = $2 FOR UPDATE',

@@ -747,6 +747,15 @@ test('requires PDI to submit the final verified frame and engine numbers', async
         stockStatus: 'approved_for_delivery',
         pdiStatus: 'in_progress',
         waybillStatus: 'APPROVED',
+        waybillNumber: 'SJ-001',
+        pdiChecklist: {
+          motorcycle: 'yes',
+          ignitionKeys: 'yes',
+          mirrors: 'yes',
+          helmet: 'yes',
+          plateHolder: 'yes',
+          serviceBook: 'yes',
+        },
         spkNumber: 'SPK-001',
         stockEntryDate: '2026-11-29',
         brand: 'Honda',
@@ -770,6 +779,57 @@ test('requires PDI to submit the final verified frame and engine numbers', async
   await waitFor(() => expect(onUpdatePdi).toHaveBeenCalledWith('spk-in-pdi', 'complete', '', {
     frameNumber: 'FRAME-FINAL',
     engineNumber: 'ENGINE-FINAL',
+  }, {
+    motorcycle: 'yes',
+    ignitionKeys: 'yes',
+    mirrors: 'yes',
+    helmet: 'yes',
+    plateHolder: 'yes',
+    serviceBook: 'yes',
+  }));
+});
+
+test('allows saving a failed PDI checklist but keeps completion disabled', async () => {
+  const onUpdatePdi = vi.fn(async () => {});
+  render(
+    <DealerMotorWorkspace
+      branches={[]}
+      canInspectPdi
+      canManage={false}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onUpdatePdi={onUpdatePdi}
+      pdiOnly
+      units={[{
+        id: 'spk-in-pdi',
+        stockStatus: 'approved_for_delivery',
+        pdiStatus: 'in_progress',
+        waybillStatus: 'APPROVED',
+        waybillNumber: 'SJ-001',
+        stockEntryDate: '2026-11-29',
+        brand: 'Honda',
+        model: 'Beat',
+        specification: 'CBS',
+        color: 'Hitam',
+        frameNumber: 'FRAME-1',
+        engineNumber: 'ENGINE-1',
+      }]}
+    />,
+  );
+  const mirrorResult = screen.getByRole('combobox', { name: 'Spion PDI Beat' });
+  fireEvent.change(mirrorResult, { target: { value: 'no' } });
+
+  expect(screen.getByRole('button', { name: 'Selesaikan PDI' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan checklist' }));
+
+  await waitFor(() => expect(onUpdatePdi).toHaveBeenCalledWith('spk-in-pdi', 'save_checklist', '', undefined, {
+    motorcycle: '',
+    ignitionKeys: '',
+    mirrors: 'no',
+    helmet: '',
+    plateHolder: '',
+    serviceBook: '',
   }));
 });
 

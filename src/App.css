@@ -1166,7 +1166,16 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .pdi-status-cell > strong { display: block; margin: 4px 0 7px; color: #43544a; font-size: 10px; }
 .pdi-priority { display: inline-flex; padding: 4px 6px; border-radius: 4px; color: #825314; background: #fff3da; font-size: 8px; font-weight: 700; }
 .pdi-action { display: grid; gap: 6px; }
-.pdi-action input { min-width: 170px; height: 30px; padding: 0 8px; font-size: 9px; }
+.pdi-action input, .pdi-action textarea { min-width: 170px; padding: 0 8px; font-size: 9px; }
+.pdi-action input { height: 30px; }
+.pdi-action textarea { min-height: 54px; padding-top: 7px; resize: vertical; }
+.pdi-checklist { display: grid; gap: 5px; margin: 4px 0; padding: 8px; border: 1px solid #dfe8e2; border-radius: 6px; }
+.pdi-checklist legend { padding: 0 4px; color: #43544a; font-size: 10px; font-weight: 700; }
+.pdi-checklist-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #3e4a42; font-size: 10px; }
+.pdi-checklist-row small { color: #7c8980; }
+.pdi-checklist-row select { min-width: 82px; height: 30px; padding: 0 7px; font-size: 10px; }
+.pdi-checklist-ready { color: #28734e !important; }
+.pdi-checklist-pending { color: #98631b !important; }
 .pdi-action .button, .pdi-status-cell > .button { min-height: 28px; padding: 0 8px; font-size: 9px; }
 .delivery-schedule-form { display: grid; justify-items: start; gap: 7px; margin: 8px 0; }
 .delivery-schedule-form .field { width: min(100%, 260px); }
@@ -1187,15 +1196,41 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .dealer-document-header > strong { color: #26352c; font-size: 16px; }
 .dealer-document-header h1 { margin: 12px 0 5px; color: #26352c; font-size: 18px; letter-spacing: .5px; }
 .dealer-document-header p { color: #56625a; font-size: 11px; }
-.waybill-print-document .dealer-document-header { padding: 8mm; border: 0; border-radius: 8px; color: #fff; background: linear-gradient(120deg, #0d584b, #1d7f91 58%, #3574b9); text-align: left; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-.waybill-document-brand { display: flex; min-height: 15mm; align-items: center; gap: 12px; }
-.waybill-document-brand > img { width: 20mm; max-height: 16mm; object-fit: contain; }
-.waybill-document-brand > div { display: grid; gap: 3px; }
-.waybill-document-brand strong { color: #fff; font-size: 14px; }
-.waybill-document-brand span { color: #e8f4f4; font-size: 9px; }
-.waybill-print-document .dealer-document-header h1 { margin: 8mm 0 2mm; color: #fff; font-size: 22px; letter-spacing: 1.2px; }
-.waybill-print-document .dealer-document-header p { color: #e8f4f4; font-size: 10px; }
-.waybill-print-document .dealer-document-signatures { margin-top: 24mm; }
+.waybill-print-document .dealer-document-header { display: flex; min-height: 37mm; align-items: center; justify-content: space-between; gap: 8mm; padding: 6mm 8mm; border: 0; border-radius: 4mm; color: #fff; background: linear-gradient(120deg, #0d584b, #1d7f91 58%, #3574b9); text-align: left; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.waybill-document-brand { display: flex; min-width: 0; flex: 1; align-items: center; gap: 4mm; }
+.waybill-document-brand > img { width: 18mm; max-height: 18mm; flex: 0 0 auto; padding: 1mm; border-radius: 2mm; background: #fff; object-fit: contain; }
+.waybill-document-brand > div { display: grid; min-width: 0; gap: 1.5mm; }
+.waybill-document-brand strong { color: #fff; font-size: 12pt; line-height: 1.2; }
+.waybill-document-brand span { color: #e8f4f4; font-size: 8pt; overflow-wrap: anywhere; }
+.waybill-document-title { display: grid; justify-items: end; gap: 1.5mm; flex: 0 0 auto; text-align: right; }
+.waybill-document-title > span { color: #d7f3ed; font-size: 7pt; font-weight: 700; letter-spacing: 1px; }
+.waybill-print-document .dealer-document-header .waybill-document-title h1 { margin: 0; color: #fff; font-size: 22pt; letter-spacing: 1px; }
+.waybill-print-document .dealer-document-header .waybill-document-title p { padding: 1.5mm 2.5mm; border: 1px solid #ffffff4d; border-radius: 2mm; color: #fff; background: #ffffff1a; font-size: 8pt; }
+.waybill-document-sections { display: grid; gap: 4mm; margin-top: 7mm; }
+.waybill-document-section { break-inside: avoid; page-break-inside: avoid; }
+.waybill-document-section h2 { margin: 0 0 2mm; color: #176253; font-size: 8pt; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
+.waybill-print-document .dealer-document-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm; margin: 0; }
+.waybill-print-document .dealer-document-fields > div { display: flex; min-height: 14mm; flex-direction: column; justify-content: center; gap: 1mm; padding: 2.5mm 3mm; border: 1px solid #e3ebe6; border-radius: 2mm; background: #f8faf9; }
+.waybill-print-document .dealer-document-fields > .waybill-document-field-wide { grid-column: 1 / -1; }
+.waybill-print-document .dealer-document-fields dt { color: #65756b; font-size: 7.5pt; line-height: 1.2; }
+.waybill-print-document .dealer-document-fields dd { color: #23392d; font-size: 9pt; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word; }
+.waybill-checklist-section { margin-top: 5mm; }
+.waybill-checklist-table { width: 100%; border-collapse: collapse; color: #283a30; font-size: 8pt; }
+.waybill-checklist-table th { padding: 2mm 3mm; color: #fff; background: #176253; font-weight: 700; text-align: left; }
+.waybill-checklist-table th:nth-child(n+2), .waybill-checklist-table td:nth-child(n+2) { width: 18mm; text-align: center; }
+.waybill-checklist-table td { padding: 2mm 3mm; border: 1px solid #dce5df; }
+.waybill-checkmark { display: inline-flex; width: 5mm; height: 5mm; align-items: center; justify-content: center; border: 1px solid #829087; border-radius: 1mm; color: #176253; font-size: 10pt; font-weight: 800; line-height: 1; }
+.waybill-pdi-note { margin-top: 4mm; padding: 3mm 4mm; border: 1px solid #dce5df; border-radius: 2mm; color: #384b3f; }
+.waybill-pdi-note strong { font-size: 8pt; }
+.waybill-pdi-note p { min-height: 8mm; margin: 2mm 0; font-size: 8pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+.waybill-pdi-note small { color: #65756b; font-size: 7pt; }
+.waybill-print-document .dealer-document-note { margin: 5mm 0 0; padding: 3mm 4mm; border-left: 1mm solid #287b66; border-radius: 0 2mm 2mm 0; color: #52665a; background: #f2f7f4; font-size: 8pt; line-height: 1.5; }
+.waybill-print-document .dealer-document-signatures { gap: 8mm; margin-top: 10mm; }
+.waybill-print-document .dealer-document-signatures { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4mm; }
+.waybill-print-document .dealer-document-signatures > div { min-height: 31mm; justify-content: flex-start; gap: 0; border-bottom: 0; }
+.waybill-print-document .dealer-document-signatures span { color: #506257; font-size: 8pt; font-weight: 700; }
+.waybill-print-document .waybill-signature-line { display: block; height: 16mm; margin: 0 0 2mm; border-bottom: 1px solid #aeb9b1; }
+.waybill-print-document .dealer-document-signatures strong { padding: 0 0 2mm; color: #27392f; font-size: 8pt; overflow-wrap: anywhere; }
 .waybill-selector-card { padding: 18px 20px; }
 .waybill-selector-card .field { width: min(100%, 520px); margin: 0; }
 .waybill-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }

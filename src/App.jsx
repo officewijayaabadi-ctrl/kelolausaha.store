@@ -3352,16 +3352,22 @@ function App() {
     }
   };
 
-  const updatePdi = async (unitId, action, note, identifiers) => {
+  const updatePdi = async (unitId, action, note, identifiers, checklist) => {
     if (!activeUser.permissions.includes('pdiManage')) {
       throw new Error('Akun ini tidak memiliki hak akses PDI.');
     }
     let updatedUnit;
+    let pdiResult;
     if (isAuthenticated) {
       const response = await fetch(`/api/dealer-motor/units/${unitId}/pdi`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, note, ...(identifiers || {}) }),
+        body: JSON.stringify({
+          action,
+          note,
+          ...(identifiers || {}),
+          ...(checklist ? { checklist } : {}),
+        }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || 'Status PDI unit tidak dapat diperbarui.');
@@ -3371,12 +3377,19 @@ function App() {
       if (action === 'complete' && (!result.unit.frameNumber || !result.unit.engineNumber)) {
         throw new Error('Nomor rangka dan mesin terverifikasi tidak diterima dari server.');
       }
+      pdiResult = result;
       updatedUnit = result.unit;
     } else {
       updatedUnit = {
         id: unitId,
-        pdiStatus: action === 'start' ? 'in_progress' : 'completed',
+        pdiStatus: action === 'start' ? 'in_progress'
+          : action === 'complete' ? 'completed'
+            : dealerMotorUnits.find((unit) => unit.id === unitId)?.pdiStatus || 'in_progress',
         statusUpdatedAt: new Date().toISOString(),
+        ...(checklist ? {
+          pdiChecklist: checklist,
+          pdiChecklistComplete: checklist.every((item) => item.result === 'yes'),
+        } : {}),
       };
     }
     setDealerMotorUnits((current) => current.map((unit) => (
@@ -3387,24 +3400,25 @@ function App() {
         ? {
           ...item,
           pdiStatus: updatedUnit.pdiStatus,
+          ...(pdiResult?.waybillDetails ? {
+            waybillDetails: pdiResult.waybillDetails,
+            deliveryStatus: pdiResult.deliveryStatus,
+          } : {}),
           ...(action === 'complete' ? {
             frameNumber: updatedUnit.frameNumber,
             engineNumber: updatedUnit.engineNumber,
             waybillDetails: {
-              ...(item.waybillDetails || {}),
+              ...(pdiResult?.waybillDetails || item.waybillDetails || {}),
               frameNumber: updatedUnit.frameNumber,
               engineNumber: updatedUnit.engineNumber,
             },
           } : {}),
-          ...(action === 'complete'
-            && item.waybillStatus === 'APPROVED'
-            && item.deliveryStatus === null
-            ? { deliveryStatus: 'ready' }
-            : {}),
         }
         : item
     )));
-    setNotice(action === 'start' ? 'PDI unit dimulai.' : 'PDI unit selesai.');
+    setNotice(action === 'start' ? 'PDI unit dimulai.'
+      : action === 'save_checklist' ? 'Checklist PDI Surat Jalan disimpan.'
+        : 'PDI unit selesai.');
   };
 
   const rejectSpk = async (spk) => {
