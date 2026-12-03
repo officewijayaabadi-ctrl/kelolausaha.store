@@ -300,6 +300,7 @@ const extraPermissionMenus = [
   ['Approval', '✓', 'spkApprove'],
   ['Approval Surat Jalan', '✓', 'waybillApprove'],
   ['Surat Jalan', '↗', 'waybillManage'],
+  ['Jadwal Pengiriman', '↗', 'deliveryScheduleManage'],
   ['Customer', '♙', 'customerManage'],
   ['Sales', '♧', 'salesManage'],
   [stockManagementMenu, '▦', 'unitManage'],
@@ -340,6 +341,7 @@ function menuPermission(label) {
   if (label === 'Approval') return 'spkApprove';
   if (label === 'Approval Surat Jalan') return 'waybillApprove';
   if (label === 'Surat Jalan') return 'waybillManage';
+  if (label === 'Jadwal Pengiriman') return 'deliveryScheduleManage';
   if (label === 'Verifikasi SPK' || label === 'Dokumen') return 'spkVerify';
   if (label === 'Customer') return 'customerManage';
   if (label === 'Sales') return 'salesManage';
@@ -428,6 +430,7 @@ const menuModules = {
   Approval: 'sales_orders',
   'Approval Surat Jalan': 'delivery',
   'Surat Jalan': 'delivery',
+  'Jadwal Pengiriman': 'delivery',
   Dokumen: 'sales_orders',
 };
 
@@ -464,7 +467,7 @@ const businessMenuLabels = {
 const dealerOnlyMenus = new Set([
   'Input SPK', 'Semua SPK', 'SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up',
   'Verifikasi SPK', 'Approval', 'Sales', 'Motor', 'Leasing', 'Leasing & Promo',
-  'Approval Surat Jalan', 'Surat Jalan', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', stockManagementMenu,
+  'Approval Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Dokumen', 'Pengiriman', 'Performance', 'Stok', stockManagementMenu,
   ...stockSubmenuLabels, 'PDI', 'Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Target',
 ]);
 
@@ -3934,7 +3937,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -3968,6 +3971,10 @@ function App() {
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : activePage === 'Approval Surat Jalan'
       ? spks.filter((item) => item.waybillStatus === 'PENDING_APPROVAL')
+      : activePage === 'Jadwal Pengiriman'
+        ? spks.filter((item) => (
+          item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && item.waybillNumber
+        ))
       : spks;
   const indentGroups = [...spks
     .filter((item) => item.details?.deliveryOrderStatus === 'INDENT')
@@ -6866,10 +6873,10 @@ function App() {
           </section>
         ) : (
           <section className="content">
-            <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>Kelola data dan aktivitas {heading.toLowerCase()} Dealer WAM.</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
+            <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>{activePage === 'Jadwal Pengiriman' ? 'Atur jadwal unit yang sudah disetujui ADH dan menyelesaikan PDI.' : `Kelola data dan aktivitas ${heading.toLowerCase()} Dealer WAM.`}</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
             {notice && <div className="notice" role="status">{notice}</div>}
             <section className="table-card full-table">
-              <div className="table-heading"><div><h2>{heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{visibleSpks.length} pengajuan penjualan terdaftar</p></div><div className="table-tools"><input aria-label="Cari data" placeholder="Cari customer atau nomor SPK..." /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
+              <div className="table-heading"><div><h2>{activePage === 'Jadwal Pengiriman' ? 'Unit siap dijadwalkan' : heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{activePage === 'Jadwal Pengiriman' ? `${visibleSpks.length} unit menunggu jadwal pengiriman` : `${visibleSpks.length} pengajuan penjualan terdaftar`}</p></div><div className="table-tools"><input aria-label="Cari data" placeholder="Cari customer atau nomor SPK..." /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
               <div className="table-scroll"><table><thead><tr><th>NOMOR SPK</th><th>CUSTOMER</th><th>KENDARAAN</th><th>SALES</th><th>NILAI OTR</th><th>STATUS</th><th>DOKUMEN / AKSI</th></tr></thead><tbody>
                 {visibleSpks.map((item) => <tr key={item.id}><td><strong className="spk-id">{item.spkNumber || item.id}</strong><small>{item.date || item.createdDate}</small></td><td><strong>{item.customer}</strong><small>Customer</small></td><td>{item.motor}{item.details?.deliveryOrderStatus === 'INDENT' && !item.unitId && <small>Menunggu unit stok · {item.color}</small>}</td><td>{item.sales}</td><td className="amount">{rupiah(item.amount)}</td><td><span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span></td><td className="spk-actions">
                   <div className="spk-document-actions">
@@ -6998,7 +7005,9 @@ function App() {
                     workspaceName={workspaceName}
                   />}
                 </td></tr>)}
-                {visibleSpks.length === 0 && <tr><td colSpan="7">Tidak ada pengajuan yang menunggu approval.</td></tr>}
+                {visibleSpks.length === 0 && <tr><td colSpan="7">{activePage === 'Jadwal Pengiriman'
+                  ? 'Belum ada unit siap dijadwalkan. Unit akan muncul setelah Surat Jalan disetujui ADH dan PDI selesai.'
+                  : 'Tidak ada pengajuan yang menunggu approval.'}</td></tr>}
               </tbody></table></div>
             </section>
           </section>

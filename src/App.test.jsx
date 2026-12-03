@@ -233,12 +233,34 @@ test('shows ADH waybill approval when delivery is enabled without SPK sales', ()
   }
 });
 
+test('shows delivery and delivery scheduling menus to dealer owners with legacy modules', () => {
+  for (const businessType of ['dealer_motor', 'dealer_vehicle']) {
+    const savedModules = ['dashboard'];
+    const owner = {
+      role: 'OWNER',
+      permissions: filterPermissionsForBusiness(
+        getDefaultRolePermissions('OWNER'),
+        businessType,
+        savedModules,
+      ),
+    };
+    const workspaceModules = getWorkspaceModulesForBusiness(businessType, savedModules);
+    const menuLabels = getMenusForWorkspaceModules(owner, workspaceModules, businessType)
+      .map(([label]) => label);
+
+    expect(menuLabels).toContain('Surat Jalan');
+    expect(menuLabels).toContain('Jadwal Pengiriman');
+  }
+});
+
 test('opens the dealer waybill workspace and preloads the selected approved SPK', async () => {
   render(<App />);
   openOwnerPreview();
   fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
     target: { value: 'user-2' },
   });
+  fireEvent.click(await screen.findByRole('button', { name: 'Jadwal Pengiriman' }));
+  expect(await screen.findByRole('heading', { name: 'Jadwal Pengiriman' })).toBeDefined();
   fireEvent.click(await screen.findByRole('button', { name: 'Surat Jalan' }));
 
   expect(await screen.findByRole('heading', { name: 'Surat Jalan' })).toBeDefined();
