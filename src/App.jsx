@@ -383,6 +383,9 @@ function getUserMenus(user) {
     (permission === 'indentDataView' ? canViewIndentData : permissions.includes(permission))
       && !representedPermissions.has(permission)
   ));
+  if (permissions.includes('waybillManage') || permissions.includes('waybillApprove')) {
+    additionalMenus.push(['Kumpulan Surat Jalan', '▤']);
+  }
   const menus = [...baseMenus, ...additionalMenus];
   if (!permissions.includes('unitManage')) return menus;
   const stockMenu = menus.some(([label]) => label === stockManagementMenu)
@@ -432,6 +435,7 @@ const menuModules = {
   Approval: 'sales_orders',
   'Approval Surat Jalan': 'delivery',
   'Surat Jalan': 'delivery',
+  'Kumpulan Surat Jalan': 'delivery',
   'Jadwal Pengiriman': 'delivery',
   Dokumen: 'sales_orders',
 };
@@ -3949,7 +3953,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -3983,6 +3987,8 @@ function App() {
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : activePage === 'Approval Surat Jalan'
       ? spks.filter((item) => ['PENDING_APPROVAL', 'APPROVED'].includes(item.waybillStatus))
+      : activePage === 'Kumpulan Surat Jalan'
+        ? spks.filter((item) => item.waybillNumber)
       : activePage === 'Jadwal Pengiriman'
         ? spks.filter((item) => (
           item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && item.waybillNumber
@@ -4692,6 +4698,9 @@ function App() {
         if (needsBranches) requests.push(fetch('/api/workspace/operations/branches'));
         const spkPermission = !canLoadSpks
           ? ''
+          : activePage === 'Kumpulan Surat Jalan'
+            && (activeUser.permissions.includes('waybillManage') || activeUser.permissions.includes('waybillApprove'))
+            ? 'waybillCollection'
           : activePage === 'Surat Jalan' && activeUser.permissions.includes('waybillManage')
             ? 'waybillManage'
             : activePage === 'Approval Surat Jalan' && activeUser.permissions.includes('waybillApprove')
@@ -6926,7 +6935,7 @@ function App() {
             <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>{activePage === 'Jadwal Pengiriman' ? 'Atur jadwal unit yang sudah disetujui ADH dan menyelesaikan PDI.' : `Kelola data dan aktivitas ${heading.toLowerCase()} Dealer WAM.`}</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
             {notice && <div className="notice" role="status">{notice}</div>}
             <section className="table-card full-table">
-              <div className="table-heading"><div><h2>{activePage === 'Jadwal Pengiriman' ? 'Unit siap dijadwalkan' : heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{activePage === 'Jadwal Pengiriman' ? `${visibleSpks.length} unit menunggu jadwal pengiriman` : `${visibleSpks.length} pengajuan penjualan terdaftar`}</p></div><div className="table-tools"><input aria-label="Cari data" placeholder="Cari customer atau nomor SPK..." /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
+              <div className="table-heading"><div><h2>{activePage === 'Jadwal Pengiriman' ? 'Unit siap dijadwalkan' : activePage === 'Kumpulan Surat Jalan' ? 'Daftar Surat Jalan' : heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{activePage === 'Jadwal Pengiriman' ? `${visibleSpks.length} unit menunggu jadwal pengiriman` : activePage === 'Kumpulan Surat Jalan' ? `${visibleSpks.length} surat jalan terdaftar` : `${visibleSpks.length} pengajuan penjualan terdaftar`}</p></div><div className="table-tools"><input aria-label="Cari data" placeholder={activePage === 'Kumpulan Surat Jalan' ? 'Cari nomor surat jalan atau customer...' : 'Cari customer atau nomor SPK...'} /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
               <div className="table-scroll"><table><thead><tr><th>NOMOR SPK</th><th>CUSTOMER</th><th>KENDARAAN</th><th>SALES</th><th>NILAI OTR</th><th>STATUS</th><th>DOKUMEN / AKSI</th></tr></thead><tbody>
                 {visibleSpks.map((item) => <tr key={item.id}><td><strong className="spk-id">{item.spkNumber || item.id}</strong><small>{item.date || item.createdDate}</small></td><td><strong>{item.customer}</strong><small>Customer</small></td><td>{item.motor}{item.details?.deliveryOrderStatus === 'INDENT' && !item.unitId && <small>Menunggu unit stok · {item.color}</small>}</td><td>{item.sales}</td><td className="amount">{rupiah(item.amount)}</td><td><span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span></td><td className="spk-actions">
                   <div className="spk-document-actions">

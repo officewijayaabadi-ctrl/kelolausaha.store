@@ -1255,6 +1255,57 @@ test('limits the waybill management list to the current branch unless stock acce
   expect(pool.query.mock.calls[0][1]).toEqual([companyId, false, branchId]);
 });
 
+test.each([
+  ['ADH', ['waybillApprove'], true, ''],
+  ['ADMIN', ['waybillManage'], false, '081234567890'],
+])('lists the waybill collection for %s with branch and personal-data scoping', async (
+  role,
+  permissions,
+  canViewAllBranches,
+  expectedCustomerPhone,
+) => {
+  const pool = {
+    query: vi.fn(async () => ({
+      rowCount: 1,
+      rows: [{
+        id: '66666666-6666-4666-8666-666666666666',
+        spkNumber: 'SPK-WAM-20261123-0001',
+        customerName: 'Pelanggan Dealer',
+        customerNik: '1234567890123456',
+        customerPhone: '081234567890',
+        customerAddress: 'Alamat Dealer',
+        salesName: 'Sales Dealer',
+        amount: 25000000,
+        status: 'DISETUJUI',
+        createdDate: '23 Nov 2026',
+        branchId,
+        branchName: 'Cabang Utama',
+        details: {
+          waybillDetails: {
+            recipientName: 'Pelanggan Dealer',
+            recipientPhone: '081234567890',
+            recipientAddress: 'Alamat Dealer',
+          },
+        },
+        waybillNumber: 'SJ-WAM-20261123-0001',
+        waybillStatus: 'APPROVED',
+        deliveryScheduleHistory: [],
+      }],
+    })),
+  };
+  const baseUrl = await startApi({ role, permissions, pool });
+  const response = await fetch(`${baseUrl}/api/dealer-motor/spks?scope=waybillCollection`);
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(pool.query.mock.calls[0][0]).toContain('s.waybill_number IS NOT NULL');
+  expect(pool.query.mock.calls[0][1]).toEqual([companyId, canViewAllBranches, branchId]);
+  expect(result.spks).toHaveLength(1);
+  expect(result.spks[0].waybillDetails.recipientAddress).toBe('Alamat Dealer');
+  expect(result.spks[0].customerPhone).toBe(expectedCustomerPhone);
+  expect(result.spks[0].customerNik).toBe('');
+});
+
 test('does not allow a driver to claim a waybill before PDI is complete', async () => {
   const client = {
     query: vi.fn(async (sql) => {

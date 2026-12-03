@@ -1203,16 +1203,17 @@ export function createDealerMotorRouter({
 
   router.get('/spks', authenticate, requireTenant, requireActiveTenant, async (req, res, next) => {
     const scope = String(req.query.scope || 'all');
-    const requiredPermission = {
-      all: 'spkViewAll',
-      mine: 'spkViewOwn',
-      verify: 'spkVerify',
-      approval: 'spkApprove',
-      waybillManage: 'waybillManage',
-      waybillApproval: 'waybillApprove',
+    const requiredPermissions = {
+      all: ['spkViewAll'],
+      mine: ['spkViewOwn'],
+      verify: ['spkVerify'],
+      approval: ['spkApprove'],
+      waybillManage: ['waybillManage'],
+      waybillApproval: ['waybillApprove'],
+      waybillCollection: ['waybillManage', 'waybillApprove'],
     }[scope];
-    if (!requiredPermission) return res.status(400).json({ message: 'Filter SPK tidak valid.' });
-    if (!req.user.permissions.includes(requiredPermission)) {
+    if (!requiredPermissions) return res.status(400).json({ message: 'Filter SPK tidak valid.' });
+    if (!requiredPermissions.some((permission) => req.user.permissions.includes(permission))) {
       return res.status(403).json({ message: 'Akses daftar SPK tidak diizinkan.' });
     }
     const scopeClause = {
@@ -1222,6 +1223,7 @@ export function createDealerMotorRouter({
       approval: "s.status = 'APPROVAL SVP'",
       waybillManage: "s.status = 'DISETUJUI' AND s.unit_id IS NOT NULL AND ($2::boolean OR s.branch_id = $3)",
       waybillApproval: "s.waybill_status = 'PENDING_APPROVAL'",
+      waybillCollection: "s.waybill_number IS NOT NULL AND ($2::boolean OR s.branch_id = $3)",
     }[scope];
     try {
       if (scope === 'verify') {
@@ -1235,10 +1237,11 @@ export function createDealerMotorRouter({
         }
       }
       const canViewAllBranches = req.user.permissions.includes('unitManage')
-        || req.user.permissions.includes('branchManage');
+        || req.user.permissions.includes('branchManage')
+        || (scope === 'waybillCollection' && req.user.permissions.includes('waybillApprove'));
       const queryValues = scope === 'mine'
         ? [req.user.company_id, req.user.id]
-        : scope === 'waybillManage'
+        : ['waybillManage', 'waybillCollection'].includes(scope)
           ? [req.user.company_id, canViewAllBranches, req.user.branch_id]
           : [req.user.company_id];
       const result = await pool.query(
@@ -1284,12 +1287,13 @@ export function createDealerMotorRouter({
       );
       const spks = result.rows.map(shapeSpk);
       res.json({
-        spks: ['waybillApproval', 'waybillManage'].includes(scope)
+        spks: ['waybillApproval', 'waybillManage', 'waybillCollection'].includes(scope)
           ? spks.map((spk) => ({
             ...spk,
             customerNik: '',
             details: {},
             ...(scope === 'waybillApproval'
+              || (scope === 'waybillCollection' && !req.user.permissions.includes('waybillManage'))
               ? { customerPhone: '', customerAddress: '' }
               : {}),
           }))

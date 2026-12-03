@@ -229,6 +229,8 @@ test('shows ADH waybill approval when delivery is enabled without SPK sales', ()
     expect(adh.permissions).toContain('waybillApprove');
     expect(getMenusForWorkspaceModules(adh, workspaceModules, businessType)
       .filter(([label]) => label === 'Approval Surat Jalan')).toHaveLength(1);
+    expect(getMenusForWorkspaceModules(adh, workspaceModules, businessType)
+      .map(([label]) => label)).toContain('Kumpulan Surat Jalan');
     expect(getMenusForWorkspaceModules(adh, ['sales_orders'], businessType)
       .map(([label]) => label)).not.toContain('Approval Surat Jalan');
   }
@@ -250,8 +252,23 @@ test('shows delivery and delivery scheduling menus to dealer owners with legacy 
       .map(([label]) => label);
 
     expect(menuLabels).toContain('Surat Jalan');
+    expect(menuLabels).toContain('Kumpulan Surat Jalan');
     expect(menuLabels).toContain('Jadwal Pengiriman');
   }
+});
+
+test('opens the waybill collection and prints approved waybills', () => {
+  render(<App />);
+  openOwnerPreview();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Pilih akun demo' }), {
+    target: { value: 'user-2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Kumpulan Surat Jalan' }));
+
+  expect(screen.getByRole('heading', { name: 'Daftar Surat Jalan' })).toBeDefined();
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Cetak surat jalan SJ-WAM-20261120-0001' }));
+  expect(print).toHaveBeenCalledOnce();
 });
 
 test('opens the dealer waybill workspace and preloads the selected approved SPK', async () => {
