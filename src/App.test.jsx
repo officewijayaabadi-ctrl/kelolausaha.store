@@ -355,6 +355,76 @@ test('shows pending waybill approvals on the ADH notification bell', async () =>
   expect(await screen.findByRole('heading', { name: 'Approval Surat Jalan' })).toBeDefined();
 });
 
+test('allows ADH to print a waybill immediately after approving it', async () => {
+  const pendingSpk = {
+    id: 'spk-pending-waybill',
+    spkNumber: 'SPK-001',
+    customer: 'Pelanggan Dealer',
+    motor: 'Motor Dealer',
+    sales: 'Sales Dealer',
+    amount: 25000000,
+    status: 'DISETUJUI',
+    waybillNumber: 'SJ-001',
+    waybillStatus: 'PENDING_APPROVAL',
+  };
+  const fetchMock = vi.fn(async (url, options = {}) => {
+    if (url === '/api/auth/session') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          user: {
+            id: 'adh-user',
+            name: 'ADH Dealer',
+            email: 'adh@dealer.test',
+            role: 'ADH',
+            permissions: ['dashboard', 'waybillApprove', 'attendanceView'],
+          },
+          business: {
+            id: 'dealer-company',
+            name: 'Dealer Contoh',
+            type: 'dealer_motor',
+            modules: ['dashboard', 'employees', 'vehicles', 'pdi', 'delivery', 'sales_orders'],
+            subscription: { status: 'active' },
+          },
+        }),
+      };
+    }
+    if (url === '/api/dealer-motor/spks?scope=waybillApproval') {
+      return { ok: true, status: 200, json: async () => ({ spks: [pendingSpk] }) };
+    }
+    if (url.endsWith('/waybill/review') && options.method === 'PATCH') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          spk: {
+            ...pendingSpk,
+            waybillStatus: 'APPROVED',
+            waybillRejectionReason: '',
+            deliveryStatus: null,
+          },
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({ message: 'Not found' }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Persetujuan Surat Jalan, 1 menunggu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Setujui Surat Jalan' }));
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+  const printButton = await screen.findByRole('button', { name: 'Cetak surat jalan SJ-001' });
+  fireEvent.click(printButton);
+
+  expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('.waybill-print-document[data-printing="true"]')?.textContent)
+    .toContain('SJ-001');
+  print.mockRestore();
+});
+
 test('gives the dedicated PDI role inspection access without stock or sales permissions', () => {
   const permissions = filterPermissionsForRole([], 'PDI', 'dealer_motor', ['dashboard']);
   const labels = getUserMenus({ role: 'PDI', permissions }).map(([label]) => label);

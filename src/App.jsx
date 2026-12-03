@@ -3982,7 +3982,7 @@ function App() {
   const visibleSpks = activePage === 'Approval'
     ? spks.filter((item) => item.status === 'APPROVAL SVP')
     : activePage === 'Approval Surat Jalan'
-      ? spks.filter((item) => item.waybillStatus === 'PENDING_APPROVAL')
+      ? spks.filter((item) => ['PENDING_APPROVAL', 'APPROVED'].includes(item.waybillStatus))
       : activePage === 'Jadwal Pengiriman'
         ? spks.filter((item) => (
           item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && item.waybillNumber
