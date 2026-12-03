@@ -67,6 +67,31 @@ test('enforces the two-number branch limit in the owner interface', async () => 
   expect(screen.getAllByText('Menunggu scan QR')).toHaveLength(2);
 });
 
+test('keeps the provider setup error visible after refreshing the empty instance list', async () => {
+  const fetchMock = vi.fn(async (url, options = {}) => {
+    if (url.startsWith('/api/whatsapp/instances?')) {
+      return { ok: true, status: 200, json: async () => ({ instances: [] }) };
+    }
+    if (url === '/api/whatsapp/instances' && options.method === 'POST') {
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ message: 'Integrasi WhatsApp belum dikonfigurasi di server.' }),
+      };
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  render(<WhatsAppSettings branches={[branch]} initialBranchId={branch.id} />);
+  const connectButton = await screen.findByRole('button', { name: /Hubungkan nomor/ });
+  await waitFor(() => expect(connectButton.disabled).toBe(false));
+  fireEvent.click(connectButton);
+
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('Integrasi WhatsApp belum dikonfigurasi di server.');
+});
+
 test('refreshes the temporary QR and stops refreshing after the dialog closes', async () => {
   vi.useFakeTimers();
   let qrCount = 0;

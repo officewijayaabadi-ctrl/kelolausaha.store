@@ -771,6 +771,8 @@ test('requires PDI to submit the final verified frame and engine numbers', async
   expect(screen.queryByRole('textbox', { name: 'Verifikasi nomor rangka *' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Isi checklist' }));
   expect(screen.getByRole('region', { name: 'Pemeriksaan PDI Beat' })).toBeDefined();
+  expect(screen.getByRole('group', { name: 'Kelengkapan Surat Jalan' })
+    .querySelector('.pdi-checklist-grid')?.children).toHaveLength(6);
   fireEvent.change(screen.getByRole('textbox', { name: 'Verifikasi nomor rangka *' }), {
     target: { value: 'FRAME-FINAL' },
   });

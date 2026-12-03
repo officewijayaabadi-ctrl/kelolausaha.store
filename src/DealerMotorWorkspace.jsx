@@ -1098,29 +1098,31 @@ export function DealerMotorWorkspace({
                     />
                   </label>
                 </>}
-                <fieldset className="pdi-checklist">
+                <fieldset className="pdi-checklist pdi-detail-checklist">
                   <legend>Kelengkapan Surat Jalan</legend>
-                  {WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => (
-                    <label className="pdi-checklist-row" key={item.id}>
-                      <span>{item.label} <small>({item.quantity})</small></span>
-                      <select
-                        aria-label={`${item.label} PDI ${unit.model}`}
-                        onChange={(event) => setPdiChecklistDrafts((current) => ({
-                          ...current,
-                          [unit.id]: {
-                            ...(current[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist)),
-                            [item.id]: event.target.value,
-                          },
-                        }))}
-                        required
-                        value={checklistAnswers[item.id]}
-                      >
-                        <option value="">Pilih</option>
-                        <option value="yes">Ya</option>
-                        <option value="no">Tidak</option>
-                      </select>
-                    </label>
-                  ))}
+                  <div className="pdi-checklist-grid">
+                    {WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => (
+                      <label className="pdi-checklist-row" key={item.id}>
+                        <span>{item.label} <small>({item.quantity})</small></span>
+                        <select
+                          aria-label={`${item.label} PDI ${unit.model}`}
+                          onChange={(event) => setPdiChecklistDrafts((current) => ({
+                            ...current,
+                            [unit.id]: {
+                              ...(current[unit.id] || getWaybillPdiChecklistAnswers(unit.pdiChecklist)),
+                              [item.id]: event.target.value,
+                            },
+                          }))}
+                          required
+                          value={checklistAnswers[item.id]}
+                        >
+                          <option value="">Pilih</option>
+                          <option value="yes">Ya</option>
+                          <option value="no">Tidak</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
                 </fieldset>
                 <label className="field pdi-note-field"><span>Keterangan PDI</span>
                   <textarea

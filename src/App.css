@@ -1176,21 +1176,22 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .pdi-detail-form .field input, .pdi-detail-form .field textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 8px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 11px; }
 .pdi-detail-form .field input { height: 38px; }
 .pdi-detail-form .field textarea { min-height: 74px; padding-top: 9px; resize: vertical; }
-.pdi-detail-form > .pdi-checklist { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 10px; background: var(--ui-surface-subtle, #f8faf9); }
-.pdi-detail-form > .pdi-checklist legend { grid-column: 1 / -1; padding: 0 5px; color: var(--ui-text, #43544a); font-size: 11px; font-weight: 700; }
+.pdi-detail-form > .pdi-checklist { display: block; grid-column: 1 / -1; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 10px; background: var(--ui-surface-subtle, #f8faf9); }
+.pdi-detail-form > .pdi-checklist legend { padding: 0 5px; color: var(--ui-text, #43544a); font-size: 11px; font-weight: 700; }
+.pdi-checklist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pdi-detail-form > .pdi-note-field { grid-column: 1 / -1; }
-.pdi-detail-form .pdi-checklist-row { min-height: 42px; padding: 6px 9px; border: 1px solid var(--ui-border, #e5ece7); border-radius: 8px; color: var(--ui-text, #3e4a42); background: var(--ui-surface-raised, #fff); font-size: 10px; }
-.pdi-detail-form .pdi-checklist-row > span { white-space: normal; }
-.pdi-detail-form .pdi-checklist-row small { color: var(--ui-muted, #7c8980); }
-.pdi-detail-form .pdi-checklist-row select { min-width: 78px; height: 32px; padding: 0 7px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 7px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 10px; }
+.pdi-detail-form .pdi-checklist-row { display: flex; min-width: 0; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--ui-border, #e5ece7); border-radius: 8px; color: var(--ui-text, #3e4a42); background: var(--ui-surface-raised, #fff); font-size: 10px; }
+.pdi-detail-form .pdi-checklist-row > span { min-width: 0; flex: 1; line-height: 1.35; white-space: normal; }
+.pdi-detail-form .pdi-checklist-row small { display: inline; margin: 0 0 0 4px; color: var(--ui-muted, #7c8980); }
+.pdi-detail-form .pdi-checklist-row select { width: 84px; min-width: 84px; height: 34px; padding: 0 8px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 7px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 10px; }
 .pdi-detail-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px; }
 .pdi-detail-actions .button { min-height: 36px; padding: 0 13px; border-radius: 8px; font-size: 10px; }
 @media (max-width: 900px) {
-  .pdi-detail-form > .pdi-checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pdi-checklist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .pdi-detail-form { grid-template-columns: minmax(0, 1fr); }
-  .pdi-detail-form > .pdi-checklist { grid-template-columns: minmax(0, 1fr); }
+  .pdi-checklist-grid { grid-template-columns: minmax(0, 1fr); }
   .pdi-detail-heading { align-items: flex-start; }
 }
 .pdi-checklist-ready { color: #28734e !important; }

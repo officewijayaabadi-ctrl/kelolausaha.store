@@ -151,8 +151,8 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
       setInstances((current) => [...current, result.instance]);
       await showQr(result.instance);
     } catch (createError) {
-      setError(createError.message);
       await loadInstances();
+      setError(createError.message);
     } finally {
       setBusy('');
     }
