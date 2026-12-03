@@ -266,6 +266,10 @@ test('opens the waybill collection and prints approved waybills', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Kumpulan Surat Jalan' }));
 
   expect(screen.getByRole('heading', { name: 'Daftar Surat Jalan' })).toBeDefined();
+  expect(screen.getByRole('columnheader', { name: 'NO. SURAT JALAN' })).toBeDefined();
+  expect(screen.getByText('Disetujui ADH')).toBeDefined();
+  expect(screen.getByText('PDI selesai · Siap dikirim')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Cetak SPK SPK-WAM-20261120-0001' })).toBeNull();
   const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   fireEvent.click(screen.getByRole('button', { name: 'Cetak surat jalan SJ-WAM-20261120-0001' }));
   expect(print).toHaveBeenCalledOnce();

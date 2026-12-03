@@ -6932,23 +6932,53 @@ function App() {
           </section>
         ) : (
           <section className="content">
-            <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>{activePage === 'Jadwal Pengiriman' ? 'Atur jadwal unit yang sudah disetujui ADH dan menyelesaikan PDI.' : `Kelola data dan aktivitas ${heading.toLowerCase()} Dealer WAM.`}</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
+            <div className="page-heading"><div><div className="eyebrow">MANAJEMEN DEALER <span>/</span> {heading.toUpperCase()}</div><h1>{heading}</h1><p>{activePage === 'Jadwal Pengiriman' ? 'Atur jadwal unit yang sudah disetujui ADH dan menyelesaikan PDI.' : activePage === 'Kumpulan Surat Jalan' ? 'Pantau status persetujuan, PDI, dan cetak dokumen surat jalan.' : `Kelola data dan aktivitas ${heading.toLowerCase()} Dealer WAM.`}</p></div>{(heading === 'Semua SPK' || heading === 'SPK') && activeUser.permissions.includes('spkCreate') && <button className="button button-primary" onClick={beginNewSpk} type="button"><span className="plus">+</span> Buat SPK baru</button>}</div>
             {notice && <div className="notice" role="status">{notice}</div>}
-            <section className="table-card full-table">
+            <section className={`table-card full-table${activePage === 'Kumpulan Surat Jalan' ? ' waybill-collection-table' : ''}`}>
               <div className="table-heading"><div><h2>{activePage === 'Jadwal Pengiriman' ? 'Unit siap dijadwalkan' : activePage === 'Kumpulan Surat Jalan' ? 'Daftar Surat Jalan' : heading === 'Semua SPK' || heading === 'SPK' ? 'Daftar SPK' : `Data ${heading}`}</h2><p>{activePage === 'Jadwal Pengiriman' ? `${visibleSpks.length} unit menunggu jadwal pengiriman` : activePage === 'Kumpulan Surat Jalan' ? `${visibleSpks.length} surat jalan terdaftar` : `${visibleSpks.length} pengajuan penjualan terdaftar`}</p></div><div className="table-tools"><input aria-label="Cari data" placeholder={activePage === 'Kumpulan Surat Jalan' ? 'Cari nomor surat jalan atau customer...' : 'Cari customer atau nomor SPK...'} /><button className="filter-button" type="button">Semua status <span>⌄</span></button></div></div>
-              <div className="table-scroll"><table><thead><tr><th>NOMOR SPK</th><th>CUSTOMER</th><th>KENDARAAN</th><th>SALES</th><th>NILAI OTR</th><th>STATUS</th><th>DOKUMEN / AKSI</th></tr></thead><tbody>
-                {visibleSpks.map((item) => <tr key={item.id}><td><strong className="spk-id">{item.spkNumber || item.id}</strong><small>{item.date || item.createdDate}</small></td><td><strong>{item.customer}</strong><small>Customer</small></td><td>{item.motor}{item.details?.deliveryOrderStatus === 'INDENT' && !item.unitId && <small>Menunggu unit stok · {item.color}</small>}</td><td>{item.sales}</td><td className="amount">{rupiah(item.amount)}</td><td><span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span></td><td className="spk-actions">
-                  <div className="spk-document-actions">
-                    <button aria-label={`Cetak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => printSpkDocument(item)} type="button">Cetak SPK</button>
-                    {getSpkWhatsAppUrl(item, workspaceName)
-                      ? <a aria-label={`Bagikan SPK ${item.spkNumber || item.id} via WhatsApp`} className="button button-quiet" href={getSpkWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan SPK via WhatsApp</a>
-                      : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
-                    {item.waybillNumber && item.waybillStatus === 'APPROVED' && <>
-                      <button aria-label={`Cetak surat jalan ${item.waybillNumber}`} className="button button-quiet" onClick={() => printWaybillDocument(item)} type="button">Cetak surat jalan</button>
-                      {getWaybillWhatsAppUrl(item, workspaceName)
-                        ? <a aria-label={`Bagikan surat jalan ${item.waybillNumber} via WhatsApp`} className="button button-quiet" href={getWaybillWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan surat jalan via WhatsApp</a>
-                        : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
-                    </>}
+              <div className="table-scroll"><table><thead><tr><th>{activePage === 'Kumpulan Surat Jalan' ? 'NO. SURAT JALAN' : 'NOMOR SPK'}</th><th>CUSTOMER</th><th>KENDARAAN</th><th>SALES</th><th>NILAI OTR</th><th>STATUS</th><th>{activePage === 'Kumpulan Surat Jalan' ? 'DOKUMEN' : 'DOKUMEN / AKSI'}</th></tr></thead><tbody>
+                {visibleSpks.map((item) => <tr key={item.id}>
+                  <td>
+                    <strong className="spk-id">{activePage === 'Kumpulan Surat Jalan' ? item.waybillNumber : item.spkNumber || item.id}</strong>
+                    <small>{activePage === 'Kumpulan Surat Jalan' ? `SPK ${item.spkNumber || item.id} · ${item.date || item.createdDate}` : item.date || item.createdDate}</small>
+                  </td>
+                  <td><strong>{item.customer}</strong><small>{activePage === 'Kumpulan Surat Jalan' ? 'Pelanggan' : 'Customer'}</small></td>
+                  <td>{item.motor}{item.details?.deliveryOrderStatus === 'INDENT' && !item.unitId && <small>Menunggu unit stok · {item.color}</small>}</td>
+                  <td>{item.sales}</td>
+                  <td className="amount">{rupiah(item.amount)}</td>
+                  <td>
+                    {activePage === 'Kumpulan Surat Jalan'
+                      ? <div className="waybill-collection-status-cell">
+                        <span className={`waybill-collection-status ${item.waybillStatus === 'APPROVED' ? 'approved' : item.waybillStatus === 'REJECTED' ? 'rejected' : 'pending'}`}>
+                          <span />
+                          {item.waybillStatus === 'APPROVED' ? 'Disetujui ADH' : item.waybillStatus === 'REJECTED' ? 'Ditolak ADH' : 'Menunggu ADH'}
+                        </span>
+                        <small>{item.waybillStatus === 'APPROVED'
+                          ? item.deliveryStatus === 'ready' ? 'PDI selesai · Siap dikirim' : 'Menunggu PDI'
+                          : item.waybillStatus === 'REJECTED' ? item.waybillRejectionReason || 'Perlu diperbaiki' : 'Menunggu persetujuan ADH'}</small>
+                      </div>
+                      : <span className={`status-badge ${statusClass(item.status)}`}><span />{item.status}</span>}
+                  </td>
+                  <td className="spk-actions">
+                  <div className={`spk-document-actions${activePage === 'Kumpulan Surat Jalan' ? ' waybill-collection-actions' : ''}`}>
+                    {activePage === 'Kumpulan Surat Jalan'
+                      ? item.waybillStatus === 'APPROVED' && <>
+                        <button aria-label={`Cetak surat jalan ${item.waybillNumber}`} className="button button-primary" onClick={() => printWaybillDocument(item)} type="button">Cetak surat jalan</button>
+                        {getWaybillWhatsAppUrl(item, workspaceName)
+                          && <a aria-label={`Bagikan surat jalan ${item.waybillNumber} via WhatsApp`} className="button button-quiet" href={getWaybillWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan via WhatsApp</a>}
+                      </>
+                      : <>
+                        <button aria-label={`Cetak SPK ${item.spkNumber || item.id}`} className="button button-quiet" onClick={() => printSpkDocument(item)} type="button">Cetak SPK</button>
+                        {getSpkWhatsAppUrl(item, workspaceName)
+                          ? <a aria-label={`Bagikan SPK ${item.spkNumber || item.id} via WhatsApp`} className="button button-quiet" href={getSpkWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan SPK via WhatsApp</a>
+                          : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
+                        {item.waybillNumber && item.waybillStatus === 'APPROVED' && <>
+                          <button aria-label={`Cetak surat jalan ${item.waybillNumber}`} className="button button-quiet" onClick={() => printWaybillDocument(item)} type="button">Cetak surat jalan</button>
+                          {getWaybillWhatsAppUrl(item, workspaceName)
+                            ? <a aria-label={`Bagikan surat jalan ${item.waybillNumber} via WhatsApp`} className="button button-quiet" href={getWaybillWhatsAppUrl(item, workspaceName)} rel="noreferrer" target="_blank">Bagikan surat jalan via WhatsApp</a>
+                            : <span className="document-share-unavailable">WhatsApp pelanggan belum tersedia</span>}
+                        </>}
+                      </>}
                   </div>
                   {activeUser.permissions.includes('unitManage')
                     && item.details?.deliveryOrderStatus === 'INDENT'
@@ -7007,10 +7037,10 @@ function App() {
                         type="button"
                       >Kelola surat jalan</button>
                     </div>}
-                  {item.waybillStatus === 'PENDING_APPROVAL' && <small>Menunggu approval ADH</small>}
-                  {item.waybillStatus === 'REJECTED' && <small>Ditolak ADH: {item.waybillRejectionReason}</small>}
-                  {item.waybillStatus === 'APPROVED' && item.deliveryStatus === null && <small>Disetujui ADH · Menunggu PDI</small>}
-                  {item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && <small>PDI selesai · Siap untuk pengiriman driver</small>}
+                  {activePage !== 'Kumpulan Surat Jalan' && item.waybillStatus === 'PENDING_APPROVAL' && <small>Menunggu approval ADH</small>}
+                  {activePage !== 'Kumpulan Surat Jalan' && item.waybillStatus === 'REJECTED' && <small>Ditolak ADH: {item.waybillRejectionReason}</small>}
+                  {activePage !== 'Kumpulan Surat Jalan' && item.waybillStatus === 'APPROVED' && item.deliveryStatus === null && <small>Disetujui ADH · Menunggu PDI</small>}
+                  {activePage !== 'Kumpulan Surat Jalan' && item.waybillStatus === 'APPROVED' && item.deliveryStatus === 'ready' && <small>PDI selesai · Siap untuk pengiriman driver</small>}
                   {activeUser.permissions.includes('deliveryScheduleManage')
                     && item.deliveryStatus === 'ready'
                     && item.waybillNumber

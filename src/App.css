@@ -1135,6 +1135,31 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .spk-actions { min-width: 240px; }
 .spk-document-actions { margin-bottom: 8px; }
 .spk-actions > .button { margin: 3px 4px 3px 0; }
+.waybill-collection-table { border-color: #e0e9e3; border-radius: 14px; box-shadow: 0 12px 30px rgb(22 51 35 / 7%); }
+.waybill-collection-table > .table-heading { min-height: 82px; padding: 18px 22px; border-bottom: 1px solid #edf2ee; background: linear-gradient(180deg, #fff, #fbfdfb); }
+.waybill-collection-table .table-heading h2 { color: #263b2f; font-size: 15px; letter-spacing: -.2px; }
+.waybill-collection-table .table-heading p { margin-top: 6px; font-size: 11px; }
+.waybill-collection-table .table-tools input { width: 250px; height: 36px; border-radius: 9px; font-size: 11px; }
+.waybill-collection-table .filter-button { min-height: 36px; border-radius: 9px; font-size: 11px; }
+.waybill-collection-table table { min-width: 1080px; }
+.waybill-collection-table thead { background: #f7faf8; }
+.waybill-collection-table th { height: 42px; padding: 0 14px; color: #75847b; font-size: 9px; letter-spacing: .8px; }
+.waybill-collection-table td { height: 72px; padding: 12px 14px; border-top-color: #edf2ee; color: #53645a; font-size: 11px; vertical-align: middle; }
+.waybill-collection-table tbody tr:hover { background: #f8fbf9; }
+.waybill-collection-table td strong { color: #31483a; font-size: 11px; }
+.waybill-collection-table td small { margin-top: 5px; color: #87958c; font-size: 10px; }
+.waybill-collection-table td .spk-id { color: #26734d; font-size: 11px; font-weight: 700; }
+.waybill-collection-table .spk-actions { min-width: 190px; }
+.waybill-collection-table .spk-document-actions { margin: 0; }
+.waybill-collection-actions .button { min-height: 36px; margin: 0; padding: 0 12px; border-radius: 9px; font-size: 10px; white-space: nowrap; }
+.waybill-collection-actions .button-primary { box-shadow: 0 3px 8px color-mix(in srgb, var(--theme-primary, #28734e) 22%, transparent); }
+.waybill-collection-actions .button-quiet { border-color: #e0e9e3; background: #fff; }
+.waybill-collection-status-cell { display: grid; justify-items: start; gap: 7px; }
+.waybill-collection-status { display: inline-flex; min-height: 26px; align-items: center; gap: 7px; padding: 0 9px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.waybill-collection-status > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.waybill-collection-status.approved { color: #28734e; background: #eaf5ed; }
+.waybill-collection-status.pending { color: #98631b; background: #fff4df; }
+.waybill-collection-status.rejected { color: #a64c4c; background: #fbeeee; }
 .spk-stock-assignment { display: grid; justify-items: start; gap: 7px; margin: 8px 0; }
 .spk-stock-assignment .field { width: min(100%, 300px); }
 .pdi-status-cell { min-width: 190px; }
@@ -1753,6 +1778,18 @@ td .spk-id { color: #316d50; font-size: 9px; }
   color: var(--ui-text);
   background-color: var(--ui-surface-raised);
 }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table > .table-heading,
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table thead { border-color: var(--ui-border); background: var(--ui-surface-raised); }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table .table-heading h2,
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table td strong { color: var(--ui-text); }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table td,
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table .table-tools input,
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-actions .button-quiet { border-color: var(--ui-border); }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-table tbody tr:hover { background: #1d2c3a; }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-actions .button-quiet { color: var(--ui-text); background: var(--ui-surface-raised); }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-status.approved { color: #9de0b2; background: #1d3a2b; }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-status.pending { color: #f2cb82; background: #3a3020; }
+.app-shell[data-dashboard-mode="dark"] .waybill-collection-status.rejected { color: #f3a5a5; background: #3d272b; }
 
 .app-shell .dealer-stock-workspace .dealer-unit-inventory table {
   min-width: 1320px;
@@ -1866,6 +1903,23 @@ td .spk-id { color: #316d50; font-size: 9px; }
 
   .app-shell .table-heading {
     padding: 15px;
+  }
+
+  .app-shell .waybill-collection-table > .table-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  .app-shell .waybill-collection-table .table-tools {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .app-shell .waybill-collection-table .table-tools input {
+    width: auto;
+    min-width: 0;
+    flex: 1;
   }
 
   .app-shell .table-scroll {
