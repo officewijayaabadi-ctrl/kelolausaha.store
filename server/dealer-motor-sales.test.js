@@ -401,6 +401,27 @@ test('starts a branch-scoped PDI and records the unit event', async () => {
   ))).toBe(true);
 });
 
+test('requires final frame and engine verification before completing PDI', async () => {
+  const connect = vi.fn();
+  const baseUrl = await startApi({
+    permissions: ['pdiManage'],
+    pool: { connect },
+  });
+  const response = await fetch(
+    `${baseUrl}/api/dealer-motor/units/55555555-5555-4555-8555-555555555555/pdi`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'complete' }),
+    },
+  );
+  const result = await response.json();
+
+  expect(response.status).toBe(400);
+  expect(result.message).toMatch(/Verifikasi nomor rangka dan nomor mesin/i);
+  expect(connect).not.toHaveBeenCalled();
+});
+
 test('makes an approved waybill available to drivers only after PDI is complete', async () => {
   const unitId = '55555555-5555-4555-8555-555555555555';
   const client = {
@@ -427,7 +448,14 @@ test('makes an approved waybill available to drivers only after PDI is complete'
       if (sql.includes('UPDATE dealer_motor_units')) {
         return {
           rowCount: 1,
-          rows: [{ id: unitId, branchId, stockStatus: 'approved_for_delivery', pdiStatus: 'completed' }],
+          rows: [{
+            id: unitId,
+            branchId,
+            stockStatus: 'approved_for_delivery',
+            pdiStatus: 'completed',
+            frameNumber: 'FRAME-FINAL',
+            engineNumber: 'ENGINE-FINAL',
+          }],
         };
       }
       if (sql.includes('UPDATE dealer_motor_spks')) return { rowCount: 1, rows: [] };
@@ -442,15 +470,34 @@ test('makes an approved waybill available to drivers only after PDI is complete'
   const response = await fetch(`${baseUrl}/api/dealer-motor/units/${unitId}/pdi`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'complete', note: 'Unit lolos pemeriksaan' }),
+    body: JSON.stringify({
+      action: 'complete',
+      note: 'Unit lolos pemeriksaan',
+      frameNumber: ' frame-final ',
+      engineNumber: ' engine-final ',
+    }),
   });
+  const result = await response.json();
 
   expect(response.status).toBe(200);
+  expect(result.unit.frameNumber).toBe('FRAME-FINAL');
+  expect(result.unit.engineNumber).toBe('ENGINE-FINAL');
+  const pdiUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_units'));
+  expect(pdiUpdate[0]).toContain('frame_number = CASE WHEN $4::boolean THEN $5');
+  expect(pdiUpdate[1]).toEqual([
+    'completed',
+    unitId,
+    companyId,
+    true,
+    'FRAME-FINAL',
+    'ENGINE-FINAL',
+  ]);
   const readyUpdate = client.query.mock.calls.find(([sql]) => (
     sql.includes('UPDATE dealer_motor_spks') && sql.includes("SET delivery_status = 'ready'")
   ));
-  expect(readyUpdate[1]).toEqual([companyId, unitId]);
+  expect(readyUpdate[1]).toEqual([companyId, unitId, 'FRAME-FINAL', 'ENGINE-FINAL']);
   expect(readyUpdate[0]).toContain("waybill_status = 'APPROVED'");
+  expect(readyUpdate[0]).toContain("jsonb_build_object('frameNumber', $3, 'engineNumber', $4)");
   expect(readyUpdate[0]).toContain('delivery_status IS NULL');
 });
 
@@ -836,8 +883,8 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
     vehicleName: 'Honda Beat Deluxe',
     modelYear: '2026',
     color: 'Hitam',
-    frameNumber: 'FRAME-1',
-    engineNumber: 'ENGINE-1',
+    frameNumber: 'FRAME-ADMIN',
+    engineNumber: 'ENGINE-ADMIN',
     notes: '',
   };
   const client = {
@@ -851,11 +898,15 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
             status: 'DISETUJUI',
             waybillNumber: null,
             waybillStatus: null,
-            pdiStatus: 'in_progress',
-            frameNumber: 'FRAME-1',
-            engineNumber: 'ENGINE-1',
+            unitId: '55555555-5555-4555-8555-555555555555',
+            pdiStatus: 'pending',
+            frameNumber: null,
+            engineNumber: null,
           }],
         };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ id: '55555555-5555-4555-8555-555555555555' }] };
       }
       if (sql.includes('UPDATE dealer_motor_spks')) {
         return {
@@ -894,8 +945,15 @@ test('creates a waybill that waits for ADH approval before delivery is ready', a
   expect(result.spk.waybillNumber).toBe('SJ-WAM-20261123-0001');
   expect(result.spk.waybillStatus).toBe('PENDING_APPROVAL');
   expect(result.spk.deliveryStatus).toBeNull();
-  expect(result.spk.pdiStatus).toBe('in_progress');
+  expect(result.spk.pdiStatus).toBe('pending');
   expect(result.spk.waybillDetails).toEqual(waybillDetails);
+  const identityUpdate = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_units'));
+  expect(identityUpdate[1]).toEqual([
+    'FRAME-ADMIN',
+    'ENGINE-ADMIN',
+    '55555555-5555-4555-8555-555555555555',
+    companyId,
+  ]);
   const update = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE dealer_motor_spks'));
   expect(update[0]).toContain("'{waybillDetails}'");
   expect(JSON.parse(update[1][3])).toEqual(waybillDetails);
@@ -1122,8 +1180,19 @@ test('allows admins to correct waybill details only while ADH approval is pendin
   const client = {
     query: vi.fn(async (sql) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rowCount: 0, rows: [] };
-      if (sql.includes('SELECT status, waybill_status AS "waybillStatus"')) {
-        return { rowCount: 1, rows: [{ status: 'DISETUJUI', waybillStatus: 'PENDING_APPROVAL' }] };
+      if (sql.includes('SELECT s.status, s.waybill_status AS "waybillStatus"')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            status: 'DISETUJUI',
+            waybillStatus: 'PENDING_APPROVAL',
+            unitId: '55555555-5555-4555-8555-555555555555',
+            pdiStatus: 'pending',
+          }],
+        };
+      }
+      if (sql.includes('UPDATE dealer_motor_units')) {
+        return { rowCount: 1, rows: [{ id: '55555555-5555-4555-8555-555555555555' }] };
       }
       if (sql.includes('UPDATE dealer_motor_spks')) {
         return {

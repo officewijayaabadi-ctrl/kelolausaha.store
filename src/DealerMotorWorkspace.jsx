@@ -389,6 +389,7 @@ export function DealerMotorWorkspace({
   const [identityError, setIdentityError] = useState('');
   const [identitySaving, setIdentitySaving] = useState(false);
   const [pdiNotes, setPdiNotes] = useState({});
+  const [pdiIdentifiers, setPdiIdentifiers] = useState({});
   const [pdiError, setPdiError] = useState('');
   const [pdiSavingId, setPdiSavingId] = useState('');
   const [stockSearch, setStockSearch] = useState('');
@@ -743,9 +744,21 @@ export function DealerMotorWorkspace({
     setPdiError('');
     setPdiSavingId(unit.id);
     try {
-      await onUpdatePdi(unit.id, action, pdiNotes[unit.id] || '');
+      if (action === 'complete') {
+        await onUpdatePdi(unit.id, action, pdiNotes[unit.id] || '', {
+          frameNumber: pdiIdentifiers[unit.id]?.frameNumber ?? unit.frameNumber ?? '',
+          engineNumber: pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? '',
+        });
+      } else {
+        await onUpdatePdi(unit.id, action, pdiNotes[unit.id] || '');
+      }
       if (action === 'complete') {
         setPdiNotes((current) => ({ ...current, [unit.id]: '' }));
+        setPdiIdentifiers((current) => {
+          const next = { ...current };
+          delete next[unit.id];
+          return next;
+        });
       }
     } catch (error) {
       setPdiError(error.message);
@@ -985,6 +998,30 @@ export function DealerMotorWorkspace({
               ? <small>PDI menunggu SPK disetujui dan Surat Jalan disetujui ADH.</small>
               : unit.pdiStatus === 'in_progress'
               ? <form className="pdi-action" onSubmit={(event) => updatePdiStatus(event, unit, 'complete')}>
+                <label className="field"><span>Verifikasi nomor rangka <i>*</i></span>
+                  <input
+                    autoComplete="off"
+                    maxLength="80"
+                    onChange={(event) => setPdiIdentifiers((current) => ({
+                      ...current,
+                      [unit.id]: { ...current[unit.id], frameNumber: event.target.value },
+                    }))}
+                    required
+                    value={pdiIdentifiers[unit.id]?.frameNumber ?? unit.frameNumber ?? ''}
+                  />
+                </label>
+                <label className="field"><span>Verifikasi nomor mesin <i>*</i></span>
+                  <input
+                    autoComplete="off"
+                    maxLength="80"
+                    onChange={(event) => setPdiIdentifiers((current) => ({
+                      ...current,
+                      [unit.id]: { ...current[unit.id], engineNumber: event.target.value },
+                    }))}
+                    required
+                    value={pdiIdentifiers[unit.id]?.engineNumber ?? unit.engineNumber ?? ''}
+                  />
+                </label>
                 <input
                   aria-label={`Catatan PDI ${unit.model}`}
                   maxLength="500"

@@ -147,7 +147,9 @@ function normalizeWaybillDetails(input) {
     if (typeof value !== 'string' || value.length > maxLength) {
       throw invalid(`Data ${field} surat jalan tidak valid.`);
     }
-    details[field] = value.trim();
+    details[field] = ['frameNumber', 'engineNumber'].includes(field)
+      ? value.trim().toUpperCase()
+      : value.trim();
   }
   const requiredFields = [
     'recipientName', 'recipientAddress', 'deliveryDate', 'vehicleName',
@@ -168,6 +170,20 @@ function normalizeWaybillDetails(input) {
     }
   }
   return details;
+}
+
+async function updateWaybillUnitIdentifiers(client, companyId, unitId, waybillDetails) {
+  const updated = await client.query(
+    `UPDATE dealer_motor_units
+     SET frame_number = $1, engine_number = $2, updated_at = now()
+     WHERE id = $3 AND company_id = $4
+       AND pdi_status IS DISTINCT FROM 'completed'
+     RETURNING id`,
+    [waybillDetails.frameNumber.toUpperCase(), waybillDetails.engineNumber.toUpperCase(), unitId, companyId],
+  );
+  if (!updated.rowCount) {
+    throw invalid('Nomor rangka dan mesin hanya dapat diubah sebelum PDI selesai.', 409);
+  }
 }
 
 function normalizeSpkLabel(value) {
@@ -569,6 +585,16 @@ export function createDealerMotorRouter({
       }
       const note = typeof req.body.note === 'string' ? req.body.note.trim() : '';
       if (note.length > 500) return res.status(400).json({ message: 'Catatan PDI maksimal 500 karakter.' });
+      const frameNumber = typeof req.body.frameNumber === 'string'
+        ? req.body.frameNumber.trim().toUpperCase() : '';
+      const engineNumber = typeof req.body.engineNumber === 'string'
+        ? req.body.engineNumber.trim().toUpperCase() : '';
+      if (action === 'complete'
+        && (!frameNumber || frameNumber.length > 80 || !engineNumber || engineNumber.length > 80)) {
+        return res.status(400).json({
+          message: 'Verifikasi nomor rangka dan nomor mesin sebelum menyelesaikan PDI.',
+        });
+      }
       try {
         const unit = await withTransaction(pool, async (client) => {
           const canViewAllBranches = req.user.permissions.includes('unitManage')
@@ -614,11 +640,14 @@ export function createDealerMotorRouter({
           const nextStatus = action === 'start' ? 'in_progress' : 'completed';
           const updated = await client.query(
             `UPDATE dealer_motor_units
-             SET pdi_status = $1, status_updated_at = now(), updated_at = now()
+             SET frame_number = CASE WHEN $4::boolean THEN $5 ELSE frame_number END,
+                 engine_number = CASE WHEN $4::boolean THEN $6 ELSE engine_number END,
+                 pdi_status = $1, status_updated_at = now(), updated_at = now()
              WHERE id = $2 AND company_id = $3
              RETURNING id, branch_id AS "branchId", stock_status AS "stockStatus",
-                       pdi_status AS "pdiStatus"`,
-            [nextStatus, req.params.id, req.user.company_id],
+                       pdi_status AS "pdiStatus",
+                       frame_number AS "frameNumber", engine_number AS "engineNumber"`,
+            [nextStatus, req.params.id, req.user.company_id, action === 'complete', frameNumber, engineNumber],
           );
           await client.query(
             `INSERT INTO dealer_motor_unit_events
@@ -630,17 +659,28 @@ export function createDealerMotorRouter({
               req.user.id,
               action === 'start' ? 'pdi_started' : 'pdi_completed',
               action === 'start' ? 'PDI dimulai' : (note || 'PDI selesai'),
-              JSON.stringify(note ? { note } : {}),
+              JSON.stringify({
+                ...(note ? { note } : {}),
+                ...(action === 'complete' ? { frameNumber, engineNumber } : {}),
+              }),
             ],
           );
           if (action === 'complete') {
             await client.query(
               `UPDATE dealer_motor_spks
-               SET delivery_status = 'ready', updated_at = now()
+               SET delivery_status = 'ready',
+                   details = jsonb_set(
+                     COALESCE(details, '{}'::jsonb),
+                     '{waybillDetails}',
+                     COALESCE(details->'waybillDetails', '{}'::jsonb)
+                       || jsonb_build_object('frameNumber', $3, 'engineNumber', $4),
+                     true
+                   ),
+                   updated_at = now()
                WHERE company_id = $1 AND unit_id = $2
                  AND status = 'DISETUJUI' AND waybill_status = 'APPROVED'
                  AND waybill_number IS NOT NULL AND delivery_status IS NULL`,
-              [req.user.company_id, req.params.id],
+              [req.user.company_id, req.params.id, frameNumber, engineNumber],
             );
           }
           return updated.rows[0];
@@ -648,6 +688,9 @@ export function createDealerMotorRouter({
         res.json({ unit });
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Nomor rangka atau nomor mesin sudah tercatat pada unit lain.' });
+        }
         next(error);
       }
     });
@@ -2287,6 +2330,8 @@ export function createDealerMotorRouter({
           const current = await client.query(
             `SELECT s.id, s.spk_number AS "spkNumber", s.status,
                     s.waybill_number AS "waybillNumber", s.waybill_status AS "waybillStatus",
+                    s.delivery_status AS "deliveryStatus", s.driver_id AS "driverId",
+                    s.unit_id AS "unitId",
                     u.frame_number AS "frameNumber", u.engine_number AS "engineNumber",
                     u.pdi_status AS "pdiStatus"
              FROM dealer_motor_spks s
@@ -2301,8 +2346,16 @@ export function createDealerMotorRouter({
           if (row.status !== 'DISETUJUI') {
             throw invalid('Surat jalan hanya dapat dibuat setelah SPK disetujui.', 409);
           }
-          if (!row.frameNumber || !row.engineNumber) {
+          if (!waybillDetails && (!row.frameNumber || !row.engineNumber)) {
             throw invalid('Lengkapi nomor rangka dan nomor mesin unit sebelum membuat surat jalan.', 409);
+          }
+          if (waybillDetails) {
+            if (row.deliveryStatus || row.driverId || row.pdiStatus === 'completed') {
+              throw invalid('Nomor rangka dan mesin tidak dapat diubah setelah PDI atau pengiriman dimulai.', 409);
+            }
+            await updateWaybillUnitIdentifiers(
+              client, req.user.company_id, row.unitId, waybillDetails,
+            );
           }
           if (row.waybillStatus === 'PENDING_APPROVAL' || row.waybillStatus === 'APPROVED') {
             throw invalid('Surat jalan untuk SPK ini sudah dibuat atau telah disetujui.', 409);
@@ -2334,6 +2387,9 @@ export function createDealerMotorRouter({
         res.json({ spk });
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Nomor rangka atau nomor mesin sudah tercatat pada unit lain.' });
+        }
         next(error);
       }
     });
@@ -2519,11 +2575,14 @@ export function createDealerMotorRouter({
           const canViewAllBranches = req.user.permissions.includes('unitManage')
             || req.user.permissions.includes('branchManage');
           const current = await client.query(
-            `SELECT status, waybill_status AS "waybillStatus"
-             FROM dealer_motor_spks
-             WHERE id = $1 AND company_id = $2
-               AND ($3::boolean OR branch_id = $4)
-             FOR UPDATE`,
+            `SELECT s.status, s.waybill_status AS "waybillStatus",
+                    s.unit_id AS "unitId", s.delivery_status AS "deliveryStatus",
+                    s.driver_id AS "driverId", u.pdi_status AS "pdiStatus"
+             FROM dealer_motor_spks s
+             JOIN dealer_motor_units u ON u.id = s.unit_id AND u.company_id = s.company_id
+             WHERE s.id = $1 AND s.company_id = $2
+               AND ($3::boolean OR s.branch_id = $4)
+             FOR UPDATE OF s, u`,
             [req.params.id, req.user.company_id, canViewAllBranches, req.user.branch_id],
           );
           if (!current.rowCount) throw invalid('SPK tidak ditemukan atau di luar cabang Anda.', 404);
@@ -2531,6 +2590,13 @@ export function createDealerMotorRouter({
             || current.rows[0].waybillStatus !== 'PENDING_APPROVAL') {
             throw invalid('Koreksi hanya dapat disimpan sebelum Surat Jalan disetujui ADH.', 409);
           }
+          const row = current.rows[0];
+          if (row.deliveryStatus || row.driverId || row.pdiStatus === 'completed') {
+            throw invalid('Nomor rangka dan mesin tidak dapat diubah setelah PDI atau pengiriman dimulai.', 409);
+          }
+          await updateWaybillUnitIdentifiers(
+            client, req.user.company_id, row.unitId, waybillDetails,
+          );
           const updated = await client.query(
             `UPDATE dealer_motor_spks
              SET details = jsonb_set(COALESCE(details, '{}'::jsonb), '{waybillDetails}', $1::jsonb, true),
@@ -2550,6 +2616,9 @@ export function createDealerMotorRouter({
         res.json({ spk });
       } catch (error) {
         if (error.status) return res.status(error.status).json({ message: error.message });
+        if (error.code === '23505') {
+          return res.status(409).json({ message: 'Nomor rangka atau nomor mesin sudah tercatat pada unit lain.' });
+        }
         next(error);
       }
     });

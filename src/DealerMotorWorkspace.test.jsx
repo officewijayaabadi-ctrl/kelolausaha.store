@@ -730,6 +730,49 @@ test('prioritizes SPK units in PDI while leaving other stock available for inspe
   await waitFor(() => expect(onUpdatePdi).toHaveBeenCalledWith('spk-stock', 'start', ''));
 });
 
+test('requires PDI to submit the final verified frame and engine numbers', async () => {
+  const onUpdatePdi = vi.fn(async () => {});
+  render(
+    <DealerMotorWorkspace
+      branches={[]}
+      canInspectPdi
+      canManage={false}
+      movements={[]}
+      notice=""
+      onCreate={vi.fn()}
+      onUpdatePdi={onUpdatePdi}
+      pdiOnly
+      units={[{
+        id: 'spk-in-pdi',
+        stockStatus: 'approved_for_delivery',
+        pdiStatus: 'in_progress',
+        waybillStatus: 'APPROVED',
+        spkNumber: 'SPK-001',
+        stockEntryDate: '2026-11-29',
+        brand: 'Honda',
+        model: 'Beat',
+        specification: 'CBS',
+        color: 'Hitam',
+        frameNumber: 'FRAME-ADMIN',
+        engineNumber: 'ENGINE-ADMIN',
+      }]}
+    />,
+  );
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Verifikasi nomor rangka *' }), {
+    target: { value: 'FRAME-FINAL' },
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Verifikasi nomor mesin *' }), {
+    target: { value: 'ENGINE-FINAL' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Selesaikan PDI' }));
+
+  await waitFor(() => expect(onUpdatePdi).toHaveBeenCalledWith('spk-in-pdi', 'complete', '', {
+    frameNumber: 'FRAME-FINAL',
+    engineNumber: 'ENGINE-FINAL',
+  }));
+});
+
 test('shows uninspected stock intakes in the PDI queue', async () => {
   const onCompleteInspection = vi.fn(async () => ({ quantityRemaining: 0 }));
   render(

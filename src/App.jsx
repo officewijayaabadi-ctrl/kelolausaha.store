@@ -3181,12 +3181,23 @@ function App() {
           ? {
             ...item,
             waybillDetails,
+            frameNumber: waybillDetails.frameNumber,
+            engineNumber: waybillDetails.engineNumber,
             waybillNumber,
             waybillIssuedAt: new Date().toISOString(),
             waybillStatus: 'PENDING_APPROVAL',
             deliveryStatus: null,
           }
           : item
+      )));
+      setDealerMotorUnits((current) => current.map((unit) => (
+        unit.id === spk.unitId
+          ? {
+            ...unit,
+            frameNumber: waybillDetails.frameNumber,
+            engineNumber: waybillDetails.engineNumber,
+          }
+          : unit
       )));
       return;
     }
@@ -3207,7 +3218,23 @@ function App() {
       throw new Error('Data surat jalan dari server tidak valid.');
     }
     setSpks((current) => current.map((item) => (
-      item.id === spk.id ? { ...item, ...result.spk } : item
+      item.id === spk.id
+        ? {
+          ...item,
+          ...result.spk,
+          frameNumber: result.spk.waybillDetails.frameNumber,
+          engineNumber: result.spk.waybillDetails.engineNumber,
+        }
+        : item
+    )));
+    setDealerMotorUnits((current) => current.map((unit) => (
+      unit.id === spk.unitId
+        ? {
+          ...unit,
+          frameNumber: result.spk.waybillDetails.frameNumber,
+          engineNumber: result.spk.waybillDetails.engineNumber,
+        }
+        : unit
     )));
     setNotice(isCorrection
       ? `Koreksi surat jalan ${result.spk.waybillNumber} berhasil disimpan.`
@@ -3264,7 +3291,7 @@ function App() {
     }
   };
 
-  const updatePdi = async (unitId, action, note) => {
+  const updatePdi = async (unitId, action, note, identifiers) => {
     if (!activeUser.permissions.includes('pdiManage')) {
       throw new Error('Akun ini tidak memiliki hak akses PDI.');
     }
@@ -3273,12 +3300,15 @@ function App() {
       const response = await fetch(`/api/dealer-motor/units/${unitId}/pdi`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, note }),
+        body: JSON.stringify({ action, note, ...(identifiers || {}) }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || 'Status PDI unit tidak dapat diperbarui.');
       if (!result.unit?.id || !['in_progress', 'completed'].includes(result.unit.pdiStatus)) {
         throw new Error('Data status PDI dari server tidak valid.');
+      }
+      if (action === 'complete' && (!result.unit.frameNumber || !result.unit.engineNumber)) {
+        throw new Error('Nomor rangka dan mesin terverifikasi tidak diterima dari server.');
       }
       updatedUnit = result.unit;
     } else {
@@ -3296,6 +3326,15 @@ function App() {
         ? {
           ...item,
           pdiStatus: updatedUnit.pdiStatus,
+          ...(action === 'complete' ? {
+            frameNumber: updatedUnit.frameNumber,
+            engineNumber: updatedUnit.engineNumber,
+            waybillDetails: {
+              ...(item.waybillDetails || {}),
+              frameNumber: updatedUnit.frameNumber,
+              engineNumber: updatedUnit.engineNumber,
+            },
+          } : {}),
           ...(action === 'complete'
             && item.waybillStatus === 'APPROVED'
             && item.deliveryStatus === null
