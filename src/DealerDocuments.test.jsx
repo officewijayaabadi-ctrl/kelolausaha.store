@@ -14,6 +14,9 @@ test('prints and shares the corrected recipient and vehicle details on an approv
     color: 'Hitam',
     frameNumber: 'FRAME-LAMA',
     engineNumber: 'ENGINE-LAMA',
+    modelCode: 'CODE-001',
+    saleDate: '2026-11-20',
+    details: { paymentType: 'CREDIT', leasing: 'Leasing Contoh' },
     waybillDetails: {
       recipientName: 'Nama penerima baru',
       recipientPhone: '082222222222',
@@ -47,14 +50,22 @@ test('prints and shares the corrected recipient and vehicle details on an approv
   expect(printedText).toContain('Alamat tujuan baru');
   expect(printedText).toContain('FRAME-BARU');
   expect(printedText).toContain('ENGINE-BARU');
-  expect(printedText).toContain('Kelengkapan kendaraan (PDI)');
+  expect(printedText).toContain('Kelengkapan');
   expect(printedText).toContain('Kunci kontak');
   expect(printedText).toContain('Spion diperiksa ulang');
   expect(container.querySelector('.waybill-checklist-table tbody tr:nth-child(3) td:nth-child(4)')?.textContent).toBe('✓');
   expect(printedText).not.toContain('Alamat lama');
-  const vehicleField = [...container.querySelectorAll('.dealer-document-fields > div')]
-    .find((field) => field.querySelector('dt')?.textContent === 'Kendaraan');
-  expect(vehicleField?.classList.contains('waybill-document-field-wide')).toBe(true);
+  const fieldValue = (label) => [...container.querySelectorAll('.dealer-document-fields > div')]
+    .find((field) => field.querySelector('dt')?.textContent === label)
+    ?.querySelector('dd')?.textContent;
+  expect(fieldValue('Nama Motor')).toBe('Honda Scoopy');
+  expect(fieldValue('Kode Motor')).toBe('CODE-001');
+  const paymentValue = [...container.querySelectorAll('.waybill-document-meta > div')]
+    .find((field) => field.querySelector('dt')?.textContent === 'Tunai / Leasing')
+    ?.querySelector('dd')?.textContent;
+  expect(paymentValue).toBe('Leasing Contoh');
+  expect(fieldValue('Tgl Penjualan')).toContain('20 Nov 2026');
+  expect(container.querySelectorAll('.waybill-document-columns > section')).toHaveLength(3);
   expect(container.querySelector('.waybill-document-title h1')?.textContent).toBe('SURAT JALAN');
   expect(shareUrl.pathname).toBe('/6282222222222');
   expect(message).toContain('Honda Scoopy');

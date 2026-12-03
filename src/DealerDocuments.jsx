@@ -21,6 +21,16 @@ const formatDateTime = (value) => {
     : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
 
+const formatDate = (value) => {
+  if (!value) return '—';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(value))
+    ? new Date(`${value}T00:00:00`)
+    : new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+};
+
 const formatRupiah = (value) => new Intl.NumberFormat('id-ID', {
   style: 'currency',
   currency: 'IDR',
@@ -130,6 +140,8 @@ export function WaybillPrintDocument({
   printing = false,
 }) {
   const waybillDetails = delivery.waybillDetails || {};
+  const spkDetails = delivery.details && typeof delivery.details === 'object'
+    && !Array.isArray(delivery.details) ? delivery.details : {};
   const vehicle = waybillDetails.vehicleName
     || [delivery.brand, delivery.model, delivery.specification].filter(Boolean).join(' ');
   const recipientName = waybillDetails.recipientName ?? delivery.customerName ?? delivery.customer;
@@ -139,45 +151,45 @@ export function WaybillPrintDocument({
   const checklistAnswers = getWaybillPdiChecklistAnswers(
     waybillDetails.pdiChecklist || delivery.pdiChecklist,
   );
-  const sections = [
-    {
-      title: 'Informasi surat jalan',
-      rows: [
-        { label: 'Nomor Surat Jalan', value: delivery.waybillNumber },
-        { label: 'Nomor SPK', value: delivery.spkNumber },
-        { label: 'Tanggal terbit', value: formatDateTime(delivery.waybillIssuedAt) },
-        { label: 'Tanggal penyerahan', value: waybillDetails.deliveryDate },
-        { label: 'Jadwal pengiriman', value: formatDateTime(delivery.deliveryScheduledAt) },
-      ],
-    },
-    {
-      title: 'Detail motor',
-      rows: [
-        { label: 'Kendaraan', value: vehicle, wide: true },
-        {
-          label: 'Tahun / warna',
-          value: [waybillDetails.modelYear ?? delivery.modelYear, waybillDetails.color ?? delivery.color]
-            .filter(Boolean).join(' / '),
-        },
-        { label: 'Nomor rangka', value: waybillDetails.frameNumber ?? delivery.frameNumber },
-        { label: 'Nomor mesin', value: waybillDetails.engineNumber ?? delivery.engineNumber },
-      ],
-    },
-    {
-      title: 'Detail konsumen',
-      rows: [
-        { label: 'Penerima', value: recipientName },
-        { label: 'Nomor telepon', value: recipientPhone },
-        { label: 'Alamat tujuan', value: recipientAddress, wide: true },
-      ],
-    },
+  const paymentType = String(
+    delivery.paymentType || delivery.purchaseType || waybillDetails.paymentType
+      || spkDetails.paymentType || spkDetails.purchaseType || '',
+  ).toUpperCase();
+  const leasing = delivery.leasing || waybillDetails.leasing || spkDetails.leasing;
+  const paymentLabel = ['CASH', 'TUNAI'].includes(paymentType)
+    ? 'TUNAI'
+    : ['CREDIT', 'KREDIT'].includes(paymentType)
+      ? leasing || 'LEASING'
+      : leasing || paymentType || '—';
+  const motorRows = [
+    ['Nomor Mesin', waybillDetails.engineNumber ?? delivery.engineNumber],
+    ['Nomor Rangka', waybillDetails.frameNumber ?? delivery.frameNumber],
+    ['Nama Motor', vehicle],
+    ['Kode Motor', waybillDetails.modelCode ?? delivery.modelCode ?? spkDetails.modelCode],
+    ['Warna', waybillDetails.color ?? delivery.color],
+    ['Kondisi', '100% Baru'],
+    ['Tahun', waybillDetails.modelYear ?? delivery.modelYear],
+    ['Tgl Penjualan', formatDate(delivery.saleDate ?? delivery.createdAt ?? delivery.date)],
+    ['Nama Sales', delivery.salesName ?? delivery.sales],
   ];
-  if (waybillDetails.notes) {
-    sections.push({
-      title: 'Catatan',
-      rows: [{ label: 'Catatan penyerahan', value: waybillDetails.notes, wide: true }],
-    });
-  }
+  const customerRows = [
+    ['Nama Konsumen', recipientName],
+    ['Alamat Rumah', recipientAddress],
+    ['RT / RW', waybillDetails.recipientRtRw ?? waybillDetails.rtRw],
+    ['Kelurahan / Desa', waybillDetails.recipientVillage ?? waybillDetails.village],
+    ['Kecamatan', waybillDetails.recipientDistrict ?? waybillDetails.district],
+    ['Handphone GSM', recipientPhone],
+  ];
+  const metadataRows = [
+    ['Tanggal Pengiriman', formatDate(waybillDetails.deliveryDate ?? delivery.deliveryScheduledAt)],
+    ['Order ID', delivery.orderId ?? delivery.spkNumber],
+    ['No. Surat Jalan', delivery.waybillNumber],
+    ['Tunai / Leasing', paymentLabel],
+  ];
+  const renderFields = (rows) => rows.map(([label, value]) => (
+    <div key={label}><dt>{label}</dt><dd>{valueOrDash(value)}</dd></div>
+  ));
+  const note = waybillDetails.pdiNote || waybillDetails.notes;
 
   return <article
     aria-hidden="true"
@@ -191,64 +203,59 @@ export function WaybillPrintDocument({
           <strong>{businessName}</strong>
           {businessProfile.address && <span>{businessProfile.address}</span>}
           {businessProfile.phone && <span>{businessProfile.phone}</span>}
+          {businessProfile.email && <span>{businessProfile.email}</span>}
         </div>
       </div>
       <div className="waybill-document-title">
-        <span>DOKUMEN PENYERAHAN KENDARAAN</span>
         <h1>SURAT JALAN</h1>
-        <p>Nomor {delivery.waybillNumber}</p>
       </div>
+      <dl className="waybill-document-meta">{renderFields(metadataRows)}</dl>
     </header>
-    <div className="waybill-document-sections">
-      {sections.map((section) => <section className="waybill-document-section" key={section.title}>
-        <h2>{section.title}</h2>
-        <dl className="dealer-document-fields">
-          {section.rows.map(({ label, value, wide }) => <div
-            className={wide ? 'waybill-document-field-wide' : undefined}
-            key={label}
-          >
-            <dt>{label}</dt><dd>{valueOrDash(value)}</dd>
-          </div>)}
-        </dl>
-      </section>)}
+    <div className="waybill-document-columns">
+      <section className="waybill-document-section">
+        <h2>Detail Motor</h2>
+        <dl className="dealer-document-fields">{renderFields(motorRows)}</dl>
+      </section>
+      <section className="waybill-document-section">
+        <h2>Detail Konsumen</h2>
+        <dl className="dealer-document-fields">{renderFields(customerRows)}</dl>
+      </section>
+      <section className="waybill-document-section waybill-checklist-section">
+        <h2>Kelengkapan</h2>
+        <table className="waybill-checklist-table">
+          <thead><tr><th>Barang</th><th>Unit</th><th>Ya</th><th>Tidak</th></tr></thead>
+          <tbody>{WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => {
+            const result = checklistAnswers[item.id];
+            return <tr key={item.id}>
+              <td>{item.label}</td>
+              <td>{item.quantity}</td>
+              <td><span className="waybill-checkmark" aria-label={result === 'yes' ? 'Ya' : undefined}>
+                {result === 'yes' ? '✓' : ''}
+              </span></td>
+              <td><span className="waybill-checkmark" aria-label={result === 'no' ? 'Tidak' : undefined}>
+                {result === 'no' ? '✓' : ''}
+              </span></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </section>
     </div>
-    <section className="waybill-document-section waybill-checklist-section">
-      <h2>Kelengkapan kendaraan (PDI)</h2>
-      <table className="waybill-checklist-table">
-        <thead><tr><th>Barang</th><th>Jumlah</th><th>Ya</th><th>Tidak</th></tr></thead>
-        <tbody>{WAYBILL_PDI_CHECKLIST_ITEMS.map((item) => {
-          const result = checklistAnswers[item.id];
-          return <tr key={item.id}>
-            <td>{item.label}</td>
-            <td>{item.quantity}</td>
-            <td><span className="waybill-checkmark" aria-label={result === 'yes' ? 'Ya' : undefined}>
-              {result === 'yes' ? '✓' : ''}
-            </span></td>
-            <td><span className="waybill-checkmark" aria-label={result === 'no' ? 'Tidak' : undefined}>
-              {result === 'no' ? '✓' : ''}
-            </span></td>
-          </tr>;
-        })}</tbody>
-      </table>
-    </section>
-    <div className="waybill-pdi-note">
-      <strong>Keterangan PDI / penyerahan</strong>
-      <p>{valueOrDash(waybillDetails.pdiNote || waybillDetails.notes)}</p>
+    <div className="waybill-document-note">
+      <strong>Keterangan</strong>
+      <p>{valueOrDash(note)}</p>
       {waybillDetails.pdiChecklistUpdatedAt && <small>
         Diperiksa {formatDateTime(waybillDetails.pdiChecklistUpdatedAt)}
         {waybillDetails.pdiChecklistUpdatedBy ? ` oleh ${waybillDetails.pdiChecklistUpdatedBy}` : ''}
       </small>}
+      <span><strong>Nomor WA:</strong> {valueOrDash(recipientPhone)}</span>
     </div>
-    <p className="dealer-document-note">
-      Unit diserahkan kepada driver setelah seluruh kelengkapan dinyatakan Ya dan PDI selesai.
-    </p>
     <footer className="dealer-document-signatures">
-      <div><span>Pengirim</span><i className="waybill-signature-line" /><strong>{businessName}</strong></div>
-      <div><span>Pemeriksa PDI</span><i className="waybill-signature-line" /><strong>
-        {valueOrDash(waybillDetails.pdiCompletedBy || waybillDetails.pdiChecklistUpdatedBy)}
-      </strong></div>
-      <div><span>Driver</span><i className="waybill-signature-line" /><strong>{valueOrDash(delivery.driverName)}</strong></div>
-      <div><span>Penerima</span><i className="waybill-signature-line" /><strong>{valueOrDash(recipientName)}</strong></div>
+      {['KEUANGAN', 'Petugas Delivery', 'PENERIMA'].map((label) => (
+        <div key={label}>
+          <i className="waybill-signature-line" />
+          <span>{label}</span>
+        </div>
+      ))}
     </footer>
   </article>;
 }

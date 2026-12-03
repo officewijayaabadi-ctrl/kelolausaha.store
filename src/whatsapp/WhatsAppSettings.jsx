@@ -8,6 +8,7 @@ const connectionLabels = {
   disconnected: 'Terputus',
   error: 'Perlu dicoba ulang',
 };
+const QR_REFRESH_INTERVAL_MS = 20_000;
 
 async function requestJson(url, options) {
   const response = await fetch(url, options);
@@ -24,6 +25,7 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
   const [busy, setBusy] = useState('');
   const [qrInstance, setQrInstance] = useState(null);
   const [qrImage, setQrImage] = useState('');
+  const [qrLoading, setQrLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -61,6 +63,7 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
   const refreshStatus = useCallback(async (instance) => {
     const result = await requestJson(
       `/api/whatsapp/instances/${encodeURIComponent(instance.id)}/status?branchId=${encodeURIComponent(branchId)}`,
+      { cache: 'no-store' },
     );
     if (!result?.instance) throw new Error('Status koneksi WhatsApp tidak valid.');
     setInstances((current) => current.map((item) => (
@@ -69,7 +72,13 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
     if (result.instance.status === 'connected' && qrInstance?.id === instance.id) {
       setQrInstance(null);
       setQrImage('');
+      setQrLoading(false);
       setNotice('WhatsApp berhasil terhubung.');
+    } else if (result.instance.status === 'disconnected' && qrInstance?.id === instance.id) {
+      setQrInstance(null);
+      setQrImage('');
+      setQrLoading(false);
+      setNotice('Sesi QR sudah tidak aktif. Tampilkan QR kembali untuk mencoba lagi.');
     }
     return result.instance;
   }, [branchId, qrInstance]);
@@ -93,13 +102,17 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
     };
   }, [branchId, qrInstance, refreshStatus]);
 
-  const showQr = async (instance) => {
+  const showQr = useCallback(async (instance) => {
+    setQrInstance(instance);
+    setQrImage('');
+    setQrLoading(true);
     setBusy(instance.id);
     setError('');
     setNotice('');
     try {
       const result = await requestJson(
         `/api/whatsapp/instances/${encodeURIComponent(instance.id)}/qr?branchId=${encodeURIComponent(branchId)}`,
+        { cache: 'no-store' },
       );
       if (typeof result.qr !== 'string' || !result.qr.startsWith('data:image/')) {
         throw new Error('QR WhatsApp tidak tersedia dari server.');
@@ -113,9 +126,16 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
       setError(qrError.message);
       if (qrError.message.includes('sudah terhubung')) await loadInstances();
     } finally {
+      setQrLoading(false);
       setBusy('');
     }
-  };
+  }, [branchId, loadInstances]);
+
+  useEffect(() => {
+    if (!qrImage || !qrInstance) return undefined;
+    const timer = window.setTimeout(() => showQr(qrInstance), QR_REFRESH_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [qrImage, qrInstance, showQr]);
 
   const connectNewNumber = async () => {
     setBusy('create');
@@ -153,6 +173,7 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
       if (qrInstance?.id === instance.id) {
         setQrInstance(null);
         setQrImage('');
+        setQrLoading(false);
       }
       setNotice('Koneksi WhatsApp telah dihapus.');
     } catch (removeError) {
@@ -182,6 +203,7 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
             setBranchId(event.target.value);
             setQrInstance(null);
             setQrImage('');
+            setQrLoading(false);
           }} value={branchId}>
             {branchOptions.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
@@ -253,25 +275,30 @@ export default function WhatsAppSettings({ branches, initialBranchId }) {
         <p>QR WhatsApp Web melalui Evolution API adalah integrasi tidak resmi. Sesi bisa terputus dan penggunaan otomatis berisiko dibatasi oleh WhatsApp. QR hanya ditampilkan sementara dan tidak disimpan di database.</p>
       </aside>
 
-      {qrImage && qrInstance && (
+      {qrInstance && (
         <div className="whatsapp-qr-backdrop" role="presentation" onClick={(event) => {
           if (event.target === event.currentTarget) {
             setQrInstance(null);
             setQrImage('');
+            setQrLoading(false);
           }
         }}>
           <section aria-labelledby="whatsapp-qr-title" aria-modal="true" className="whatsapp-qr-dialog" role="dialog">
             <button
               aria-label="Tutup QR"
               className="whatsapp-qr-close"
-              onClick={() => { setQrInstance(null); setQrImage(''); }}
+              onClick={() => { setQrInstance(null); setQrImage(''); setQrLoading(false); }}
               type="button"
             >×</button>
             <span className="whatsapp-settings-kicker">SCAN DARI PONSEL</span>
             <h2 id="whatsapp-qr-title">Hubungkan WhatsApp</h2>
             <p>Buka WhatsApp di ponsel, pilih Perangkat tertaut, lalu pindai QR ini.</p>
-            <img alt="QR untuk menghubungkan WhatsApp" src={qrImage} />
-            <span className="whatsapp-qr-waiting">Menunggu pemindaian…</span>
+            {qrImage
+              ? <img alt="QR untuk menghubungkan WhatsApp" src={qrImage} />
+              : <span className="whatsapp-qr-waiting" role="status">
+                {qrLoading ? 'Memuat QR sementara…' : 'QR belum tersedia. Muat ulang untuk mencoba lagi.'}
+              </span>}
+            {qrImage && <span className="whatsapp-qr-waiting">Menunggu pemindaian… QR diperbarui otomatis.</span>}
             <button
               className="button button-quiet"
               disabled={busy !== ''}

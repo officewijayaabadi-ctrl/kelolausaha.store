@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import WhatsAppSettings from './WhatsAppSettings.jsx';
 
@@ -14,6 +14,7 @@ const instance = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -44,7 +45,9 @@ test('creates a branch-scoped connection and displays the temporary QR', async (
 
   const qrImage = await screen.findByRole('img', { name: 'QR untuk menghubungkan WhatsApp' });
   expect(qrImage.getAttribute('src')).toBe('data:image/png;base64,cXItZGF0YQ==');
-  expect(screen.getByText('Menunggu pemindaian…')).toBeDefined();
+  expect(screen.getByText(/Menunggu pemindaian…/)).toBeDefined();
+  const qrRequest = fetchMock.mock.calls.find(([url]) => url.includes('/qr?'));
+  expect(qrRequest[1]).toEqual({ cache: 'no-store' });
   const createRequest = fetchMock.mock.calls.find(([url, options]) => url === '/api/whatsapp/instances' && options.method === 'POST');
   expect(JSON.parse(createRequest[1].body)).toEqual({ branchId: branch.id });
 });
@@ -62,4 +65,43 @@ test('enforces the two-number branch limit in the owner interface', async () => 
   await screen.findByText('WhatsApp 1');
   expect(screen.getByRole('button', { name: /Hubungkan nomor/ }).disabled).toBe(true);
   expect(screen.getAllByText('Menunggu scan QR')).toHaveLength(2);
+});
+
+test('refreshes the temporary QR and stops refreshing after the dialog closes', async () => {
+  vi.useFakeTimers();
+  let qrCount = 0;
+  const fetchMock = vi.fn(async (url) => {
+    if (url.startsWith('/api/whatsapp/instances?')) {
+      return { ok: true, status: 200, json: async () => ({ instances: [instance] }) };
+    }
+    if (url.includes('/status?')) {
+      return { ok: true, status: 200, json: async () => ({ instance: { ...instance, status: 'connecting' } }) };
+    }
+    if (url.includes('/qr?')) {
+      qrCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ instance, qr: `data:image/png;base64,qr-${qrCount}` }),
+      };
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  render(<WhatsAppSettings branches={[branch]} initialBranchId={branch.id} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Tampilkan QR' }));
+  await act(async () => { await Promise.resolve(); });
+
+  expect(screen.getByRole('img', { name: 'QR untuk menghubungkan WhatsApp' }).getAttribute('src'))
+    .toBe('data:image/png;base64,qr-1');
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(qrCount).toBe(2);
+  expect(screen.getByRole('img', { name: 'QR untuk menghubungkan WhatsApp' }).getAttribute('src'))
+    .toBe('data:image/png;base64,qr-2');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tutup QR' }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
+  expect(qrCount).toBe(2);
 });

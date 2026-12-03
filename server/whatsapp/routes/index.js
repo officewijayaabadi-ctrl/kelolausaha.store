@@ -1,4 +1,5 @@
 import express from 'express';
+import QRCode from 'qrcode';
 import { isWhatsAppAvailableForBusiness } from '../../../shared/business-modules.js';
 import { EvolutionClient } from '../providers/evolution-client.js';
 import { createWhatsAppInstance } from '../services/instance-service.js';
@@ -9,6 +10,12 @@ function httpError(message, status) {
   const error = new Error(message);
   error.status = status;
   return error;
+}
+
+function preventCaching(res) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
 }
 
 function connectionStatus(payload) {
@@ -34,6 +41,25 @@ function publicInstance(row) {
     lastError: row.last_error,
     createdAt: row.created_at,
   };
+}
+
+async function getQrImage(payload) {
+  const qrPayload = payload?.qrcode
+    || payload?.qrCode
+    || payload?.instance?.qrcode
+    || payload?.instance?.qrCode
+    || payload;
+  const base64 = payload?.base64 || qrPayload?.base64;
+  if (typeof base64 === 'string' && base64.trim()) {
+    const image = base64.trim();
+    return image.startsWith('data:image/') ? image : `data:image/png;base64,${image}`;
+  }
+
+  const code = qrPayload?.code || payload?.code || (typeof qrPayload === 'string' ? qrPayload : '');
+  if (typeof code === 'string' && code.trim() && code.length <= 4096) {
+    return QRCode.toDataURL(code.trim(), { errorCorrectionLevel: 'M', margin: 2, width: 320 });
+  }
+  return '';
 }
 
 export function createWhatsAppRouter({
@@ -184,12 +210,13 @@ export function createWhatsAppRouter({
   });
 
   router.get('/instances/:instanceId/qr', ...ownerAccess, async (req, res, next) => {
+    preventCaching(res);
     try {
       const branch = await getBranch(req.user.company_id, req.query.branchId);
       const instance = await getInstance(req.user.company_id, branch.id, req.params.instanceId);
       const payload = await getEvolutionClient().getQr(instance.instance_name);
-      const base64 = payload?.base64 || payload?.qrcode?.base64;
-      if (typeof base64 !== 'string' || !base64.trim()) {
+      const qr = await getQrImage(payload);
+      if (!qr) {
         const statusPayload = await getEvolutionClient().getConnectionState(instance.instance_name);
         const status = connectionStatus(statusPayload);
         if (status === 'connected') {
@@ -200,10 +227,9 @@ export function createWhatsAppRouter({
         return res.status(502).json({ message: 'QR WhatsApp belum tersedia. Muat ulang status dan coba lagi.' });
       }
       const updated = await setStatus(instance, 'qr_pending');
-      res.setHeader('Cache-Control', 'no-store');
       return res.json({
         instance: publicInstance(updated),
-        qr: base64.startsWith('data:image/') ? base64 : `data:image/png;base64,${base64}`,
+        qr,
       });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ message: error.message });
@@ -215,6 +241,7 @@ export function createWhatsAppRouter({
   });
 
   router.get('/instances/:instanceId/status', ...ownerAccess, async (req, res, next) => {
+    preventCaching(res);
     try {
       const branch = await getBranch(req.user.company_id, req.query.branchId);
       const instance = await getInstance(req.user.company_id, branch.id, req.params.instanceId);

@@ -80,11 +80,34 @@ test('returns a non-cacheable QR only for the authenticated owner and selected b
   const result = await response.json();
 
   expect(response.status).toBe(200);
-  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(response.headers.get('cache-control')).toContain('no-store');
   expect(result.qr).toBe('data:image/png;base64,cXItZGF0YQ==');
   expect(result.instance.id).toBe(instanceId);
   expect(result.instance).not.toHaveProperty('webhook_secret_hash');
   expect(provider.getQr).toHaveBeenCalledWith('ku_testinstance');
+});
+
+test('builds a temporary QR image from Evolution API code payloads without persisting the code', async () => {
+  const pairingCode = 'temporary-pairing-code';
+  const pool = {
+    query: vi.fn(async (sql) => {
+      if (sql.includes('SELECT id FROM business_branches')) return { rowCount: 1, rows: [{ id: branchId }] };
+      if (sql.includes('FROM whatsapp_instances')) return { rowCount: 1, rows: [storedInstance] };
+      if (sql.includes('UPDATE whatsapp_instances')) return { rowCount: 1, rows: [storedInstance] };
+      throw new Error(`Unexpected SQL: ${sql}`);
+    }),
+  };
+  const provider = { getQr: vi.fn(async () => ({ code: pairingCode })) };
+  const baseUrl = await startRouter({ pool, provider });
+
+  const response = await fetch(`${baseUrl}/instances/${instanceId}/qr?branchId=${branchId}`);
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  expect(result.qr).toMatch(/^data:image\/png;base64,/);
+  expect(JSON.stringify(result)).not.toContain(pairingCode);
+  expect(JSON.stringify(pool.query.mock.calls)).not.toContain(pairingCode);
 });
 
 test('does not request a QR when the selected branch is outside the owner company', async () => {
