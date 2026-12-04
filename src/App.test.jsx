@@ -1992,6 +1992,11 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
       };
       return { ok: true, json: async () => ({ product: createdRestaurantProduct }) };
     }
+    if (url === `/api/operations/products/${createdRestaurantProduct?.id}/menu-badges` && options.method === 'PATCH') {
+      const badges = JSON.parse(options.body);
+      createdRestaurantProduct = { ...createdRestaurantProduct, ...badges };
+      return { ok: true, json: async () => ({ product: { id: createdRestaurantProduct.id, ...badges } }) };
+    }
     if (url === `/api/operations/products/${createdRestaurantProduct?.id}/category` && options.method === 'PATCH') {
       const category = JSON.parse(options.body).category;
       createdRestaurantProduct = { ...createdRestaurantProduct, category };
@@ -2057,11 +2062,18 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByLabelText('Satuan'), { target: { value: 'porsi' } });
   fireEvent.change(screen.getByLabelText('Harga'), { target: { value: '16000' } });
   fireEvent.change(screen.getByLabelText('Jenis menu'), { target: { value: 'Cemilan' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Menu favorit' }));
   fireEvent.click(screen.getByRole('button', { name: /Tambah harga/ }));
   const productCategory = await screen.findByRole('combobox', { name: 'Jenis menu Pisang cokelat' });
   expect(productCategory.value).toBe('Cemilan');
-  expect(JSON.parse(fetchMock.mock.calls.find(([url, options]) => url === '/api/operations/products' && options?.method === 'POST')[1].body).category)
-    .toBe('Cemilan');
+  const createProductRequest = JSON.parse(fetchMock.mock.calls.find(
+    ([url, options]) => url === '/api/operations/products' && options?.method === 'POST',
+  )[1].body);
+  expect(createProductRequest.category).toBe('Cemilan');
+  expect(createProductRequest.details.menuBadges).toEqual({ isFavorite: true, isBestSeller: false });
+  const bestSellerCheckbox = await screen.findByRole('checkbox', { name: 'Best seller Pisang cokelat' });
+  fireEvent.click(bestSellerCheckbox);
+  await waitFor(() => expect(createdRestaurantProduct.isBestSeller).toBe(true));
   fireEvent.change(productCategory, { target: { value: 'Makanan' } });
   await waitFor(() => expect(createdRestaurantProduct.category).toBe('Makanan'));
 
@@ -2158,7 +2170,7 @@ test('opens a table QR as a public menu and stores the order with its automatic 
 
   expect(screen.getByAltText('Nasi goreng spesial').getAttribute('src')).toBe('/menu/nasi-goreng.svg');
   expect(screen.getByAltText('Es teh manis').getAttribute('src')).toBe('/menu/es-teh.svg');
-  expect(screen.getByText(/28\.000/)).toBeDefined();
+  expect(screen.getAllByText(/28\.000/).length).toBeGreaterThan(0);
   expect(screen.queryByLabelText('Nomor meja')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tambah Nasi goreng spesial' }));
   expect(screen.getByText('Nomor meja otomatis:')).toBeDefined();
@@ -2198,13 +2210,15 @@ test('loads the workspace menu catalog and uploaded product images on the public
       return {
         ok: true,
         json: async () => ({
-          company: { name: 'Kafe Sentosa' },
+          company: { name: 'Kafe Sentosa', logoUrl: `/uploads/${companyId}/logo.png` },
           products: [{
             id: '33333333-3333-4333-8333-333333333333',
             name: 'Kopi Susu Gula Aren',
             unit: 'gelas',
             price: 18000,
             imageUrl: `/uploads/${companyId}/kopi.jpg`,
+            isFavorite: true,
+            isBestSeller: true,
           }],
         }),
       };
@@ -2213,8 +2227,11 @@ test('loads the workspace menu catalog and uploaded product images on the public
   }));
   render(<App />);
 
-  expect(await screen.findByText('Kafe Sentosa')).toBeDefined();
+  expect((await screen.findAllByText('Kafe Sentosa')).length).toBeGreaterThan(0);
+  expect(screen.getByAltText('Kafe Sentosa logo').getAttribute('src')).toBe(`/uploads/${companyId}/logo.png`);
   expect(screen.getByAltText('Kopi Susu Gula Aren').getAttribute('src')).toBe(`/uploads/${companyId}/kopi.jpg`);
+  expect(screen.getByText('FAVORIT')).toBeDefined();
+  expect(screen.getByText('BEST SELLER')).toBeDefined();
   expect(screen.queryByAltText('Nasi goreng spesial')).toBeNull();
 });
 
@@ -2248,10 +2265,10 @@ test('searches the public digital menu and clears the search when the search pan
 
   expect(screen.getByAltText('Kopi Susu Gula Aren')).toBeDefined();
   expect(screen.getByAltText('Es Teh Lemon')).toBeDefined();
-  fireEvent.change(screen.getByLabelText('Filter jenis menu'), { target: { value: 'Cemilan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cemilan' }));
   expect(screen.getByAltText('Es Teh Lemon')).toBeDefined();
   expect(screen.queryByAltText('Kopi Susu Gula Aren')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Filter jenis menu'), { target: { value: 'all' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Semua menu' }));
   expect(screen.getByAltText('Kopi Susu Gula Aren')).toBeDefined();
 });
 

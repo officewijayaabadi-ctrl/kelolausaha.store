@@ -727,6 +727,38 @@ export function createOperationsRouter({
     }
   });
 
+  router.patch('/products/:id/menu-badges', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN'), async (req, res, next) => {
+    if (req.user.business_type !== 'restaurant') {
+      return res.status(404).json({ message: 'Produk restoran tidak ditemukan.' });
+    }
+    const { isFavorite, isBestSeller } = req.body || {};
+    if (!uuidPattern.test(req.params.id)
+      || typeof isFavorite !== 'boolean'
+      || typeof isBestSeller !== 'boolean') {
+      return res.status(400).json({ message: 'Label menu tidak valid.' });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE business_products
+         SET details = jsonb_set(
+           COALESCE(details, '{}'::jsonb),
+           '{menuBadges}',
+           jsonb_build_object('isFavorite', $1::boolean, 'isBestSeller', $2::boolean),
+           true
+         )
+         WHERE id = $3 AND company_id = $4 AND active = true
+         RETURNING id,
+           COALESCE(details #>> '{menuBadges,isFavorite}', 'false') = 'true' AS "isFavorite",
+           COALESCE(details #>> '{menuBadges,isBestSeller}', 'false') = 'true' AS "isBestSeller"`,
+        [isFavorite, isBestSeller, req.params.id, req.user.company_id],
+      );
+      if (!result.rowCount) return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+      res.json({ product: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.patch('/products/:id/stock', authenticate, requireTenant, requireActiveTenant, requireRole(...managerRoles), async (req, res, next) => {
     try {
       const { movementType, quantity, note, reference } = req.body;
@@ -1128,6 +1160,7 @@ export function createPublicOperationsRouter({ pool }) {
     try {
       const company = await pool.query(
         `SELECT c.id, c.name, c.business_type, c.trial_ends_at, c.active_until, c.plan_id, c.subscription_status,
+                COALESCE(c.theme_settings ->> 'logoUrl', '') AS "logoUrl",
            (SELECT b.id FROM business_branches b WHERE b.company_id = c.id AND b.active = true
              AND ($2::uuid IS NULL OR b.id = $2)
              ORDER BY b.is_primary DESC LIMIT 1) AS branch_id
@@ -1148,7 +1181,9 @@ export function createPublicOperationsRouter({ pool }) {
         return res.status(410).json({ message: 'Menu sedang tidak tersedia.' });
       }
       const products = await pool.query(
-        `SELECT id, name, category, unit, selling_price AS price, image_url AS "imageUrl"
+        `SELECT id, name, category, unit, selling_price AS price, image_url AS "imageUrl",
+                COALESCE(details #>> '{menuBadges,isFavorite}', 'false') = 'true' AS "isFavorite",
+                COALESCE(details #>> '{menuBadges,isBestSeller}', 'false') = 'true' AS "isBestSeller"
          FROM business_products
          WHERE company_id = $1 AND active = true
          ORDER BY category NULLS FIRST, name LIMIT 500`,
@@ -1156,7 +1191,12 @@ export function createPublicOperationsRouter({ pool }) {
       );
       res.set('Cache-Control', 'no-store');
       res.json({
-        company: { id: company.rows[0].id, name: company.rows[0].name, branchId: company.rows[0].branch_id },
+        company: {
+          id: company.rows[0].id,
+          name: company.rows[0].name,
+          logoUrl: company.rows[0].logoUrl,
+          branchId: company.rows[0].branch_id,
+        },
         products: products.rows,
       });
     } catch (error) {

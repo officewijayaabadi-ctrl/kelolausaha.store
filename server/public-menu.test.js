@@ -23,6 +23,7 @@ test('serves active restaurant products with their uploaded image URLs', async (
             business_type: 'restaurant',
             plan_id: 'lifetime',
             subscription_status: 'active',
+            logoUrl: `/uploads/${companyId}/logo.png`,
             branch_id: '22222222-2222-4222-8222-222222222222',
           }],
         };
@@ -37,6 +38,8 @@ test('serves active restaurant products with their uploaded image URLs', async (
             unit: 'gelas',
             price: 18000,
             imageUrl: `/uploads/${companyId}/kopi.jpg`,
+            isFavorite: true,
+            isBestSeller: false,
           }],
         };
       }
@@ -54,6 +57,9 @@ test('serves active restaurant products with their uploaded image URLs', async (
   expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(result.company.name).toBe('Kafe Sentosa');
+  expect(result.company.logoUrl).toBe(`/uploads/${companyId}/logo.png`);
   expect(result.products).toMatchObject([{ name: 'Kopi Susu', price: 18000, imageUrl: `/uploads/${companyId}/kopi.jpg` }]);
+  expect(result.products[0]).toMatchObject({ isFavorite: true, isBestSeller: false });
   expect(pool.query.mock.calls[1][0]).toContain('image_url AS "imageUrl"');
+  expect(pool.query.mock.calls[1][0]).toContain("details #>> '{menuBadges,isFavorite}'");
 });

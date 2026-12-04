@@ -84,6 +84,16 @@ async function startApi({
   const pool = {
     connect: vi.fn(async () => client),
     query: vi.fn(async (sql, parameters) => {
+      if (sql.includes('SET details = jsonb_set')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: parameters[2],
+            isFavorite: parameters[0],
+            isBestSeller: parameters[1],
+          }],
+        };
+      }
       if (sql.includes('UPDATE business_products SET category = $1')) {
         return { rowCount: 1, rows: [{ id: parameters[1], category: parameters[0] }] };
       }
@@ -246,6 +256,37 @@ test('allows Super Admin to set a supported restaurant menu category', async () 
 
   expect(response.status).toBe(200);
   expect((await response.json()).product).toEqual({ id: orderId, category: 'Cemilan' });
+});
+
+test('allows owners to update restaurant menu highlight labels', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-badges`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isFavorite: true, isBestSeller: false }),
+  });
+
+  expect(response.status).toBe(200);
+  expect((await response.json()).product).toEqual({
+    id: orderId,
+    isFavorite: true,
+    isBestSeller: false,
+  });
+  expect(pool.query).toHaveBeenCalledWith(
+    expect.stringContaining('SET details = jsonb_set'),
+    [true, false, orderId, '11111111-1111-4111-8111-111111111111'],
+  );
+});
+
+test('rejects invalid menu highlight labels and roles without product changes', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'ADMIN', businessType: 'restaurant' });
+  const forbiddenResponse = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-badges`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isFavorite: true, isBestSeller: false }),
+  });
+  expect(forbiddenResponse.status).toBe(403);
+  expect(pool.query).not.toHaveBeenCalled();
 });
 
 test('reports when the product is not in the workspace catalog', async () => {
