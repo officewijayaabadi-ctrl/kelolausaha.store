@@ -100,6 +100,7 @@ const roleMenus = {
     ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
+    ['Input Pesanan', '＋'],
     ['Pesanan', '☷'],
     ['User Management', '♧'],
     ['Pengelolaan Akses', '♙'],
@@ -122,6 +123,7 @@ const roleMenus = {
     ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
+    ['Input Pesanan', '＋'],
     ['Pesanan', '☷'],
     [stockManagementMenu, '▦'],
     ['Semua SPK', '▤'],
@@ -150,6 +152,7 @@ const roleMenus = {
     ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
+    ['Input Pesanan', '＋'],
     ['Pesanan', '☷'],
     ['Input SPK', '+'],
     ['Customer', '♙'],
@@ -174,6 +177,7 @@ const roleMenus = {
     ['Status Cucian', '◷'],
     ['Nota Digital', '▧'],
     ['Menu Digital', '☷'],
+    ['Input Pesanan', '＋'],
     ['Pesanan', '☷'],
   ],
   DRIVER: [
@@ -315,6 +319,7 @@ const extraPermissionMenus = [
   ['Target', '◎', 'targetManage'],
   ['Pembukuan', 'Rp', 'financeView'],
   ['Kasir', '＋', 'posAccess'],
+  ['Input Pesanan', '＋', 'posAccess'],
   ['Daftar Harga', 'Rp', 'priceManage'],
   ['Transaksi', '▤', 'transactionsView'],
   ['Nota Digital', '▧', 'receiptsView'],
@@ -355,7 +360,7 @@ function menuPermission(label) {
   if (label === 'Transaksi') return 'transactionsView';
   if (label === 'Status Cucian') return 'transactionsView';
   if (label === 'Nota Digital') return 'receiptsView';
-  if (['Menu Digital', 'Pesanan'].includes(label)) return 'posAccess';
+  if (['Menu Digital', 'Input Pesanan', 'Pesanan'].includes(label)) return 'posAccess';
   if (label === 'Aktivasi') return 'activationManage';
   if (label === 'Semua Usaha') return 'platformBusinesses';
   if (label === 'Pusat Bantuan') return 'supportManage';
@@ -416,6 +421,7 @@ const menuModules = {
   'Status Cucian': 'laundry_orders',
   'Nota Digital': 'digital_receipts',
   'Menu Digital': 'menu',
+  'Input Pesanan': 'orders',
   Pesanan: 'orders',
   Customer: 'customers',
   Sales: 'sales_team',
@@ -473,7 +479,7 @@ const businessMenuLabels = {
   laundry: { 'Transaksi Baru': 'Transaksi Baru', Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Status Cucian': 'Status Cucian & Pengambilan', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
   dealer_motor: {},
   retail: { Kasir: 'Kasir Toko', 'Daftar Harga': 'Produk & Harga', Transaksi: 'Transaksi Toko', 'Nota Digital': 'Nota Toko', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
-  restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', Pesanan: 'Antrean Pesanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
+  restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', 'Input Pesanan': 'Input Pesanan', Pesanan: 'Antrean Pesanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   services: { Kasir: 'Kasir Layanan', 'Daftar Harga': 'Layanan & Tarif', Transaksi: 'Transaksi Layanan', 'Nota Digital': 'Nota Layanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   workshop: { Kasir: 'Kasir Bengkel', 'Daftar Harga': 'Jasa & Sparepart', Transaksi: 'Transaksi Bengkel', 'Nota Digital': 'Nota Bengkel', Customer: 'Pelanggan' },
   salon: { Kasir: 'Kasir Salon', 'Daftar Harga': 'Layanan & Tarif', Transaksi: 'Transaksi Salon', 'Nota Digital': 'Nota Salon', Customer: 'Pelanggan' },
@@ -749,8 +755,11 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
         <div className="restaurant-public-layout">
           <section className="restaurant-public-products">
             {priceCatalogs.restaurant.map((item) => <article key={item.id}>
-              <div><h2>{item.name}</h2><p>{rupiah(item.price)} / {item.unit}</p></div>
-              <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button">＋</button>
+              <img alt={item.name} src={item.imageUrl} />
+              <div className="restaurant-public-product-info">
+                <div><h2>{item.name}</h2><p><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p></div>
+                <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button">＋</button>
+              </div>
             </article>)}
           </section>
           <form className="restaurant-public-form" onSubmit={submitOrder}>
@@ -796,9 +805,9 @@ const priceCatalogs = {
     { id: 'retail-bundle', name: 'Paket produk', unit: 'paket', price: 50000 },
   ],
   restaurant: [
-    { id: 'food-menu', name: 'Nasi goreng spesial', unit: 'porsi', price: 28000 },
-    { id: 'drink-menu', name: 'Es teh manis', unit: 'gelas', price: 8000 },
-    { id: 'snack-menu', name: 'Pisang goreng', unit: 'porsi', price: 15000 },
+    { id: 'food-menu', name: 'Nasi goreng spesial', unit: 'porsi', price: 28000, imageUrl: '/menu/nasi-goreng.svg' },
+    { id: 'drink-menu', name: 'Es teh manis', unit: 'gelas', price: 8000, imageUrl: '/menu/es-teh.svg' },
+    { id: 'snack-menu', name: 'Pisang goreng', unit: 'porsi', price: 15000, imageUrl: '/menu/pisang-goreng.svg' },
   ],
   services: [
     { id: 'service-basic', name: 'Jasa layanan', unit: 'layanan', price: 50000 },
@@ -820,6 +829,62 @@ const priceCatalogs = {
     { id: 'wholesale-unit', name: 'Produk satuan', unit: 'pcs', price: 15000 },
   ],
 };
+
+function getRestaurantMenuImage(item) {
+  if (typeof item?.imageUrl === 'string' && item.imageUrl.startsWith('/')) return item.imageUrl;
+  const name = String(item?.name || '').toLowerCase();
+  if (name.includes('pisang') || name.includes('banana')) return '/menu/pisang-goreng.svg';
+  if (name.includes('nasi') || name.includes('rice')) return '/menu/nasi-goreng.svg';
+  if (/\b(teh|tea|kopi|coffee|jus|drink|minuman)\b/.test(name)) return '/menu/es-teh.svg';
+  return '/menu/menu-default.svg';
+}
+
+const defaultPrinterSettings = Object.freeze({ connection: 'system', paperWidth: '80' });
+
+function normalizePrinterSettings(settings) {
+  return {
+    connection: settings?.connection === 'bluetooth' ? 'bluetooth' : 'system',
+    paperWidth: settings?.paperWidth === '58' ? '58' : '80',
+  };
+}
+
+function escapeXml(value) {
+  return String(value).replace(/[<>&'"]/g, (character) => ({
+    '<': '&lt;',
+    '>': '&gt;',
+    '&': '&amp;',
+    "'": '&apos;',
+    '"': '&quot;',
+  })[character]);
+}
+
+function createBrandedRestaurantQrSvg(qrSvg, businessName, menuLabel, accentColor) {
+  const viewBoxMatch = qrSvg.match(/viewBox="0 0 (\d+) (\d+)"/);
+  const qrContent = qrSvg.replace(/^\s*<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim();
+  if (!viewBoxMatch || !qrContent) throw new Error('Format QR SVG tidak valid.');
+
+  const plainName = String(businessName || 'Menu Digital').trim();
+  const name = escapeXml(plainName);
+  const fittedName = plainName.length > 32 ? 'textLength="760" lengthAdjust="spacingAndGlyphs"' : '';
+  const initials = escapeXml(initialsFor(businessName));
+  const accent = /^#[\da-f]{6}$/i.test(accentColor) ? accentColor : '#bd424e';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1180" viewBox="0 0 900 1180">
+    <rect width="900" height="1180" rx="40" fill="#f3f5f8"/>
+    <rect x="20" y="20" width="860" height="1140" rx="34" fill="#fff" stroke="#e1e6ed" stroke-width="2"/>
+    <path d="M54 20h792a34 34 0 0 1 34 34v12H20V54a34 34 0 0 1 34-34Z" fill="${accent}"/>
+    <circle cx="450" cy="122" r="34" fill="${accent}" opacity=".12"/>
+    <text x="450" y="133" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700">${initials}</text>
+    <text x="450" y="194" text-anchor="middle" fill="#263244" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" ${fittedName}>${name}</text>
+    <text x="450" y="230" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="3">MENU DIGITAL</text>
+    <rect x="105" y="258" width="690" height="690" rx="30" fill="#fff" stroke="#e8ebf0" stroke-width="2"/>
+    <svg x="160" y="313" width="580" height="580" viewBox="0 0 ${viewBoxMatch[1]} ${viewBoxMatch[2]}" shape-rendering="crispEdges">${qrContent}</svg>
+    <rect x="322" y="978" width="256" height="50" rx="25" fill="${accent}" opacity=".1"/>
+    <text x="450" y="1010" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700">${escapeXml(menuLabel)}</text>
+    <text x="450" y="1062" text-anchor="middle" fill="#5f6b7a" font-family="Arial, Helvetica, sans-serif" font-size="17">Scan untuk melihat menu dan memesan</text>
+    <path d="M160 1092h580" stroke="#e8ebf0" stroke-width="2"/>
+    <text x="450" y="1125" text-anchor="middle" fill="#98a1ad" font-family="Arial, Helvetica, sans-serif" font-size="13">Dikelola dengan KelolaUsaha.store</text>
+  </svg>`;
+}
 
 function normalizeWhatsAppNumber(value) {
   const digits = value.replace(/\D/g, '');
@@ -1513,6 +1578,9 @@ function App() {
   const [scheduleSavingId, setScheduleSavingId] = useState('');
   const [restaurantOrders, setRestaurantOrders] = useState([]);
   const [restaurantOrderWorkspaceKey, setRestaurantOrderWorkspaceKey] = useState('KelolaUsaha.store');
+  const [printerSettings, setPrinterSettings] = useState(defaultPrinterSettings);
+  const [printerSetupError, setPrinterSetupError] = useState('');
+  const [printerSetupNotice, setPrinterSetupNotice] = useState('');
   const [restaurantQrCodes, setRestaurantQrCodes] = useState([]);
   const [restaurantQrMode, setRestaurantQrMode] = useState('general');
   const [restaurantQrTableCount, setRestaurantQrTableCount] = useState('10');
@@ -1650,6 +1718,40 @@ function App() {
       window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
     }
   };
+
+  const printerSettingsStorageKey = `ku:printer-setup:${restaurantOrderWorkspaceKey}`;
+  const updatePrinterSettings = (changes) => {
+    const updatedSettings = normalizePrinterSettings({ ...printerSettings, ...changes });
+    try {
+      window.localStorage.setItem(printerSettingsStorageKey, JSON.stringify(updatedSettings));
+      setPrinterSettings(updatedSettings);
+      setPrinterSetupError('');
+      setPrinterSetupNotice('Pengaturan printer tersimpan di perangkat ini untuk usaha ini.');
+    } catch (error) {
+      setPrinterSetupNotice('');
+      setPrinterSetupError(`Pengaturan printer tidak dapat disimpan: ${error.message}`);
+    }
+  };
+
+  useEffect(() => {
+    setPrinterSetupError('');
+    setPrinterSetupNotice('');
+    try {
+      const savedSettings = window.localStorage.getItem(printerSettingsStorageKey);
+      if (!savedSettings) {
+        setPrinterSettings(defaultPrinterSettings);
+        return;
+      }
+      const parsedSettings = JSON.parse(savedSettings);
+      if (!parsedSettings || typeof parsedSettings !== 'object' || Array.isArray(parsedSettings)) {
+        throw new Error('Format pengaturan tidak valid.');
+      }
+      setPrinterSettings(normalizePrinterSettings(parsedSettings));
+    } catch (error) {
+      setPrinterSettings(defaultPrinterSettings);
+      setPrinterSetupError(`Pengaturan printer tidak dapat dimuat: ${error.message}`);
+    }
+  }, [printerSettingsStorageKey]);
 
   useEffect(() => {
     const syncPageFromUrl = () => {
@@ -1861,10 +1963,17 @@ function App() {
           errorCorrectionLevel: 'M',
           color: { dark: '#263244', light: '#ffffff' },
         });
+        const brandedSvg = createBrandedRestaurantQrSvg(
+          svg,
+          workspaceName,
+          tableNumber ? `MEJA ${tableNumber}` : 'MENU UMUM',
+          activeReceiptAccent.color,
+        );
         return {
           tableNumber,
           url: url.toString(),
           dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+          downloadDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(brandedSvg)}`,
         };
       }));
       setRestaurantQrCodes(codes);
@@ -3909,6 +4018,7 @@ function App() {
     '--theme-button-secondary': themeSettings.buttonSecondaryColor,
     '--theme-button-hover': themeSettings.buttonHoverColor || activeThemeColors.primary,
     '--theme-card-padding': `${themeSettings.cardPadding}px`,
+    '--printer-thermal-width': printerSettings.paperWidth === '58' ? '48mm' : '76mm',
   };
   const updateThemeDraft = (nextSettings) => {
     themeDraftDirtyRef.current = true;
@@ -3982,7 +4092,7 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Transaksi Baru', 'Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Transaksi Baru', 'Kasir', 'Menu Digital', 'Input Pesanan', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -3997,7 +4107,7 @@ function App() {
   const workspaceQuickLinks = [
     { page: 'Struktur Workspace', label: 'Struktur Workspace', description: 'Modul dan pengaturan workspace', icon: '☷' },
     { page: 'Profil Usaha', label: 'Pengaturan Usaha', description: 'Nama, alamat, kontak, logo, dan QRIS', icon: '⌂' },
-    { page: 'Pengaturan Nota', label: 'Pengaturan POS', description: 'Tampilan nota yang digunakan di POS', icon: '▧' },
+    { page: 'Pengaturan Nota', label: 'Pengaturan Nota & Printer', description: 'Atur nota, printer thermal, dan koneksi Bluetooth', icon: '▧' },
     { page: 'Tampilan Dashboard', label: 'Tampilan Dashboard', description: 'Tema, warna, dan layout dashboard', icon: '◐' },
     { page: newTransactionPage, label: businessType === 'laundry' ? 'Transaksi Baru' : 'Buka POS / Kasir', description: 'Catat penjualan dan transaksi', icon: '＋' },
     { page: 'Stok', label: 'Stok Unit', description: 'Lihat dan kelola stok barang atau unit', icon: '▦' },
@@ -6030,11 +6140,48 @@ function App() {
                 </div>
               </section>
             </div>
+            <section className="theme-settings-card printer-setup-card">
+              <div className="table-heading"><div><h2>Set Up Printer</h2><p>Pengaturan printer tersedia untuk semua jenis usaha dan disimpan khusus di perangkat ini.</p></div></div>
+              <div className="printer-setup-options">
+                <label className="field"><span>Koneksi printer</span><select
+                  aria-label="Koneksi printer"
+                  onChange={(event) => updatePrinterSettings({ connection: event.target.value })}
+                  value={printerSettings.connection}
+                >
+                  <option value="system">Printer perangkat (USB / Wi-Fi / jaringan)</option>
+                  <option value="bluetooth">Printer Bluetooth</option>
+                </select></label>
+                <label className="field"><span>Lebar struk thermal</span><select
+                  aria-label="Lebar struk thermal"
+                  onChange={(event) => updatePrinterSettings({ paperWidth: event.target.value })}
+                  value={printerSettings.paperWidth}
+                >
+                  <option value="58">58 mm</option>
+                  <option value="80">80 mm</option>
+                </select></label>
+              </div>
+              {printerSetupError && <p className="notice error-notice" role="alert">{printerSetupError}</p>}
+              {printerSetupNotice && <p className="notice" role="status">{printerSetupNotice}</p>}
+              {printerSettings.connection === 'bluetooth' ? (
+                <div className="printer-bluetooth-guide">
+                  <h3>Set Up Printer Bluetooth</h3>
+                  <ol>
+                    <li>Pasangkan printer melalui pengaturan Bluetooth Windows atau Android.</li>
+                    <li>Pasang driver atau layanan cetak dari produsen printer bila diminta.</li>
+                    <li>Saat mencetak nota, pilih nama printer Bluetooth di dialog cetak browser.</li>
+                  </ol>
+                  <p>Printer Bluetooth Classic/SPP perlu dikenali sistem atau driver produsennya. Browser tidak dapat mengirim cetak langsung ke semua model Bluetooth.</p>
+                </div>
+              ) : (
+                <p className="printer-connection-note">Pastikan printer sudah terpasang pada perangkat. Pilih printer tujuan melalui dialog cetak browser saat mencetak nota.</p>
+              )}
+              <small className="printer-connection-note">Lebar 58 mm memakai area cetak thermal yang sesuai; pilih gaya nota Struk Thermal agar pengaturan lebar diterapkan.</small>
+            </section>
             <div className="theme-save-row"><span>Pengaturan ini hanya berlaku untuk usaha {workspaceName}.</span><button className="button button-primary" disabled={themeSaving} onClick={() => saveTheme('Pengaturan nota berhasil disimpan untuk perusahaan ini.', 'Pengaturan nota pratinjau tersimpan pada browser ini.')} type="button">{themeSaving ? 'Menyimpan…' : 'Simpan pengaturan nota'} <span>→</span></button></div>
           </section>
         ) : activePage === 'Menu Digital' ? (
           <section className="content pos-page">
-            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> MENU</div><h1>Menu Digital</h1><p>Pelanggan memilih menu, mengisi identitas dan nomor meja, lalu pesanan masuk ke antrean kasir.</p></div></div>
+            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> MENU</div><h1>Menu Digital</h1><p>Buat dan bagikan QR agar pelanggan dapat membuka menu digital usaha Anda.</p></div></div>
             {notice && <div className="notice" role="status">{notice}</div>}
             {['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <section className="restaurant-qr-panel">
               <div className="table-heading"><div><h2>QR Code Menu Digital</h2><p>Buat satu QR untuk menu umum atau QR per meja dengan nomor meja otomatis.</p></div></div>
@@ -6048,17 +6195,27 @@ function App() {
                 {restaurantQrCodes.map((code) => <article className="restaurant-qr-card" key={code.tableNumber || code.url}>
                   <img alt={code.tableNumber ? `QR menu meja ${code.tableNumber}` : 'QR menu umum'} src={code.dataUrl} />
                   <strong>{code.tableNumber ? `Meja ${code.tableNumber}` : 'Menu umum'}</strong>
-                  <div><a className="button button-quiet" download={`menu-digital-${code.tableNumber ? `meja-${code.tableNumber}` : 'umum'}.svg`} href={code.dataUrl}>Unduh SVG</a><a href={code.url} rel="noreferrer" target="_blank">Buka menu</a></div>
+                  <div><a className="button button-quiet" download={`menu-digital-${code.tableNumber ? `meja-${code.tableNumber}` : 'umum'}.svg`} href={code.downloadDataUrl}>Unduh SVG</a><a href={code.url} rel="noreferrer" target="_blank">Buka menu</a></div>
                 </article>)}
               </div>}
               <small className="restaurant-qr-demo-note">Pemesanan QR ini tersimpan lokal di browser demo. Untuk menerima pesanan lintas perangkat, hubungkan menu dan antrean ke penyimpanan server.</small>
             </section>}
+            {!['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <section className="table-card receipt-empty">
+              <h2>QR Menu Digital</h2>
+              <p>QR dikelola oleh Owner workspace. Untuk mencatat pesanan pelanggan secara langsung, buka menu Input Pesanan.</p>
+            </section>}
+          </section>
+        ) : activePage === 'Input Pesanan' ? (
+          <section className="content pos-page">
+            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Input Pesanan</h1><p>Catat pesanan pelanggan secara langsung. Pesanan yang dikirim akan masuk ke antrean kasir.</p></div></div>
+            {notice && <div className="notice" role="status">{notice}</div>}
             <div className="digital-order-layout">
               <section className="pos-catalog">
                 <div className="table-heading"><div><h2>Daftar menu</h2><p>Pilih menu dan atur jumlah pesanan</p></div></div>
                 <div className="pos-product-grid">
                   {priceItems.map((item) => (
                     <button className="pos-product" key={item.id} onClick={() => addToCart(item)} type="button">
+                      <img alt="" className="pos-product-image" src={getRestaurantMenuImage(item)} />
                       <span className="pos-product-icon">+</span>
                       <strong>{item.name}</strong>
                       <small>{rupiah(item.price)} / {item.unit}</small>
@@ -6092,7 +6249,7 @@ function App() {
           </section>
         ) : activePage === 'Pesanan' ? (
           <section className="content">
-            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Pesanan</h1><p>Alur: persetujuan kasir → dapur → siap diantar waiter → selesai.</p></div><button className="button button-primary" onClick={() => openPage('Menu Digital')} type="button">＋ Buat pesanan</button></div>
+            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Pesanan</h1><p>Alur: persetujuan kasir → dapur → siap diantar waiter → selesai.</p></div><button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">＋ Input pesanan</button></div>
             {notice && <div className="notice" role="status">{notice}</div>}
             <div className="restaurant-order-list">
               {restaurantOrders.map((order) => <article className="restaurant-order-card" key={order.receiptNumber}>
@@ -6109,7 +6266,7 @@ function App() {
                   {order.paymentStatus !== 'LUNAS' && <button className="button button-quiet" onClick={() => markRestaurantOrderPaid(order.receiptNumber)} type="button">Konfirmasi pembayaran lunas</button>}
                 </div></div>
               </article>)}
-              {!restaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>Pesanan dari Menu Digital akan muncul di antrean ini.</p><button className="button button-primary" onClick={() => openPage('Menu Digital')} type="button">Buka Menu Digital <span>→</span></button></section>}
+              {!restaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>Pesanan dari Menu Digital akan muncul di antrean ini.</p><button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">Input pesanan <span>→</span></button></section>}
             </div>
           </section>
         ) : activePage === 'Status Cucian' && businessType === 'laundry' ? (

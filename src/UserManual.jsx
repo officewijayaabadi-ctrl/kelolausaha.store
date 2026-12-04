@@ -63,9 +63,14 @@ const guides = {
     tip: 'Pengaturan tampilan nota dikelola terpisah melalui menu Pengaturan Nota.',
   },
   'Menu Digital': {
-    description: 'Kelola menu digital yang ditampilkan kepada pelanggan.',
-    steps: ['Tinjau item menu dan ketersediaannya.', 'Perbarui informasi atau status item sesuai kebutuhan.', 'Simpan perubahan dan periksa tampilan menu.'],
-    tip: 'Menu ini tersedia pada workspace dengan modul menu digital aktif.',
+    description: 'Buat dan bagikan QR Code yang membuka menu digital untuk pelanggan.',
+    steps: ['Pilih QR menu umum atau QR untuk setiap meja.', 'Buat QR Code, lalu unduh atau buka tautannya untuk memastikan hasilnya.', 'Bagikan QR kepada pelanggan.'],
+    tip: 'Daftar produk dan harga dikelola melalui menu Daftar Harga.',
+  },
+  'Input Pesanan': {
+    description: 'Catat pesanan pelanggan secara langsung dan kirim ke antrean kasir.',
+    steps: ['Pilih menu dan atur jumlahnya.', 'Isi nama pemesan, nomor kontak, nomor meja, dan catatan jika diperlukan.', 'Kirim pesanan, lalu pantau prosesnya melalui menu Pesanan.'],
+    tip: 'Gunakan menu Input Pesanan untuk pesanan yang dicatat oleh staf; QR pelanggan dikelola terpisah di Menu Digital.',
   },
   Pesanan: {
     description: 'Pantau dan proses pesanan yang masuk.',
@@ -193,9 +198,9 @@ const guides = {
     tip: 'Warna teks dan latar harus tetap memiliki kontras yang nyaman dibaca.',
   },
   'Pengaturan Nota': {
-    description: 'Atur tampilan nota yang digunakan pada transaksi.',
-    steps: ['Pilih opsi tampilan nota yang tersedia.', 'Periksa logo, informasi usaha, dan contoh isi nota.', 'Simpan perubahan setelah meninjau pratinjau.'],
-    tip: 'Pastikan informasi kontak dan logo pada nota sudah benar.',
+    description: 'Atur tampilan nota serta printer yang digunakan di workspace.',
+    steps: ['Pilih opsi tampilan nota dan ukuran struk thermal.', 'Untuk printer Bluetooth, pasangkan printer melalui pengaturan perangkat dan driver produsennya.', 'Pilih printer tujuan pada dialog cetak browser saat mencetak nota.'],
+    tip: 'Pengaturan printer tersimpan di perangkat ini; Bluetooth Classic/SPP memerlukan driver atau layanan cetak yang dikenali sistem.',
   },
   'Semua Usaha': {
     description: 'Pantau workspace usaha yang dikelola di tingkat platform.',

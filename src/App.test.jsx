@@ -1982,6 +1982,12 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   const generalQr = await screen.findByAltText('QR menu umum');
   expect(generalQr.getAttribute('src')).toContain('data:image/svg+xml');
   expect(new URL(screen.getByRole('link', { name: 'Buka menu' }).href).searchParams.get('menu')).toBe('restaurant');
+  const generalQrSvg = decodeURIComponent(
+    screen.getByRole('link', { name: 'Unduh SVG' }).getAttribute('href').split(',')[1],
+  );
+  expect(generalQrSvg).toContain('Kafe Rani');
+  expect(generalQrSvg).toContain('MENU DIGITAL');
+  expect(generalQrSvg).toContain('MENU UMUM');
   fireEvent.change(screen.getByRole('combobox', { name: 'Jenis QR menu' }), { target: { value: 'tables' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah meja' }), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: /Buat QR Code/ }));
@@ -1989,6 +1995,16 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   expect(await screen.findByAltText('QR menu meja 02')).toBeDefined();
   const tableQrLink = screen.getAllByRole('link', { name: 'Buka menu' })[0];
   expect(new URL(tableQrLink.href).searchParams.get('table')).toBe('01');
+  const tableQrSvg = decodeURIComponent(
+    screen.getAllByRole('link', { name: 'Unduh SVG' })[0].getAttribute('href').split(',')[1],
+  );
+  expect(tableQrSvg).toContain('MEJA 01');
+
+  expect(screen.queryByLabelText('Nama pemesan')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Input Pesanan' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Input Pesanan' })).toBeDefined());
+  expect(screen.queryByRole('button', { name: /Buat QR Code/ })).toBeNull();
+  expect(document.querySelector('.pos-product-image').getAttribute('src')).toBe('/menu/nasi-goreng.svg');
   fireEvent.click(screen.getByRole('button', { name: /Nasi goreng spesial/ }));
   fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Budi Santoso' } });
   fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
@@ -2009,6 +2025,15 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
 
   fireEvent.click(screen.getByRole('button', { name: 'Nota Restoran' }));
   expect(screen.getByRole('button', { name: /Kirim nota asli via WhatsApp/i })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Pengaturan Nota' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Set Up Printer' })).toBeDefined());
+  fireEvent.change(screen.getByRole('combobox', { name: 'Koneksi printer' }), { target: { value: 'bluetooth' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Lebar struk thermal' }), { target: { value: '58' } });
+  expect(screen.getByText('Set Up Printer Bluetooth')).toBeDefined();
+  expect(JSON.parse(localStorage.getItem('ku:printer-setup:restaurant-company'))).toEqual({
+    connection: 'bluetooth',
+    paperWidth: '58',
+  });
 });
 
 test('opens a table QR as a public menu and stores the order with its automatic table number', () => {
@@ -2020,6 +2045,9 @@ test('opens a table QR as a public menu and stores the order with its automatic 
   }));
   render(<App />);
 
+  expect(screen.getByAltText('Nasi goreng spesial').getAttribute('src')).toBe('/menu/nasi-goreng.svg');
+  expect(screen.getByAltText('Es teh manis').getAttribute('src')).toBe('/menu/es-teh.svg');
+  expect(screen.getByText(/28\.000/)).toBeDefined();
   expect(screen.getByText('Nomor meja otomatis:')).toBeDefined();
   expect(screen.getByText('05')).toBeDefined();
   expect(screen.queryByLabelText('Nomor meja')).toBeNull();

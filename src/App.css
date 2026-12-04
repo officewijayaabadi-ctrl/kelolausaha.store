@@ -844,6 +844,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .pos-product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px; }
 .pos-product { display: flex; min-height: 92px; flex-direction: column; align-items: flex-start; gap: 7px; padding: 12px; border: 1px solid #e7ede8; border-radius: 7px; color: #43544a; background: #fff; text-align: left; transition: border-color .15s, background .15s, transform .15s; }
 .pos-product:hover { transform: translateY(-1px); border-color: #9dc8a8; background: #f8fbf8; }
+.pos-product-image { width: 100%; aspect-ratio: 1.55; border-radius: 6px; object-fit: cover; background: #f2f5ef; }
 .pos-product-icon { display: grid; width: 23px; height: 23px; place-items: center; border-radius: 6px; color: #28734e; background: #edf7ef; }
 .pos-product strong { font-size: 10px; }
 .pos-product small, .pos-cart-row small { color: #89968e; font-size: 9px; }
@@ -1017,9 +1018,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .restaurant-public-heading p { margin-top: 8px; color: #7e8993; font-size: 12px; }
 .restaurant-public-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, .72fr); align-items: start; gap: 16px; }
 .restaurant-public-products, .restaurant-public-form { display: grid; gap: 10px; }
-.restaurant-public-products article { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px; border: 1px solid #eee5e3; border-radius: 9px; background: #fff; }
+.restaurant-public-products { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); align-content: start; }
+.restaurant-public-products article { overflow: hidden; border: 1px solid #eee5e3; border-radius: 11px; background: #fff; box-shadow: 0 3px 12px #57372b0a; }
+.restaurant-public-products article > img { display: block; width: 100%; aspect-ratio: 1.45; object-fit: cover; background: #f7f2eb; }
+.restaurant-public-product-info { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; }
 .restaurant-public-products h2, .restaurant-public-form h2 { color: #38424c; font-size: 13px; }
 .restaurant-public-products p { margin-top: 5px; color: #89919b; font-size: 10px; }
+.restaurant-public-products p strong { color: #a33e3e; font-size: 12px; }
 .restaurant-public-products button { width: 34px; height: 34px; border: 1px solid #f0d4d2; border-radius: 8px; color: #b74747; background: #fff5f4; font-size: 19px; }
 .restaurant-public-form { padding: 17px; border: 1px solid #eee5e3; border-radius: 9px; background: #fff; }
 .restaurant-public-form .field { display: grid; gap: 6px; color: #626d77; font-size: 10px; }
@@ -1071,6 +1076,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .restaurant-qr-controls .button { justify-content: center; }
   .restaurant-public-content { width: min(100% - 24px, 1120px); padding: 25px 0; }
   .restaurant-public-menu > header { padding: 12px; }
+  .restaurant-public-products { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
   .price-create-form { grid-template-columns: 1fr; padding: 14px; }
 }
 
@@ -1388,6 +1394,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .receipt-preview-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 12px 16px 0; color: #718078; font-size: 8px; }
 .receipt-preview-meta span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 20px; background: #f2f5f3; }
 .receipt-preview-meta i { width: 8px; height: 8px; }
+.printer-setup-card { display: grid; gap: 14px; margin-top: 15px; padding-bottom: 16px; }
+.printer-setup-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px; }
+.printer-bluetooth-guide { display: grid; gap: 8px; margin: 0 16px; padding: 13px 15px; border: 1px solid #e6eaf0; border-radius: 8px; color: #647082; background: #f7f9fc; font-size: 9px; line-height: 1.6; }
+.printer-bluetooth-guide h3 { color: #344154; font-size: 11px; }
+.printer-bluetooth-guide ol { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
+.printer-bluetooth-guide p, .printer-connection-note { margin: 0 16px; color: #7a8796; font-size: 9px; line-height: 1.6; }
+.printer-setup-card > .notice { margin: 0 16px; }
 .pos-receipt[data-receipt-mode="thermal"] { max-width: 360px; border-radius: 2px; box-shadow: none; }
 .pos-receipt[data-receipt-mode="mobile"] { max-width: 380px; padding: 15px; border-radius: 13px; }
 .preview-exit { padding: 6px 8px; border: 1px solid #e0e7e2; border-radius: 5px; color: #52625a; background: #fff; font-size: 9px; white-space: nowrap; }
@@ -1492,6 +1505,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .theme-choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .receipt-setup-grid { grid-template-columns: 1fr; }
   .receipt-preview-stage { min-height: 300px; }
+  .printer-setup-options { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 800px) {
@@ -1590,7 +1604,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
     body * { visibility: hidden !important; }
     .pos-receipt[data-printing="true"], .pos-receipt[data-printing="true"] * { visibility: visible !important; }
     .pos-receipt[data-printing="true"] { position: absolute; top: 0; left: 0; width: 100mm; max-width: 100mm; padding: 0; border: 0; border-radius: 0; box-shadow: none; color: #111; background: #fff; }
-    .pos-receipt[data-printing="true"][data-receipt-mode="thermal"] { width: 76mm; max-width: 76mm; }
+    .pos-receipt[data-printing="true"][data-receipt-mode="thermal"] { width: var(--printer-thermal-width, 76mm); max-width: var(--printer-thermal-width, 76mm); }
     .pos-receipt[data-printing="true"][data-receipt-mode="mobile"] { width: 82mm; max-width: 82mm; }
     .pos-receipt[data-printing="true"] .receipt-actions { display: none; }
     .motor-receipt[data-printing="true"], .motor-receipt[data-printing="true"] * { visibility: visible !important; }
@@ -1603,7 +1617,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .dealer-print-document[data-printing="true"] { page: dealerDocument; display: block !important; position: absolute; top: 0; left: 0; width: 186mm; padding: 0; border: 0; color: #111; background: #fff; }
     .laundry-intake-ticket[data-printing="true"], .laundry-intake-ticket[data-printing="true"] * { visibility: visible !important; }
     .laundry-intake-ticket[data-printing="true"] { display: block !important; position: fixed; top: 0; left: 0; width: 100mm; box-sizing: border-box; padding: 0; color: #111; background: #fff; }
-    .laundry-intake-ticket[data-printing="true"][data-receipt-mode="thermal"] { width: 76mm; }
+    .laundry-intake-ticket[data-printing="true"][data-receipt-mode="thermal"] { width: var(--printer-thermal-width, 76mm); }
     .laundry-intake-ticket[data-printing="true"][data-receipt-mode="mobile"] { width: 82mm; }
     .waybill-print-document[data-printing="true"] { page: waybillDocument; width: 277mm; }
     .spk-document-banner { margin-bottom: 8mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
