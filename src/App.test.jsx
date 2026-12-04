@@ -1925,7 +1925,8 @@ test('keeps bookkeeping visible after saving a note with a server date timestamp
 });
 
 test('routes a restaurant digital order through cashier, kitchen, waiter, payment, and WhatsApp receipt', async () => {
-  const fetchMock = vi.fn(async (url) => {
+  let createdRestaurantOrder;
+  const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/auth/session') return { ok: false, status: 401, json: async () => ({}) };
     if (url === '/api/auth/verify-otp') {
       return {
@@ -1941,7 +1942,7 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
         json: async () => ({
           user: { id: 'restaurant-owner', name: 'Rani Cafe', email: 'rani@cafe.test', role: 'OWNER' },
           business: {
-            id: 'restaurant-company',
+            id: '11111111-1111-4111-8111-111111111111',
             name: 'Kafe Rani',
             slug: 'kafe-rani',
             workspaceUrl: 'https://kafe-rani.kelolausaha.store',
@@ -1950,6 +1951,35 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
           },
         }),
       };
+    }
+    if (url === '/api/operations/orders' && options.method === 'POST') {
+      const request = JSON.parse(options.body);
+      createdRestaurantOrder = {
+        id: '33333333-3333-4333-8333-333333333333',
+        orderNumber: 'RES-20261204-ABC123',
+        status: 'awaiting_cashier',
+        paymentStatus: 'unpaid',
+        paymentTiming: request.paymentTiming,
+        customerName: request.customerName,
+        customerPhone: request.customerPhone,
+        total: 28000,
+        details: request.details,
+        items: [{ productId: 'nasi-goreng', name: 'Nasi goreng spesial', unit: 'porsi', quantity: 1, unitPrice: 28000, total: 28000 }],
+        createdAt: '2026-12-04T04:30:00.000Z',
+      };
+      return { ok: true, json: async () => ({ order: createdRestaurantOrder }) };
+    }
+    if (url === '/api/operations/restaurant/orders') {
+      return { ok: true, json: async () => ({ orders: createdRestaurantOrder ? [createdRestaurantOrder] : [] }) };
+    }
+    if (url.endsWith('/status') && options.method === 'PATCH') {
+      const status = JSON.parse(options.body).status;
+      createdRestaurantOrder = { ...createdRestaurantOrder, status };
+      return { ok: true, json: async () => ({ order: { id: createdRestaurantOrder.id, status } }) };
+    }
+    if (url.endsWith('/payments') && options.method === 'POST') {
+      createdRestaurantOrder = { ...createdRestaurantOrder, paymentStatus: 'paid' };
+      return { ok: true, json: async () => ({ order: { id: createdRestaurantOrder.id, paymentStatus: 'paid' } }) };
     }
     return { ok: true, json: async () => ({}) };
   });
@@ -2013,15 +2043,20 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByLabelText('Catatan khusus (opsional)'), { target: { value: 'Tanpa bawang' } });
   fireEvent.click(screen.getByRole('button', { name: /Kirim pesanan ke kasir/i }));
 
-  expect(screen.getByText('Budi Santoso · Meja 05')).toBeDefined();
+  expect(await screen.findByText('Budi Santoso · Meja 05')).toBeDefined();
   expect(screen.getByText('Tanpa bawang')).toBeDefined();
   expect(screen.getByText('MENUNGGU APPROVAL KASIR')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: /Setujui & kirim ke dapur/i }));
+  await screen.findByRole('button', { name: /Dapur: tandai siap/i });
   fireEvent.click(screen.getByRole('button', { name: /Dapur: tandai siap/i }));
+  await screen.findByRole('button', { name: /Waiter: tandai diantar/i });
   fireEvent.click(screen.getByRole('button', { name: /Waiter: tandai diantar/i }));
+  await screen.findByRole('button', { name: /Konfirmasi pembayaran lunas/i });
+  await waitFor(() => expect(screen.getByRole('button', { name: /Konfirmasi pembayaran lunas/i }).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: /Konfirmasi pembayaran lunas/i }));
-  expect(screen.getByText('SELESAI')).toBeDefined();
-  expect(screen.getByText('LUNAS')).toBeDefined();
+  await waitFor(() => expect(createdRestaurantOrder.paymentStatus).toBe('paid'));
+  expect(await screen.findByText('SELESAI')).toBeDefined();
+  expect(await screen.findByText('LUNAS')).toBeDefined();
 
   fireEvent.click(screen.getByRole('button', { name: 'Nota Restoran' }));
   expect(screen.getByRole('button', { name: /Kirim nota asli via WhatsApp/i })).toBeDefined();
@@ -2030,7 +2065,7 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByRole('combobox', { name: 'Koneksi printer' }), { target: { value: 'bluetooth' } });
   fireEvent.change(screen.getByRole('combobox', { name: 'Lebar struk thermal' }), { target: { value: '58' } });
   expect(screen.getByText('Set Up Printer Bluetooth')).toBeDefined();
-  expect(JSON.parse(localStorage.getItem('ku:printer-setup:restaurant-company'))).toEqual({
+  expect(JSON.parse(localStorage.getItem('ku:printer-setup:11111111-1111-4111-8111-111111111111'))).toEqual({
     connection: 'bluetooth',
     paperWidth: '58',
   });
@@ -2052,6 +2087,16 @@ test('opens a table QR as a public menu and stores the order with its automatic 
   expect(screen.getByText('05')).toBeDefined();
   expect(screen.queryByLabelText('Nomor meja')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tambah Nasi goreng spesial' }));
+  expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Tambah jumlah Nasi goreng spesial' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tambah jumlah Nasi goreng spesial' }));
+  expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('3');
+  fireEvent.click(screen.getByRole('button', { name: 'Kurangi Nasi goreng spesial' }));
+  expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('2');
+  fireEvent.click(screen.getByRole('button', { name: 'Hapus Nasi goreng spesial dari pesanan' }));
+  expect(screen.queryByLabelText('Jumlah Nasi goreng spesial')).toBeNull();
+  expect(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Tambah Es teh manis' }));
   fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Budi Santoso' } });
   fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Catatan khusus (opsional)'), { target: { value: 'Saus dipisah' } });
@@ -2063,6 +2108,7 @@ test('opens a table QR as a public menu and stores the order with its automatic 
   expect(orders[0].customer).toBe('Budi Santoso');
   expect(orders[0].specialNotes).toBe('Saus dipisah');
   expect(orders[0].paymentStatus).toBe('BELUM LUNAS');
+  expect(orders[0].items).toMatchObject([{ id: 'drink-menu', quantity: 1 }]);
 });
 
 test('loads the workspace menu catalog and uploaded product images on the public QR menu', async () => {
@@ -2091,6 +2137,67 @@ test('loads the workspace menu catalog and uploaded product images on the public
   expect(await screen.findByText('Kafe Sentosa')).toBeDefined();
   expect(screen.getByAltText('Kopi Susu Gula Aren').getAttribute('src')).toBe(`/uploads/${companyId}/kopi.jpg`);
   expect(screen.queryByAltText('Nasi goreng spesial')).toBeNull();
+});
+
+test('sends a public QR menu order to the cashier API and keeps the cart when the API fails', async () => {
+  const companyId = '11111111-1111-4111-8111-111111111111';
+  const productId = '33333333-3333-4333-8333-333333333333';
+  const sentOrders = [];
+  let failOrderRequest = false;
+  window.history.pushState({}, '', `/?menu=restaurant&workspace=${companyId}`);
+  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
+    const requestUrl = String(url);
+    if (requestUrl.includes(`/api/public/restaurant/${companyId}/menu`)) {
+      return {
+        ok: true,
+        json: async () => ({
+          company: { name: 'Kafe Sentosa' },
+          products: [{ id: productId, name: 'Kopi Susu', unit: 'gelas', price: 18000 }],
+        }),
+      };
+    }
+    if (requestUrl.includes(`/api/public/restaurant/${companyId}/orders`) && options.method === 'POST') {
+      sentOrders.push(JSON.parse(options.body));
+      if (failOrderRequest) {
+        return { ok: false, status: 503, json: async () => ({ message: 'Kasir tidak dapat dijangkau.' }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({ order: { id: '44444444-4444-4444-8444-444444444444', order_number: 'RES-20261204-ABC123' } }),
+      };
+    }
+    return { ok: false, status: 401, json: async () => ({ message: 'Silakan masuk.' }) };
+  }));
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Tambah Kopi Susu' }));
+  fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Ayu' } });
+  fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
+  fireEvent.change(screen.getByLabelText('Nomor meja'), { target: { value: '05' } });
+  fireEvent.click(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }));
+
+  expect(await screen.findByText(/RES-20261204-ABC123 berhasil dikirim ke kasir/)).toBeDefined();
+  expect(sentOrders).toEqual([{
+    customerName: 'Ayu',
+    customerPhone: '081234567890',
+    tableNumber: '05',
+    orderChannel: 'Menu QR',
+    paymentTiming: 'Bayar di kasir',
+    specialNotes: '',
+    items: [{ productId, quantity: 1 }],
+  }]);
+  expect(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }).disabled).toBe(true);
+
+  failOrderRequest = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Tambah Kopi Susu' }));
+  fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Ayu' } });
+  fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
+  fireEvent.change(screen.getByLabelText('Nomor meja'), { target: { value: '05' } });
+  fireEvent.click(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }));
+
+  expect(await screen.findByText(/Pesanan belum terkirim: Kasir tidak dapat dijangkau/)).toBeDefined();
+  expect(screen.getByLabelText('Jumlah Kopi Susu').textContent).toBe('1');
+  expect(sentOrders).toHaveLength(2);
 });
 
 test('opens the floating support form and sends the signed-in user email to support', async () => {

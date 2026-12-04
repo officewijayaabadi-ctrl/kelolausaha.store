@@ -687,6 +687,41 @@ function getDateAfterDays(days) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+function normalizeRestaurantOrder(order) {
+  const details = order.details && typeof order.details === 'object' ? order.details : {};
+  const statusLabels = {
+    awaiting_cashier: 'MENUNGGU APPROVAL KASIR',
+    in_kitchen: 'DIPROSES DAPUR',
+    ready: 'SIAP DIANTAR',
+    served: 'SELESAI',
+    completed: 'SELESAI',
+    cancelled: 'DIBATALKAN',
+  };
+  return {
+    id: order.id,
+    receiptNumber: order.orderNumber || order.order_number,
+    customer: order.customerName || order.customer_name || '',
+    whatsapp: order.customerPhone || order.customer_phone || '',
+    tableNumber: details.tableNumber || '',
+    specialNotes: details.specialNotes || '',
+    items: (Array.isArray(order.items) ? order.items : []).map((item) => ({
+      id: item.productId || item.id || item.name,
+      name: item.name,
+      unit: item.unit,
+      quantity: Number(item.quantity),
+      price: Number(item.unitPrice ?? item.price),
+    })),
+    total: Number(order.total) || 0,
+    paymentTiming: (order.paymentTiming || details.paymentTiming) === 'Bayar di awal'
+      ? 'Bayar di awal'
+      : 'Nanti di kasir',
+    paymentStatus: (order.paymentStatus || order.payment_status) === 'paid' ? 'LUNAS' : 'BELUM LUNAS',
+    orderStatus: statusLabels[order.status] || order.status || 'MENUNGGU APPROVAL KASIR',
+    status: order.status,
+    createdAt: order.createdAt || order.created_at || new Date().toISOString(),
+  };
+}
+
 function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
   const isWorkspaceCatalog = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceKey || '');
   const [cart, setCart] = useState([]);
@@ -700,6 +735,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
   const [specialNotes, setSpecialNotes] = useState('');
   const [paymentTiming, setPaymentTiming] = useState('Nanti di kasir');
   const [message, setMessage] = useState('');
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isWorkspaceCatalog) {
@@ -756,12 +792,52 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
         : cartItem)
       : [...current, { ...item, quantity: 1 }];
   });
+  const adjustItemQuantity = (itemId, change) => setCart((current) => current
+    .map((item) => item.id === itemId
+      ? { ...item, quantity: item.quantity + change }
+      : item)
+    .filter((item) => item.quantity > 0));
+  const removeItem = (itemId) => setCart((current) => current.filter((item) => item.id !== itemId));
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const submitOrder = (event) => {
+  const submitOrder = async (event) => {
     event.preventDefault();
+    if (orderSubmitting) return;
     if (!cart.length) {
       setMessage('Pilih minimal satu menu.');
+      return;
+    }
+    if (isWorkspaceCatalog) {
+      setOrderSubmitting(true);
+      setMessage('');
+      try {
+        const response = await fetch(`/api/public/restaurant/${encodeURIComponent(workspaceKey)}/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerName: customer.trim(),
+            customerPhone: phone.trim(),
+            tableNumber: table.trim(),
+            orderChannel: 'Menu QR',
+            paymentTiming: paymentTiming === 'Bayar di awal' ? 'Bayar di awal' : 'Bayar di kasir',
+            specialNotes: specialNotes.trim(),
+            items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dikirim ke kasir.');
+        if (typeof result.order?.order_number !== 'string') throw new Error('Nomor pesanan dari server tidak valid.');
+        setCart([]);
+        setCustomer('');
+        setPhone('');
+        setSpecialNotes('');
+        setPaymentTiming('Nanti di kasir');
+        setMessage(`Pesanan ${result.order.order_number} berhasil dikirim ke kasir.`);
+      } catch (error) {
+        setMessage(`Pesanan belum terkirim: ${error.message}`);
+      } finally {
+        setOrderSubmitting(false);
+      }
       return;
     }
     try {
@@ -819,7 +895,18 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
           </section>
           <form className="restaurant-public-form" onSubmit={submitOrder}>
             <h2>Pesanan Anda</h2>
-            {cart.map((item) => <div className="restaurant-public-cart-item" key={item.id}><span>{item.name} × {item.quantity}</span><strong>{rupiah(item.price * item.quantity)}</strong></div>)}
+            {cart.map((item) => <div className="restaurant-public-cart-item" key={item.id}>
+              <div className="restaurant-public-cart-info">
+                <span>{item.name}</span>
+                <div className="restaurant-public-cart-controls">
+                  <button aria-label={`Kurangi ${item.name}`} onClick={() => adjustItemQuantity(item.id, -1)} type="button">−</button>
+                  <output aria-label={`Jumlah ${item.name}`}>{item.quantity}</output>
+                  <button aria-label={`Tambah jumlah ${item.name}`} onClick={() => adjustItemQuantity(item.id, 1)} type="button">+</button>
+                  <button aria-label={`Hapus ${item.name} dari pesanan`} className="restaurant-public-cart-remove" onClick={() => removeItem(item.id)} type="button">Hapus</button>
+                </div>
+              </div>
+              <strong>{rupiah(item.price * item.quantity)}</strong>
+            </div>)}
             <label className="field"><span>Nama pemesan</span><input autoComplete="name" onChange={(event) => setCustomer(event.target.value)} required value={customer} /></label>
             <label className="field"><span>Nomor HP / WhatsApp</span><input autoComplete="tel" onChange={(event) => setPhone(event.target.value)} required type="tel" value={phone} /></label>
             <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang, level pedas sedang" rows="3" value={specialNotes} /></label>
@@ -828,7 +915,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
               : <label className="field"><span>Nomor meja</span><input onChange={(event) => setTable(event.target.value)} required value={table} /></label>}
             <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setPaymentTiming(event.target.value)} value={paymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
             <div className="restaurant-public-total"><span>Total</span><strong>{rupiah(total)}</strong></div>
-            <button className="button button-primary" disabled={!cart.length} type="submit">Kirim pesanan ke kasir <span>→</span></button>
+            <button className="button button-primary" disabled={!cart.length || orderSubmitting} type="submit">{orderSubmitting ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
             <small>Demo: pesanan akan masuk ke perangkat yang membuka workspace ini di browser yang sama.</small>
           </form>
         </div>
@@ -1635,6 +1722,7 @@ function App() {
   const [deliveryScheduleDrafts, setDeliveryScheduleDrafts] = useState({});
   const [scheduleSavingId, setScheduleSavingId] = useState('');
   const [restaurantOrders, setRestaurantOrders] = useState([]);
+  const [restaurantOrderBusyId, setRestaurantOrderBusyId] = useState('');
   const [restaurantOrderWorkspaceKey, setRestaurantOrderWorkspaceKey] = useState('KelolaUsaha.store');
   const [printerSettings, setPrinterSettings] = useState(defaultPrinterSettings);
   const [printerSetupError, setPrinterSetupError] = useState('');
@@ -2516,10 +2604,57 @@ function App() {
     }
   };
 
-  const submitRestaurantOrder = (event) => {
+  const submitRestaurantOrder = async (event) => {
     event.preventDefault();
     if (!cart.length) {
       setNotice('Pilih minimal satu menu sebelum mengirim pesanan.');
+      return;
+    }
+    if (isAuthenticated) {
+      const paymentTiming = orderPaymentTiming === 'Bayar di awal' ? 'Bayar di awal' : 'Bayar di kasir';
+      const details = {
+        tableNumber: posTableNumber.trim(),
+        orderChannel: 'Meja',
+        paymentTiming,
+        specialNotes: orderSpecialNotes.trim(),
+      };
+      setRestaurantOrderBusyId('new-order');
+      try {
+        const response = await fetch('/api/operations/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerName: posCustomer.trim(),
+            customerPhone: posWhatsApp.trim(),
+            items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
+            details,
+            paymentTiming,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dikirim ke kasir.');
+        if (!result.order) throw new Error('Data pesanan dari server tidak valid.');
+        const order = normalizeRestaurantOrder({
+          ...result.order,
+          customerName: posCustomer.trim(),
+          customerPhone: posWhatsApp.trim(),
+          details,
+        });
+        if (!order.id || !order.receiptNumber) throw new Error('Nomor pesanan dari server tidak valid.');
+        setRestaurantOrders((current) => [order, ...current.filter((item) => item.id !== order.id)]);
+        setCart([]);
+        setPosCustomer('');
+        setPosWhatsApp('');
+        setPosTableNumber('');
+        setOrderPaymentTiming('Nanti di kasir');
+        setOrderSpecialNotes('');
+        setNotice(`${order.receiptNumber} dikirim ke kasir. Silakan tunggu konfirmasi pesanan.`);
+        setActivePage('Pesanan');
+      } catch (error) {
+        setNotice(error.message);
+      } finally {
+        setRestaurantOrderBusyId('');
+      }
       return;
     }
     const dateCode = getToday().replaceAll('-', '');
@@ -2552,7 +2687,43 @@ function App() {
     setActivePage('Pesanan');
   };
 
-  const approveRestaurantOrder = (order) => {
+  const updatePersistedRestaurantOrder = async (order, status, orderStatus, successMessage) => {
+    setRestaurantOrderBusyId(order.id);
+    try {
+      const response = await fetch(`/api/operations/orders/${encodeURIComponent(order.id)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Status pesanan tidak dapat diperbarui.');
+      if (!result.order || result.order.id !== order.id) throw new Error('Data status pesanan dari server tidak valid.');
+      setRestaurantOrders((current) => current.map((item) => item.id === order.id
+        ? { ...item, status: result.order.status, orderStatus, updatedAt: result.order.updatedAt }
+        : item));
+      if (status === 'in_kitchen') {
+        setPosTransactions((current) => current.some((item) => item.receiptNumber === order.receiptNumber)
+          ? current
+          : [{ ...order, paymentMethod: 'Tunai / kasir', amountPaid: 0 }, ...current]);
+      }
+      setNotice(successMessage);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setRestaurantOrderBusyId('');
+    }
+  };
+
+  const approveRestaurantOrder = async (order) => {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
+      await updatePersistedRestaurantOrder(
+        order,
+        'in_kitchen',
+        'DIPROSES DAPUR',
+        `${order.receiptNumber} disetujui dan diteruskan ke dapur.`,
+      );
+      return;
+    }
     const updatedOrders = restaurantOrders.map((item) => item.receiptNumber === order.receiptNumber
       ? { ...item, orderStatus: 'DIPROSES DAPUR' }
       : item);
@@ -2567,7 +2738,25 @@ function App() {
     setNotice(`${order.receiptNumber} disetujui dan diteruskan ke dapur.`);
   };
 
-  const updateRestaurantOrderStatus = (receiptNumber, orderStatus) => {
+  const updateRestaurantOrderStatus = async (receiptNumber, orderStatus) => {
+    const order = restaurantOrders.find((item) => item.receiptNumber === receiptNumber);
+    const persistedStatus = {
+      'SIAP DIANTAR': 'ready',
+      SELESAI: 'served',
+    }[orderStatus];
+    if (order && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
+      if (!persistedStatus) {
+        setNotice('Status pesanan restoran tidak valid.');
+        return;
+      }
+      await updatePersistedRestaurantOrder(
+        order,
+        persistedStatus,
+        orderStatus,
+        `${receiptNumber}: status diperbarui menjadi ${orderStatus.toLowerCase()}.`,
+      );
+      return;
+    }
     const updatedOrders = restaurantOrders.map((order) => order.receiptNumber === receiptNumber
       ? { ...order, orderStatus }
       : order);
@@ -2575,7 +2764,33 @@ function App() {
     setNotice(`${receiptNumber}: status diperbarui menjadi ${orderStatus.toLowerCase()}.`);
   };
 
-  const markRestaurantOrderPaid = (receiptNumber) => {
+  const markRestaurantOrderPaid = async (receiptNumber) => {
+    const order = restaurantOrders.find((item) => item.receiptNumber === receiptNumber);
+    if (order && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
+      setRestaurantOrderBusyId(order.id);
+      try {
+        const response = await fetch(`/api/operations/orders/${encodeURIComponent(order.id)}/payments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount: order.total, method: 'Tunai' }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pembayaran pesanan tidak dapat disimpan.');
+        if (result.order?.paymentStatus !== 'paid') throw new Error('Status pembayaran dari server tidak valid.');
+        setRestaurantOrders((current) => current.map((item) => item.id === order.id
+          ? { ...item, paymentStatus: 'LUNAS' }
+          : item));
+        setPosTransactions((current) => current.map((transaction) => transaction.receiptNumber === receiptNumber
+          ? { ...transaction, amountPaid: transaction.total, paymentStatus: 'LUNAS' }
+          : transaction));
+        setNotice(`${receiptNumber} telah dikonfirmasi lunas.`);
+      } catch (error) {
+        setNotice(error.message);
+      } finally {
+        setRestaurantOrderBusyId('');
+      }
+      return;
+    }
     const updatedOrders = restaurantOrders.map((order) => order.receiptNumber === receiptNumber
       ? { ...order, paymentStatus: 'LUNAS' }
       : order);
@@ -4912,6 +5127,44 @@ function App() {
   }, [activeUser.id, isAuthenticated, needsBusinessSetup]);
 
   useEffect(() => {
+    if (!isAuthenticated || needsBusinessSetup || businessType !== 'restaurant' || activePage !== 'Pesanan') {
+      return undefined;
+    }
+    let cancelled = false;
+    let requestPending = false;
+    const loadRestaurantOrders = async () => {
+      if (requestPending) return;
+      requestPending = true;
+      try {
+        const response = await fetch('/api/operations/restaurant/orders');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Antrean pesanan tidak dapat dimuat.');
+        if (!Array.isArray(result.orders)) throw new Error('Data antrean pesanan dari server tidak valid.');
+        const serverOrders = result.orders.map(normalizeRestaurantOrder);
+        if (!cancelled) {
+          setRestaurantOrders((current) => {
+            const localOrders = current.filter((order) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || ''));
+            return [
+              ...serverOrders,
+              ...localOrders.filter((order) => !serverOrders.some((serverOrder) => serverOrder.receiptNumber === order.receiptNumber)),
+            ];
+          });
+        }
+      } catch (error) {
+        if (!cancelled) setNotice(`Antrean pesanan gagal diperbarui: ${error.message}`);
+      } finally {
+        requestPending = false;
+      }
+    };
+    loadRestaurantOrders();
+    const intervalId = window.setInterval(loadRestaurantOrders, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [activePage, businessType, isAuthenticated, needsBusinessSetup]);
+
+  useEffect(() => {
     const canManageBranches = activeUser.permissions.includes('branchManage');
     const canLoadUnits = workspaceModules.includes('vehicles')
       && (activeUser.permissions.includes('unitManage')
@@ -6346,8 +6599,8 @@ function App() {
                   <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setOrderSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang" rows="3" value={orderSpecialNotes} /></label>
                 </div>
                 <div className="pos-total-row"><span>Total pesanan</span><strong>{rupiah(cartTotal)}</strong></div>
-                <button className="button button-primary pos-submit" disabled={!cart.length} type="submit">Kirim pesanan ke kasir <span>→</span></button>
-                <small className="pos-demo-note">Pembayaran dikonfirmasi oleh kasir. Pesanan demo tersimpan sementara di sesi ini.</small>
+                <button className="button button-primary pos-submit" disabled={!cart.length || restaurantOrderBusyId === 'new-order'} type="submit">{restaurantOrderBusyId === 'new-order' ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
+                <small className="pos-demo-note">{isAuthenticated ? 'Pesanan tersimpan di workspace dan akan muncul pada antrean kasir.' : 'Pembayaran dikonfirmasi oleh kasir. Pesanan demo tersimpan sementara di sesi ini.'}</small>
               </form>
             </div>
           </section>
@@ -6364,10 +6617,10 @@ function App() {
                 <div className="restaurant-order-items">{order.items.map((item) => <span key={item.id}>{item.name} × {item.quantity}</span>)}</div>
                 {order.specialNotes && <p className="restaurant-order-note"><strong>Catatan khusus:</strong> {order.specialNotes}</p>}
                 <div className="restaurant-order-footer"><span>{order.paymentTiming} · <strong>{rupiah(order.total)}</strong></span><div className="restaurant-order-actions">
-                  {order.orderStatus === 'MENUNGGU APPROVAL KASIR' && <button className="button button-primary" onClick={() => approveRestaurantOrder(order)} type="button">Setujui &amp; kirim ke dapur</button>}
-                  {order.orderStatus === 'DIPROSES DAPUR' && <button className="button button-primary" onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SIAP DIANTAR')} type="button">Dapur: tandai siap</button>}
-                  {order.orderStatus === 'SIAP DIANTAR' && <button className="button button-primary" onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SELESAI')} type="button">Waiter: tandai diantar</button>}
-                  {order.paymentStatus !== 'LUNAS' && <button className="button button-quiet" onClick={() => markRestaurantOrderPaid(order.receiptNumber)} type="button">Konfirmasi pembayaran lunas</button>}
+                  {order.orderStatus === 'MENUNGGU APPROVAL KASIR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => approveRestaurantOrder(order)} type="button">Setujui &amp; kirim ke dapur</button>}
+                  {order.orderStatus === 'DIPROSES DAPUR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SIAP DIANTAR')} type="button">Dapur: tandai siap</button>}
+                  {order.orderStatus === 'SIAP DIANTAR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SELESAI')} type="button">Waiter: tandai diantar</button>}
+                  {order.paymentStatus !== 'LUNAS' && <button className="button button-quiet" disabled={restaurantOrderBusyId === order.id} onClick={() => markRestaurantOrderPaid(order.receiptNumber)} type="button">Konfirmasi pembayaran lunas</button>}
                 </div></div>
               </article>)}
               {!restaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>Pesanan dari Menu Digital akan muncul di antrean ini.</p><button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">Input pesanan <span>→</span></button></section>}

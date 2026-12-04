@@ -1035,6 +1035,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .restaurant-public-form .field { display: grid; gap: 6px; color: #626d77; font-size: 10px; }
 .restaurant-public-form .field input, .restaurant-public-form .field select { min-height: 38px; padding: 0 10px; border: 1px solid #e6e9eb; border-radius: 6px; color: #38424c; background: #fff; font: inherit; }
 .restaurant-public-cart-item, .restaurant-public-total { display: flex; justify-content: space-between; gap: 12px; color: #63707a; font-size: 10px; }
+.restaurant-public-cart-item { align-items: center; padding: 8px 0; border-bottom: 1px solid #f1eeee; }
+.restaurant-public-cart-info { display: grid; min-width: 0; gap: 7px; }
+.restaurant-public-cart-controls { display: flex; align-items: center; gap: 5px; }
+.restaurant-public-cart-controls button { min-width: 27px; height: 27px; padding: 0 7px; border: 1px solid #eadbd9; border-radius: 6px; color: #8d4241; background: #fff; cursor: pointer; }
+.restaurant-public-cart-controls output { min-width: 20px; color: #38424c; font-weight: 700; text-align: center; }
+.restaurant-public-cart-controls .restaurant-public-cart-remove { margin-left: 3px; border-color: transparent; color: #a33e3e; background: #fff4f3; font-size: 9px; }
+.restaurant-public-cart-item > strong { color: #38424c; white-space: nowrap; }
 .restaurant-public-total { padding-top: 12px; border-top: 1px solid #eff0f0; }
 .restaurant-public-total strong { color: #a33e3e; font-size: 14px; }
 .restaurant-public-form .button { width: 100%; justify-content: space-between; }

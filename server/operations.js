@@ -643,6 +643,33 @@ export function createOperationsRouter({
     }
   });
 
+  router.get('/restaurant/orders', authenticate, requireTenant, requireActiveTenant, requireRole(...staffRoles), async (req, res, next) => {
+    if (req.user.business_type !== 'restaurant') {
+      return res.status(404).json({ message: 'Antrean pesanan restoran tidak ditemukan.' });
+    }
+    try {
+      const orders = await pool.query(
+        `SELECT o.id, o.order_number AS "orderNumber", o.status,
+                o.payment_status AS "paymentStatus", o.payment_timing AS "paymentTiming",
+                o.customer_name AS "customerName", o.customer_phone AS "customerPhone",
+                o.total, o.details, o.created_at AS "createdAt",
+                COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                  'productId', i.product_id, 'name', i.item_name, 'unit', i.unit,
+                  'quantity', i.quantity, 'unitPrice', i.unit_price, 'total', i.line_total
+                ) ORDER BY i.id) FROM business_order_items i
+                  WHERE i.company_id = o.company_id AND i.order_id = o.id), '[]'::jsonb) AS items
+         FROM business_orders o
+         WHERE o.company_id = $1 AND o.business_type = 'restaurant'
+           AND ($2::uuid IS NULL OR o.branch_id = $2)
+         ORDER BY o.created_at DESC LIMIT 200`,
+        [req.user.company_id, operationalBranchScope(req)],
+      );
+      res.json({ orders: orders.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/products', authenticate, requireTenant, requireActiveTenant, requireRole(...managerRoles), async (req, res, next) => {
     try {
       const product = normalizeProduct(req.body, req.user.company_id);

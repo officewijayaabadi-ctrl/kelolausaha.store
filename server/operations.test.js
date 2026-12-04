@@ -83,8 +83,25 @@ async function startApi({
   };
   const pool = {
     connect: vi.fn(async () => client),
-    query: vi.fn(async (sql) => (sql.includes('WITH paid AS')
+    query: vi.fn(async (sql) => (sql.includes("o.business_type = 'restaurant'")
       ? {
+        rowCount: 1,
+        rows: [{
+          id: '77777777-7777-4777-8777-777777777777',
+          orderNumber: 'RES-20261204-ABC123',
+          status: 'awaiting_cashier',
+          paymentStatus: 'unpaid',
+          paymentTiming: 'Bayar di kasir',
+          customerName: 'Ayu',
+          customerPhone: '081234567890',
+          total: 18000,
+          details: { tableNumber: '05', orderChannel: 'Menu QR' },
+          createdAt: '2026-12-04T04:30:00.000Z',
+          items: [{ productId: '66666666-6666-4666-8666-666666666666', name: 'Kopi Susu', unit: 'gelas', quantity: 1, unitPrice: 18000, total: 18000 }],
+        }],
+      }
+      : sql.includes('WITH paid AS')
+        ? {
         rowCount: 1,
         rows: [{
           ordersToday: 0,
@@ -96,7 +113,7 @@ async function startApi({
           lowStockProducts: 0,
         }],
       }
-      : { rowCount: 0, rows: [] })),
+        : { rowCount: 0, rows: [] })),
   };
   const passthrough = (_req, _res, next) => next();
   const authenticate = (req, _res, next) => {
@@ -157,6 +174,24 @@ afterEach(async () => {
   if (!server) return;
   await new Promise((resolve) => server.close(resolve));
   server = undefined;
+});
+
+test('serves persisted restaurant orders to the cashier within the active branch scope', async () => {
+  const { baseUrl, pool } = await startApi({ role: 'KASIR', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/restaurant/orders`);
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.orders).toMatchObject([{
+    orderNumber: 'RES-20261204-ABC123',
+    customerName: 'Ayu',
+    details: { tableNumber: '05' },
+    items: [{ name: 'Kopi Susu', quantity: 1 }],
+  }]);
+  expect(pool.query).toHaveBeenCalledWith(
+    expect.stringContaining("o.business_type = 'restaurant'"),
+    ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+  );
 });
 
 test('stores a workspace-owned product image URL and rejects images from another workspace', async () => {
