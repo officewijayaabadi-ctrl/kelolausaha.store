@@ -13,7 +13,7 @@ async function startApi({
 }) {
   const orderId = '33333333-3333-4333-8333-333333333333';
   const client = {
-    query: vi.fn(async (sql) => {
+    query: vi.fn(async (sql, parameters) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
         return { rowCount: 0, rows: [] };
       }
@@ -49,6 +49,19 @@ async function startApi({
         return {
           rowCount: 1,
           rows: [{ id: orderId, orderNumber: 'LDR-0001', total: 17500, paymentStatus: 'paid' }],
+        };
+      }
+      if (sql.includes('INSERT INTO business_products')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            name: 'Kopi Susu',
+            unit: 'gelas',
+            sellingPrice: 18000,
+            stock: 0,
+            imageUrl: parameters[11],
+          }],
         };
       }
       if (sql.includes('SET status = $1')) {
@@ -144,6 +157,42 @@ afterEach(async () => {
   if (!server) return;
   await new Promise((resolve) => server.close(resolve));
   server = undefined;
+});
+
+test('stores a workspace-owned product image URL and rejects images from another workspace', async () => {
+  const { baseUrl, client } = await startApi({ role: 'ADMIN' });
+  const response = await fetch(`${baseUrl}/api/operations/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Kopi Susu',
+      unit: 'gelas',
+      costPrice: 0,
+      sellingPrice: 18000,
+      imageUrl: '/uploads/11111111-1111-4111-8111-111111111111/menu.jpg',
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(result.product.imageUrl).toContain('/uploads/11111111-1111-4111-8111-111111111111/');
+  expect(client.query).toHaveBeenCalledWith(
+    expect.stringContaining('image_url, details'),
+    expect.arrayContaining(['/uploads/11111111-1111-4111-8111-111111111111/menu.jpg']),
+  );
+
+  const rejectedResponse = await fetch(`${baseUrl}/api/operations/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Produk Workspace Lain',
+      unit: 'pcs',
+      costPrice: 0,
+      sellingPrice: 1000,
+      imageUrl: '/uploads/99999999-9999-4999-8999-999999999999/other.jpg',
+    }),
+  });
+  expect(rejectedResponse.status).toBe(400);
 });
 
 test('rejects deferred laundry payment until the order is ready for pickup', async () => {

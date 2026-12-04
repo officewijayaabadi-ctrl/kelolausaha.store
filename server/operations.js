@@ -85,10 +85,11 @@ function normalizeLaundryClothingItems(items) {
   });
 }
 
-function normalizeProduct(body) {
+function normalizeProduct(body, companyId) {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const unit = typeof body.unit === 'string' ? body.unit.trim() : '';
   const sku = typeof body.sku === 'string' ? body.sku.trim() : '';
+  const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
   const itemType = body.itemType === 'service' ? 'service' : 'product';
   const costPrice = Number(body.costPrice);
   const sellingPrice = Number(body.sellingPrice);
@@ -96,6 +97,8 @@ function normalizeProduct(body) {
   const minimumStock = Number(body.minimumStock ?? 0);
   if (!name || name.length > 160 || !unit || unit.length > 30
     || sku.length > 80
+    || (body.imageUrl !== undefined && body.imageUrl !== null && typeof body.imageUrl !== 'string')
+    || (imageUrl && !new RegExp(`^/uploads/${companyId}/[A-Za-z0-9-]+\\.(png|jpg|webp)$`).test(imageUrl))
     || !Number.isSafeInteger(costPrice) || costPrice < 0
     || !Number.isSafeInteger(sellingPrice) || sellingPrice < 0
     || !Number.isFinite(stock) || stock < 0
@@ -113,6 +116,7 @@ function normalizeProduct(body) {
     stock,
     minimumStock,
     stockTracked: itemType === 'product' && body.stockTracked !== false,
+    imageUrl: imageUrl || null,
     details: body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {},
   };
 }
@@ -564,7 +568,7 @@ export function createOperationsRouter({
           `SELECT id, name, sku, category, unit, item_type AS "itemType",
                   cost_price AS "costPrice", selling_price AS "sellingPrice",
                   stock, minimum_stock AS "minimumStock", stock_tracked AS "stockTracked",
-                  active, details, updated_at AS "updatedAt"
+                  image_url AS "imageUrl", active, details, updated_at AS "updatedAt"
            FROM business_products WHERE company_id = $1 AND active = true
            ORDER BY name LIMIT 500`,
           [companyId],
@@ -641,20 +645,20 @@ export function createOperationsRouter({
 
   router.post('/products', authenticate, requireTenant, requireActiveTenant, requireRole(...managerRoles), async (req, res, next) => {
     try {
-      const product = normalizeProduct(req.body);
+      const product = normalizeProduct(req.body, req.user.company_id);
       const result = await withTransaction(pool, async (client) => {
         const inserted = await client.query(
           `INSERT INTO business_products
              (company_id, name, sku, category, unit, item_type, cost_price,
-              selling_price, stock, minimum_stock, stock_tracked, details)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+              selling_price, stock, minimum_stock, stock_tracked, image_url, details)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
            RETURNING id, name, sku, category, unit, item_type AS "itemType",
                      cost_price AS "costPrice", selling_price AS "sellingPrice",
                      stock, minimum_stock AS "minimumStock", stock_tracked AS "stockTracked",
-                     active, details`,
+                     image_url AS "imageUrl", active, details`,
           [req.user.company_id, product.name, product.sku, product.category, product.unit,
             product.itemType, product.costPrice, product.sellingPrice, product.stock,
-            product.minimumStock, product.stockTracked, JSON.stringify(product.details)],
+            product.minimumStock, product.stockTracked, product.imageUrl, JSON.stringify(product.details)],
         );
         if (product.stock > 0 && product.stockTracked) {
           await client.query(
@@ -1095,12 +1099,13 @@ export function createPublicOperationsRouter({ pool }) {
         return res.status(410).json({ message: 'Menu sedang tidak tersedia.' });
       }
       const products = await pool.query(
-        `SELECT id, name, category, unit, selling_price AS price
+        `SELECT id, name, category, unit, selling_price AS price, image_url AS "imageUrl"
          FROM business_products
          WHERE company_id = $1 AND active = true
          ORDER BY category NULLS FIRST, name LIMIT 500`,
         [req.params.companyId],
       );
+      res.set('Cache-Control', 'no-store');
       res.json({
         company: { id: company.rows[0].id, name: company.rows[0].name, branchId: company.rows[0].branch_id },
         products: products.rows,

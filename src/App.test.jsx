@@ -2065,6 +2065,34 @@ test('opens a table QR as a public menu and stores the order with its automatic 
   expect(orders[0].paymentStatus).toBe('BELUM LUNAS');
 });
 
+test('loads the workspace menu catalog and uploaded product images on the public QR menu', async () => {
+  const companyId = '11111111-1111-4111-8111-111111111111';
+  window.history.pushState({}, '', `/?menu=restaurant&workspace=${companyId}`);
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (String(url).includes(`/api/public/restaurant/${companyId}/menu`)) {
+      return {
+        ok: true,
+        json: async () => ({
+          company: { name: 'Kafe Sentosa' },
+          products: [{
+            id: '33333333-3333-4333-8333-333333333333',
+            name: 'Kopi Susu Gula Aren',
+            unit: 'gelas',
+            price: 18000,
+            imageUrl: `/uploads/${companyId}/kopi.jpg`,
+          }],
+        }),
+      };
+    }
+    return { ok: false, status: 401, json: async () => ({ message: 'Silakan masuk.' }) };
+  }));
+  render(<App />);
+
+  expect(await screen.findByText('Kafe Sentosa')).toBeDefined();
+  expect(screen.getByAltText('Kopi Susu Gula Aren').getAttribute('src')).toBe(`/uploads/${companyId}/kopi.jpg`);
+  expect(screen.queryByAltText('Nasi goreng spesial')).toBeNull();
+});
+
 test('opens the floating support form and sends the signed-in user email to support', async () => {
   const ticket = {
     id: 'ticket-1',

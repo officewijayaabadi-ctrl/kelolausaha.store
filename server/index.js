@@ -1840,6 +1840,23 @@ app.post('/api/workspace/assets', authenticate, requirePermission('themeManage')
   }
 });
 
+app.post('/api/workspace/products/image', authenticate, requirePermission('priceManage'), requireRole('OWNER', 'SUPER ADMIN', 'HRD', 'ADMIN'), requireTenant, requireActiveTenant, upload.single('file'), async (req, res, next) => {
+  if (!req.file) return res.status(400).json({ message: 'Pilih gambar menu terlebih dahulu.' });
+  try {
+    const fileType = await fileTypeFromBuffer(req.file.buffer);
+    if (!fileType || !['png', 'jpg', 'webp'].includes(fileType.ext)) {
+      return res.status(400).json({ message: 'Format gambar tidak didukung. Gunakan PNG, JPG, atau WebP.' });
+    }
+    const companyDirectory = resolve(uploadDirectory, req.user.company_id);
+    await mkdir(companyDirectory, { recursive: true });
+    const filename = `${randomUUID()}.${fileType.ext}`;
+    await writeFile(resolve(companyDirectory, filename), req.file.buffer, { flag: 'wx' });
+    res.status(201).json({ url: `/uploads/${req.user.company_id}/${filename}` });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.use((error, req, res, next) => {
   if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: 'Ukuran file maksimal 2 MB.' });
   next(error);

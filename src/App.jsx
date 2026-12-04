@@ -688,13 +688,65 @@ function getDateAfterDays(days) {
 }
 
 function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
+  const isWorkspaceCatalog = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceKey || '');
   const [cart, setCart] = useState([]);
+  const [menuItems, setMenuItems] = useState(() => (isWorkspaceCatalog ? [] : priceCatalogs.restaurant));
+  const [menuBusinessName, setMenuBusinessName] = useState('KelolaUsaha.store');
+  const [menuLoading, setMenuLoading] = useState(isWorkspaceCatalog);
+  const [menuError, setMenuError] = useState('');
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
   const [table, setTable] = useState(tableNumber || '');
   const [specialNotes, setSpecialNotes] = useState('');
   const [paymentTiming, setPaymentTiming] = useState('Nanti di kasir');
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!isWorkspaceCatalog) {
+      setMenuItems(priceCatalogs.restaurant);
+      setMenuLoading(false);
+      setMenuError('');
+      return undefined;
+    }
+    let cancelled = false;
+    const loadMenu = async () => {
+      setMenuLoading(true);
+      try {
+        const response = await fetch(`/api/public/restaurant/${encodeURIComponent(workspaceKey)}/menu`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Katalog menu tidak dapat dimuat.');
+        if (!result.company || typeof result.company.name !== 'string' || !Array.isArray(result.products)) {
+          throw new Error('Data katalog menu dari server tidak valid.');
+        }
+        const products = result.products.map((product) => {
+          const price = Number(product.price);
+          if (typeof product.name !== 'string' || typeof product.unit !== 'string' || !Number.isFinite(price)) {
+            throw new Error('Data produk pada katalog menu tidak valid.');
+          }
+          return {
+            id: product.id,
+            name: product.name,
+            unit: product.unit,
+            price,
+            imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
+          };
+        });
+        if (!cancelled) {
+          setMenuItems(products);
+          setMenuBusinessName(result.company.name);
+          setMenuError('');
+        }
+      } catch (error) {
+        if (!cancelled) setMenuError(error.message);
+      } finally {
+        if (!cancelled) setMenuLoading(false);
+      }
+    };
+    loadMenu();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceKey, isWorkspaceCatalog]);
 
   const addItem = (item) => setCart((current) => {
     const existing = current.find((cartItem) => cartItem.id === item.id);
@@ -748,19 +800,22 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
 
   return (
     <main className="restaurant-public-menu">
-      <header><img src="/kelolausaha-mark.svg" alt="" /><span><strong>Menu Digital</strong><small>KelolaUsaha.store</small></span></header>
+      <header><img src="/kelolausaha-mark.svg" alt="" /><span><strong>Menu Digital</strong><small>{menuBusinessName}</small></span></header>
       <section className="restaurant-public-content">
         <div className="restaurant-public-heading"><span>MENU RESTORAN / KAFE</span><h1>Pesan dari meja Anda</h1><p>Pilih menu, isi data pemesan, lalu kirim ke kasir.</p></div>
         {message && <div className="notice" role="status">{message}</div>}
+        {menuError && <div className="notice" role="alert">{menuError}</div>}
         <div className="restaurant-public-layout">
           <section className="restaurant-public-products">
-            {priceCatalogs.restaurant.map((item) => <article key={item.id}>
-              <img alt={item.name} src={item.imageUrl} />
+            {menuLoading && <p className="restaurant-public-empty">Memuat katalog menu…</p>}
+            {!menuLoading && menuItems.map((item) => <article key={item.id}>
+              <img alt={item.name} src={getRestaurantMenuImage(item)} />
               <div className="restaurant-public-product-info">
                 <div><h2>{item.name}</h2><p><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p></div>
                 <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button">＋</button>
               </div>
             </article>)}
+            {!menuLoading && !menuError && !menuItems.length && <p className="restaurant-public-empty">Menu belum tersedia. Silakan hubungi usaha ini.</p>}
           </section>
           <form className="restaurant-public-form" onSubmit={submitOrder}>
             <h2>Pesanan Anda</h2>
@@ -1550,7 +1605,10 @@ function App() {
     stock: '0',
     minimumStock: '0',
     stockTracked: false,
+    imageFile: null,
+    imagePreview: '',
   });
+  const [priceSaving, setPriceSaving] = useState(false);
   const [cart, setCart] = useState([]);
   const [selectedLaundryPackageId, setSelectedLaundryPackageId] = useState('');
   const [laundryPackageQuantity, setLaundryPackageQuantity] = useState('1');
@@ -2047,6 +2105,8 @@ function App() {
 
   const addPriceItem = async (event) => {
     event.preventDefault();
+    if (priceSaving) return;
+    const formElement = event.currentTarget;
     const newItem = {
       id: `price-${Date.now()}`,
       name: priceDraft.name.trim(),
@@ -2063,8 +2123,20 @@ function App() {
       setNotice('Lengkapi nama, satuan, harga, dan nilai stok dengan benar.');
       return;
     }
-    if (isAuthenticated) {
-      try {
+    setPriceSaving(true);
+    try {
+      let imageUrl = priceDraft.imagePreview;
+      if (isAuthenticated && priceDraft.imageFile) {
+        const imageForm = new FormData();
+        imageForm.append('file', priceDraft.imageFile);
+        const imageResponse = await fetch('/api/workspace/products/image', { method: 'POST', body: imageForm });
+        const imageResult = await imageResponse.json();
+        if (!imageResponse.ok) throw new Error(imageResult.message || 'Gambar menu tidak dapat diunggah.');
+        if (typeof imageResult.url !== 'string') throw new Error('Alamat gambar menu dari server tidak valid.');
+        imageUrl = imageResult.url;
+      }
+      newItem.imageUrl = imageUrl;
+      if (isAuthenticated) {
         const response = await fetch('/api/operations/products', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2077,20 +2149,51 @@ function App() {
             minimumStock: newItem.minimumStock,
             stockTracked: newItem.stockTracked,
             itemType: newItem.stockTracked ? 'product' : 'service',
+            imageUrl,
           }),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'Produk tidak dapat disimpan.');
+        if (!result.product || typeof result.product.id !== 'string') throw new Error('Data produk dari server tidak valid.');
         newItem.id = result.product.id;
         newItem.stock = Number(result.product.stock) || 0;
-      } catch (error) {
-        setNotice(error.message);
-        return;
       }
+    } catch (error) {
+      setNotice(error.message);
+      return;
+    } finally {
+      setPriceSaving(false);
     }
     setPriceItems((current) => [...current, newItem]);
-    setPriceDraft({ name: '', unit: '', price: '', stock: '0', minimumStock: '0', stockTracked: false });
+    setPriceDraft({ name: '', unit: '', price: '', stock: '0', minimumStock: '0', stockTracked: false, imageFile: null, imagePreview: '' });
+    formElement.reset();
     setNotice(`${newItem.name} berhasil ditambahkan ke daftar harga.`);
+  };
+
+  const selectPriceImage = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      event.target.value = '';
+      setNotice('Ukuran gambar maksimal 2 MB.');
+      return;
+    }
+    if (file.type && !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      event.target.value = '';
+      setNotice('Format gambar tidak didukung. Gunakan PNG, JPG, atau WebP.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setNotice('Pratinjau gambar menu tidak dapat dibaca.');
+        return;
+      }
+      setPriceDraft((current) => ({ ...current, imageFile: file, imagePreview: reader.result }));
+      setNotice('');
+    };
+    reader.onerror = () => setNotice('Pratinjau gambar menu tidak dapat dibaca.');
+    reader.readAsDataURL(file);
   };
 
   const savePosTransaction = async (event) => {
@@ -4790,6 +4893,7 @@ function App() {
             name: product.name,
             unit: product.unit,
             price: Number(product.sellingPrice) || 0,
+            imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
             stock: Number(product.stock) || 0,
             minimumStock: Number(product.minimumStock) || 0,
             stockTracked: Boolean(product.stockTracked),
@@ -6519,12 +6623,19 @@ function App() {
               <label className="field"><span>Stok awal</span><input aria-label="Stok awal" min="0" onChange={(event) => setPriceDraft((current) => ({ ...current, stock: event.target.value }))} placeholder="0" type="number" value={priceDraft.stock} /></label>
               <label className="field"><span>Stok minimum</span><input aria-label="Stok minimum" min="0" onChange={(event) => setPriceDraft((current) => ({ ...current, minimumStock: event.target.value }))} placeholder="0" type="number" value={priceDraft.minimumStock} /></label>
               <label className="field"><span>Lacak stok</span><select aria-label="Lacak stok" onChange={(event) => setPriceDraft((current) => ({ ...current, stockTracked: event.target.value === 'true' }))} value={String(priceDraft.stockTracked)}><option value="false">Tidak</option><option value="true">Ya</option></select></label>
-              <button className="button button-primary" type="submit">Tambah harga <span>＋</span></button>
+              {businessType === 'restaurant' && (
+                <>
+                  <label className="field price-image-field"><span>Gambar menu</span><input accept="image/png,image/jpeg,image/webp" aria-label="Gambar menu" onChange={selectPriceImage} type="file" /><small>PNG, JPG, atau WebP · maksimal 2 MB</small></label>
+                  {priceDraft.imagePreview && <img className="price-image-preview" alt="Pratinjau gambar menu" src={priceDraft.imagePreview} />}
+                </>
+              )}
+              <button className="button button-primary" disabled={priceSaving} type="submit">{priceSaving ? 'Menyimpan…' : 'Tambah harga'} <span>＋</span></button>
             </form>
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>Produk &amp; jasa aktif</h2><p>{priceItems.length} item dalam katalog</p></div></div>
-              <div className="table-scroll"><table><thead><tr><th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
+              <div className="table-scroll"><table><thead><tr>{businessType === 'restaurant' && <th>GAMBAR</th>}<th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
                 {priceItems.map((item) => <tr key={item.id}>
+                  {businessType === 'restaurant' && <td><img className="price-item-thumbnail" alt={item.imageUrl ? `Gambar ${item.name}` : ''} src={getRestaurantMenuImage(item)} /></td>}
                   <td><strong>{item.name}</strong></td>
                   <td>{item.unit}</td>
                   <td className="amount">{rupiah(item.price)}</td>
@@ -6532,7 +6643,7 @@ function App() {
                   <td>{item.stockTracked ? Number(item.stockOut || 0).toLocaleString('id-ID') : '—'}</td>
                   <td><strong>{item.stockTracked ? Number(item.stock || 0).toLocaleString('id-ID') : 'Tidak dilacak'}</strong></td>
                 </tr>)}
-                {!priceItems.length && <tr><td colSpan="6">Belum ada produk atau jasa.</td></tr>}
+                {!priceItems.length && <tr><td colSpan={businessType === 'restaurant' ? '7' : '6'}>Belum ada produk atau jasa.</td></tr>}
               </tbody></table></div>
             </section>
             <p className="pos-demo-note">{isAuthenticated ? 'Produk dan stok dilacak serta tersimpan di database workspace.' : 'Katalog demo ini disimpan sementara di browser dan belum tersinkron ke database.'}</p>

@@ -952,6 +952,10 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .pos-empty { grid-column: 1 / -1; padding: 16px 10px; color: #89968e; font-size: 10px; line-height: 1.6; text-align: center; }
 .price-create-form { display: grid; grid-template-columns: 1.4fr .7fr 1fr auto; align-items: end; gap: 12px; margin-bottom: 17px; padding: 18px; border: 1px solid #e8edea; border-radius: 8px; background: #fff; }
 .price-create-form .button { min-height: 35px; white-space: nowrap; }
+.price-image-field input { max-width: 100%; font-size: 11px; }
+.price-image-field small { color: #89968e; font-size: 9px; }
+.price-image-preview { width: 76px; height: 58px; border: 1px solid #e8edea; border-radius: 6px; object-fit: cover; }
+.price-item-thumbnail { display: block; width: 52px; height: 40px; border-radius: 5px; object-fit: cover; background: #f3f5f3; }
 .receipt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); align-items: start; gap: 15px; }
 .pos-receipt { padding: 20px; border: 1px solid #e6ece8; border-radius: 9px; background: #fff; box-shadow: 0 2px 7px #1a33200b; }
 .receipt-heading { display: flex; justify-content: space-between; gap: 15px; padding-bottom: 14px; border-bottom: 1px dashed #dfe7e1; }
@@ -1021,6 +1025,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .restaurant-public-products { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); align-content: start; }
 .restaurant-public-products article { overflow: hidden; border: 1px solid #eee5e3; border-radius: 11px; background: #fff; box-shadow: 0 3px 12px #57372b0a; }
 .restaurant-public-products article > img { display: block; width: 100%; aspect-ratio: 1.45; object-fit: cover; background: #f7f2eb; }
+.restaurant-public-empty { grid-column: 1 / -1; padding: 18px; color: #7e8993; font-size: 12px; text-align: center; }
 .restaurant-public-product-info { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; }
 .restaurant-public-products h2, .restaurant-public-form h2 { color: #38424c; font-size: 13px; }
 .restaurant-public-products p { margin-top: 5px; color: #89919b; font-size: 10px; }
