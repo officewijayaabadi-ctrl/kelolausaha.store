@@ -242,57 +242,53 @@ export function createPosReceiptSvg(transaction, businessName, receiptSettings =
   return { svg: lines.join(''), width, height };
 }
 
+async function convertReceiptLogoToPng(blob) {
+  const imageUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const context = canvas.getContext('2d');
+        if (!context) {
+          reject(new Error('Browser tidak dapat mengonversi logo nota.'));
+          return;
+        }
+        const imageWidth = image.naturalWidth || image.width || 256;
+        const imageHeight = image.naturalHeight || image.height || 256;
+        const scale = Math.min(256 / imageWidth, 256 / imageHeight);
+        const width = imageWidth * scale;
+        const height = imageHeight * scale;
+        context.drawImage(image, (256 - width) / 2, (256 - height) / 2, width, height);
+        const dataUrl = canvas.toDataURL('image/png');
+        if (!dataUrl.startsWith('data:image/png;base64,')) {
+          reject(new Error('Logo nota tidak dapat dikonversi ke PNG.'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      image.onerror = () => reject(new Error('Logo nota tidak dapat dibaca.'));
+      image.src = imageUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
 async function embedReceiptLogo(receiptSettings) {
   const logoPath = String(receiptSettings.logoUrl || '').trim();
-  if (!logoPath.startsWith('/uploads/') || logoPath.includes('..')) return receiptSettings;
-  const response = await fetch(logoPath, { credentials: 'same-origin' });
+  const isUpload = logoPath.startsWith('/uploads/') && !logoPath.includes('..');
+  const isEmbeddedIcon = /^data:image\/(?:x-icon|vnd\.microsoft\.icon);base64,[a-z\d+/]+=*$/i.test(logoPath);
+  if (!isUpload && !isEmbeddedIcon) return receiptSettings;
+  const response = await fetch(logoPath, isUpload ? { credentials: 'same-origin' } : undefined);
   if (!response.ok) throw new Error(`Logo nota tidak dapat dimuat (HTTP ${response.status}).`);
   const blob = await response.blob();
-  if (!['image/png', 'image/jpeg', 'image/webp', 'image/x-icon'].includes(blob.type)) {
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon'].includes(blob.type)) {
     throw new Error('Format logo nota tidak didukung untuk berbagi.');
   }
-  if (blob.type === 'image/x-icon') {
-    const iconUrl = URL.createObjectURL(blob);
-    try {
-      const logoDataUrl = await new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => {
-          const canvas = document.createElement('canvas');
-          canvas.width = 64;
-          canvas.height = 64;
-          const context = canvas.getContext('2d');
-          if (!context) {
-            reject(new Error('Browser tidak dapat mengonversi logo nota.'));
-            return;
-          }
-          context.drawImage(image, 0, 0, 64, 64);
-          const dataUrl = canvas.toDataURL('image/png');
-          if (!dataUrl.startsWith('data:image/png;base64,')) {
-            reject(new Error('Logo nota tidak dapat dikonversi ke PNG.'));
-            return;
-          }
-          resolve(dataUrl);
-        };
-        image.onerror = () => reject(new Error('Logo nota tidak dapat dibaca.'));
-        image.src = iconUrl;
-      });
-      return { ...receiptSettings, logoUrl: logoDataUrl };
-    } finally {
-      URL.revokeObjectURL(iconUrl);
-    }
-  }
-  const logoDataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('Logo nota tidak dapat disiapkan.'));
-        return;
-      }
-      resolve(reader.result);
-    };
-    reader.onerror = () => reject(new Error('Logo nota tidak dapat dibaca.'));
-    reader.readAsDataURL(blob);
-  });
+  const logoDataUrl = await convertReceiptLogoToPng(blob);
   return { ...receiptSettings, logoUrl: logoDataUrl };
 }
 

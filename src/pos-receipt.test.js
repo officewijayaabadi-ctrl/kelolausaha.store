@@ -92,6 +92,10 @@ test('embeds the configured uploaded logo into the receipt image', async () => {
     configurable: true,
     value: vi.fn((callback) => callback(new Blob(['receipt'], { type: 'image/png' }))),
   });
+  Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
+    configurable: true,
+    value: vi.fn(() => 'data:image/png;base64,bG9nbw=='),
+  });
 
   await createPosReceiptPng({
     receiptNumber: 'LDR-20261204-0001',
@@ -106,7 +110,7 @@ test('embeds the configured uploaded logo into the receipt image', async () => {
   const svg = await new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.readAsText(TestUrl.createObjectURL.mock.calls[0][0]);
+    reader.readAsText(TestUrl.createObjectURL.mock.calls[1][0]);
   });
   expect(fetch).toHaveBeenCalledWith('/uploads/company/logo.png', { credentials: 'same-origin' });
   expect(svg).toContain('<image href="data:image/png;base64,bG9nbw=="');
@@ -130,6 +134,7 @@ test('converts an uploaded icon logo to PNG before embedding it in the receipt',
   });
   originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
   originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+  originalToDataURL = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toDataURL');
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     configurable: true,
     value: vi.fn(() => ({ drawImage: vi.fn() })),

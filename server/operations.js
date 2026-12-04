@@ -1023,7 +1023,11 @@ export function createPublicOperationsRouter({ pool }) {
                 o.details ->> 'dueAt' AS "dueAt",
                 o.payment_status AS "paymentStatus",
                 c.name AS "businessName",
-                COALESCE(c.theme_settings ->> 'logoUrl', '') AS "logoUrl",
+                COALESCE(
+                  NULLIF(c.theme_settings ->> 'logoUrl', ''),
+                  NULLIF(c.theme_settings ->> 'dashboardLogoUrl', ''),
+                  ''
+                ) AS "logoUrl",
                 COALESCE(c.theme_settings -> 'receiptSettings', '{}'::jsonb) AS "receiptSettings",
                 COALESCE((
                   SELECT jsonb_agg(jsonb_build_object(

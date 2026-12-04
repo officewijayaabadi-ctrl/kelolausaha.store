@@ -3915,7 +3915,7 @@ function App() {
   const receiptSettings = {
     ...defaultThemeSettings.receiptSettings,
     ...themeSettings.receiptSettings,
-    logoUrl: themeSettings.logoUrl,
+    logoUrl: workspaceLogoUrl,
   };
   const canManageTheme = activeUser.permissions.includes('themeManage');
   const activeReceiptAccent = receiptAccents.find(({ id }) => id === receiptSettings.accent) || receiptAccents[0];

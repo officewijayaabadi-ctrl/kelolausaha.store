@@ -122,6 +122,8 @@ test('issues a 30-day receipt link and serves only the receipt data to its beare
     expect.stringContaining("payment_status = 'paid'"),
     ['33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
   );
+  const receiptQuery = pool.query.mock.calls.find(([sql]) => sql.includes('FROM business_order_receipt_links l'))[0];
+  expect(receiptQuery).toContain("c.theme_settings ->> 'dashboardLogoUrl'");
 });
 
 test('rejects malformed or forged public receipt tokens', async () => {
