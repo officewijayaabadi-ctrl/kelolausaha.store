@@ -127,6 +127,7 @@ export default function LaundryOrdersWorkspace({
             && !['ready', 'picked_up'].includes(order.status);
           const paymentInCashier = order.paymentTiming !== 'after_completion';
           const statusLabel = laundryStatuses[currentIndex]?.[1] || order.status;
+          const isPickedUp = order.status === 'picked_up';
           const pickupNeedsPayment = nextStatus?.[0] === 'picked_up' && !isPaid;
           const messageUrl = whatsAppUrl(order, workspaceName);
           const receiptUrl = isPaid ? whatsAppUrl(order, workspaceName, true) : '';
@@ -226,7 +227,7 @@ export default function LaundryOrdersWorkspace({
                   className="button button-secondary"
                   onClick={() => printIntakeTicket(order.id)}
                   type="button"
-                >Cetak nota proses {order.orderNumber}</button>
+                >{isPickedUp ? 'Cetak nota pengambilan' : 'Cetak nota proses'} {order.orderNumber}</button>
                 {nextStatus && order.status !== 'cancelled' && (
                   <button
                     className="button button-primary"
@@ -264,7 +265,7 @@ export default function LaundryOrdersWorkspace({
                     </div>
                   </div>
                   <div className="laundry-intake-ticket-heading">
-                    <span>TANDA TERIMA CUCIAN</span>
+                    <span>{isPickedUp ? 'BUKTI PENGAMBILAN CUCIAN' : 'TANDA TERIMA CUCIAN'}</span>
                     <h1>{order.orderNumber}</h1>
                   </div>
                 </header>
@@ -296,7 +297,11 @@ export default function LaundryOrdersWorkspace({
                   <span>Total transaksi</span><strong>{currency.format(order.total)}</strong>
                 </div>
                 {receiptSettings.footerNote && <p className="laundry-intake-ticket-footer">{receiptSettings.footerNote}</p>}
-                <p className="laundry-intake-ticket-instruction">Tempelkan nota ini pada cucian agar tidak tertukar.</p>
+                <p className="laundry-intake-ticket-instruction">
+                  {isPickedUp
+                    ? 'Terima kasih. Simpan nota ini sebagai bukti pengambilan cucian.'
+                    : 'Tempelkan nota ini pada cucian agar tidak tertukar.'}
+                </p>
               </article>}
             </article>
           );

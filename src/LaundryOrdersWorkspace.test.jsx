@@ -97,6 +97,42 @@ test('prints an intake ticket with the order number and clothing details', () =>
   print.mockRestore();
 });
 
+test('prints a configured pickup receipt after the laundry is collected', () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  const pickedUpOrder = { ...order, status: 'picked_up' };
+  render(
+    <LaundryOrdersWorkspace
+      orders={[pickedUpOrder]}
+      workspaceName="Laundry Contoh"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+      receiptSettings={{
+        mode: 'thermal',
+        storeAddress: 'Jl. Melati No. 18',
+        footerNote: 'Terima kasih sudah mencuci di sini.',
+      }}
+      receiptAccent={{ color: '#059669', background: '#ecfdf5' }}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', {
+    name: `Cetak nota pengambilan ${pickedUpOrder.orderNumber}`,
+  }));
+  const ticket = document.querySelector('.laundry-intake-ticket[data-printing="true"]');
+
+  expect(ticket?.textContent).toContain('BUKTI PENGAMBILAN CUCIAN');
+  expect(ticket?.textContent).toContain('Laundry Contoh');
+  expect(ticket?.textContent).toContain('Jl. Melati No. 18');
+  expect(ticket?.textContent).toContain('Terima kasih sudah mencuci di sini.');
+  expect(ticket?.textContent).toContain('Simpan nota ini sebagai bukti pengambilan cucian.');
+  expect(ticket?.getAttribute('data-receipt-mode')).toBe('thermal');
+
+  fireEvent(window, new Event('afterprint'));
+  print.mockRestore();
+});
+
 test('requires full payment before handing over laundry that is ready', () => {
   const unpaidOrder = {
     ...order,
