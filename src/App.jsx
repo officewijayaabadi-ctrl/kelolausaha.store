@@ -847,9 +847,12 @@ function createPosReceiptSvg(transaction, businessName, receiptSettings = defaul
   const noteHeight = transaction.specialNotes ? 70 : 0;
   const height = itemTop + transaction.items.length * itemHeight + noteHeight + 260;
   const logoPath = String(receiptSettings.logoUrl || '').trim();
-  const logoHref = logoPath.startsWith('/uploads/') && !logoPath.includes('..')
-    ? `${window.location.origin}${logoPath}`
-    : '';
+  const embeddedLogo = /^data:image\/(?:png|jpeg|webp|x-icon);base64,[a-z\d+/]+=*$/i.test(logoPath);
+  const logoHref = embeddedLogo
+    ? logoPath
+    : logoPath.startsWith('/uploads/') && !logoPath.includes('..')
+      ? `${window.location.origin}${logoPath}`
+      : '';
   const accentColor = ({
     emerald: '#059669',
     crimson: '#dc2626',
@@ -921,8 +924,33 @@ function createPosReceiptSvg(transaction, businessName, receiptSettings = defaul
   return { svg: lines.join(''), width, height };
 }
 
-function createPosReceiptPng(transaction, businessName, receiptSettings = defaultThemeSettings.receiptSettings) {
-  const { svg, width, height } = createPosReceiptSvg(transaction, businessName, receiptSettings);
+async function embedReceiptLogo(receiptSettings) {
+  const logoPath = String(receiptSettings.logoUrl || '').trim();
+  if (!logoPath.startsWith('/uploads/') || logoPath.includes('..')) return receiptSettings;
+  const response = await fetch(logoPath, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`Logo nota tidak dapat dimuat (HTTP ${response.status}).`);
+  const blob = await response.blob();
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/x-icon'].includes(blob.type)) {
+    throw new Error('Format logo nota tidak didukung untuk berbagi.');
+  }
+  const logoDataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Logo nota tidak dapat disiapkan.'));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.onerror = () => reject(new Error('Logo nota tidak dapat dibaca.'));
+    reader.readAsDataURL(blob);
+  });
+  return { ...receiptSettings, logoUrl: logoDataUrl };
+}
+
+async function createPosReceiptPng(transaction, businessName, receiptSettings = defaultThemeSettings.receiptSettings) {
+  const settingsWithEmbeddedLogo = await embedReceiptLogo(receiptSettings);
+  const { svg, width, height } = createPosReceiptSvg(transaction, businessName, settingsWithEmbeddedLogo);
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -2623,29 +2651,71 @@ function App() {
     return `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}`;
   };
 
-  const openWhatsAppWithReceipt = async (whatsappUrl, transaction, receiptNumber, receiptLabel = 'Nota asli') => {
+  const openWhatsAppWithReceipt = async (
+    whatsappUrl,
+    transaction,
+    receiptNumber,
+    receiptLabel = 'Nota asli',
+    preferNativeShare = false,
+  ) => {
     let chatOpened = false;
-    try {
-      chatOpened = Boolean(window.open(whatsappUrl, '_blank'));
-    } catch {
-      chatOpened = false;
+    const nativeShareAvailable = preferNativeShare
+      && typeof File !== 'undefined'
+      && typeof navigator.share === 'function'
+      && typeof navigator.canShare === 'function';
+    const openWhatsApp = () => {
+      try {
+        chatOpened = Boolean(window.open(whatsappUrl, '_blank'));
+      } catch {
+        chatOpened = false;
+      }
+    };
+    if (!nativeShareAvailable) {
+      openWhatsApp();
     }
 
     let preparationMessage;
     try {
-      const image = createPosReceiptPng(transaction, workspaceName, receiptSettings);
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      const image = await createPosReceiptPng(transaction, workspaceName, receiptSettings);
+      let shareError = '';
+      if (nativeShareAvailable) {
+        try {
+          const file = new File([image], `${receiptNumber}.png`, { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: receiptNumber,
+              text: new URL(whatsappUrl).searchParams.get('text') || '',
+            });
+            setNotice('Nota disiapkan melalui menu berbagi. Pilih WhatsApp dan pelanggan untuk mengirim pesan beserta lampiran.');
+            return;
+          }
+        } catch (error) {
+          if (error.name === 'AbortError') {
+            setNotice('Berbagi nota dibatalkan.');
+            return;
+          }
+          shareError = error.message;
+        }
+      }
+
+      if (!chatOpened) openWhatsApp();
+      if (preferNativeShare) {
+        downloadPosReceipt(image, receiptNumber);
+        preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat WhatsApp yang terbuka, lalu tekan Kirim.`;
+      } else if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
           preparationMessage = `${receiptLabel} disalin sebagai gambar. Di WhatsApp Web, tekan Ctrl+V pada chat pelanggan, lalu tekan Kirim.`;
         } catch {
-          downloadPosReceipt(await image, receiptNumber);
+          downloadPosReceipt(image, receiptNumber);
           preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.`;
         }
       } else {
-        downloadPosReceipt(await image, receiptNumber);
+        downloadPosReceipt(image, receiptNumber);
         preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.`;
       }
+      if (shareError) preparationMessage += ` Menu berbagi tidak tersedia: ${shareError}.`;
     } catch (error) {
       preparationMessage = `Nota tidak dapat disiapkan: ${error.message}`;
     }
@@ -2687,7 +2757,7 @@ function App() {
       paymentStatus: isPaid ? 'LUNAS' : paidAmount > 0 ? 'BELUM LUNAS (SEBAGIAN)' : 'BELUM LUNAS',
       paymentMethod: lastPayment?.method || 'Belum dibayar',
     };
-    await openWhatsAppWithReceipt(whatsappUrl, transaction, order.orderNumber, 'Nota digital');
+    await openWhatsAppWithReceipt(whatsappUrl, transaction, order.orderNumber, 'Nota digital', true);
   };
 
   const getMotorReceiptWhatsappUrl = (receipt) => {

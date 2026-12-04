@@ -722,6 +722,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
         json: async () => ({
           businessType: 'laundry',
           themeSettings: {
+            logoUrl: '/uploads/company/laundry-logo.png',
             receiptSettings: {
               mode: 'thermal',
               accent: 'emerald',
@@ -730,6 +731,12 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
             },
           },
         }),
+      };
+    }
+    if (url === '/uploads/company/laundry-logo.png') {
+      return {
+        ok: true,
+        blob: async () => new Blob(['logo'], { type: 'image/png' }),
       };
     }
     if (url === '/api/operations/orders' && options.method === 'POST') {
@@ -828,13 +835,9 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
       this.onload();
     }
   });
-  vi.stubGlobal('ClipboardItem', class {
-    constructor(items) {
-      this.items = items;
-    }
-  });
-  const clipboardWrite = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal('navigator', { clipboard: { write: clipboardWrite } });
+  const nativeShare = vi.fn().mockResolvedValue(undefined);
+  const canShare = vi.fn(({ files }) => files.length === 1 && files[0].type === 'image/png');
+  vi.stubGlobal('navigator', { canShare, share: nativeShare });
   const context = { drawImage: vi.fn() };
   const originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
   const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
@@ -848,12 +851,14 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   });
   const openWhatsApp = vi.spyOn(window, 'open').mockReturnValue({});
   fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Update status' }));
-  expect(await screen.findByText(/Nota digital disalin sebagai gambar/)).toBeDefined();
-  const statusUrl = new URL(openWhatsApp.mock.calls[0][0]);
-  expect(statusUrl.searchParams.get('phone')).toBe('6281234567890');
-  expect(statusUrl.searchParams.get('text')).toContain('⏳ *MENUNGGU PROSES*');
-  expect(statusUrl.searchParams.get('text')).toContain('LONDRI BERKAH ABADI');
-  expect((await clipboardWrite.mock.calls[0][0][0].items['image/png']).type).toBe('image/png');
+  expect(await screen.findByText(/menu berbagi/i)).toBeDefined();
+  expect(nativeShare).toHaveBeenCalledOnce();
+  expect(openWhatsApp).not.toHaveBeenCalled();
+  const sharePayload = nativeShare.mock.calls[0][0];
+  expect(sharePayload.text).toContain('⏳ *MENUNGGU PROSES*');
+  expect(sharePayload.text).toContain('*LONDRI BERKAH ABADI*');
+  expect(sharePayload.files[0].name).toBe('LDR-20261202-0001.png');
+  expect(sharePayload.files[0].type).toBe('image/png');
   const receiptSvg = await new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -862,6 +867,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(receiptSvg).toContain('STRUK PEMBAYARAN');
   expect(receiptSvg).toContain('Jl. Melati No. 18');
   expect(receiptSvg).toContain('Terima kasih sudah mencuci di sini.');
+  expect(receiptSvg).toContain('<image href="data:image/png;base64,');
   if (originalGetContext) Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
   else delete HTMLCanvasElement.prototype.getContext;
   if (originalToBlob) Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
