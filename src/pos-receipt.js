@@ -27,6 +27,12 @@ function escapeSvgText(value) {
   })[character]);
 }
 
+function fitReceiptText(value, maxCharacters, width) {
+  return String(value ?? '').length > maxCharacters
+    ? `textLength="${width}" lengthAdjust="spacingAndGlyphs"`
+    : '';
+}
+
 function formatReceiptDate(value) {
   if (!value) return '—';
   const dateValue = /^\d{4}-\d{2}-\d{2}$/.test(String(value))
@@ -67,77 +73,83 @@ function createLaundryReceiptSvg(transaction, businessName, receiptSettings) {
   const receiptTitle = String(receiptSettings.title || 'NOTA LAUNDRY').trim();
   const receiptFooter = String(receiptSettings.footerNote || '').trim();
   const businessNameText = String(businessName || 'Usaha Laundry').trim();
+  const storeAddress = String(receiptSettings.storeAddress || '').trim();
+  const storePhone = String(receiptSettings.storePhone || '').trim();
   const amountPositions = { quantity: 420, price: 600, subtotal: 784 };
   const lines = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" fill="#ffffff"/>`,
     `<rect x="0" y="0" width="${width}" height="245" rx="22" fill="${accentColor}"/>`,
-    `<text x="${padding}" y="104" fill="#ffffff" font-family="Arial,sans-serif" font-size="38" font-weight="700">${escapeSvgText(receiptTitle)}</text>`,
+    `<text x="${padding}" y="104" fill="#ffffff" font-family="Arial,sans-serif" font-size="38" font-weight="700" ${fitReceiptText(receiptTitle, 24, 410)}>${escapeSvgText(receiptTitle)}</text>`,
     `<text x="${padding}" y="146" fill="#eaf2ff" font-family="Arial,sans-serif" font-size="20">${escapeSvgText(businessNameText)}</text>`,
     '<rect x="496" y="38" width="288" height="92" rx="20" fill="#ffffff"/>',
     logoHref
       ? `<image href="${escapeSvgText(logoHref)}" x="516" y="54" width="60" height="60" preserveAspectRatio="xMidYMid meet"/>`
       : `<text x="546" y="94" fill="${accentColor}" font-family="Arial,sans-serif" font-size="25" font-weight="700" text-anchor="middle">${escapeSvgText(initialsFor(businessNameText))}</text>`,
-    `<text x="594" y="91" fill="${accentColor}" font-family="Arial,sans-serif" font-size="18" font-weight="700" textLength="168" lengthAdjust="spacingAndGlyphs">${escapeSvgText(businessNameText)}</text>`,
-    ...(String(receiptSettings.storeAddress || '').trim()
-      ? [`<text x="784" y="178" fill="#ffffff" font-family="Arial,sans-serif" font-size="16" text-anchor="end" textLength="700" lengthAdjust="spacingAndGlyphs">${escapeSvgText(receiptSettings.storeAddress.trim())}</text>`]
+    `<text x="594" y="91" fill="${accentColor}" font-family="Arial,sans-serif" font-size="18" font-weight="700" ${fitReceiptText(businessNameText, 18, 168)}>${escapeSvgText(businessNameText)}</text>`,
+    ...(storeAddress
+      ? [`<text x="784" y="178" fill="#ffffff" font-family="Arial,sans-serif" font-size="18" text-anchor="end" ${fitReceiptText(storeAddress, 65, 700)}>${escapeSvgText(storeAddress)}</text>`]
       : []),
-    ...(String(receiptSettings.storePhone || '').trim()
-      ? [`<text x="784" y="211" fill="#ffffff" font-family="Arial,sans-serif" font-size="16" text-anchor="end">${escapeSvgText(receiptSettings.storePhone.trim())}</text>`]
+    ...(storePhone
+      ? [`<text x="784" y="211" fill="#ffffff" font-family="Arial,sans-serif" font-size="18" text-anchor="end">${escapeSvgText(storePhone)}</text>`]
       : []),
-    '<text x="56" y="294" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">NAMA PELANGGAN</text>',
-    `<text x="56" y="321" fill="#1e293b" font-family="Arial,sans-serif" font-size="19" font-weight="700">${escapeSvgText(transaction.customer || 'Pelanggan umum')}</text>`,
-    '<text x="56" y="363" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">NOMOR HP</text>',
-    `<text x="56" y="390" fill="#1e293b" font-family="Arial,sans-serif" font-size="19">${escapeSvgText(transaction.customerPhone || '—')}</text>`,
-    '<text x="56" y="432" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">JENIS LAYANAN</text>',
-    `<text x="56" y="459" fill="#1e293b" font-family="Arial,sans-serif" font-size="19" textLength="340" lengthAdjust="spacingAndGlyphs">${escapeSvgText(transaction.serviceName || 'Laundry')}</text>`,
-    '<text x="470" y="294" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">NOMOR NOTA</text>',
-    `<text x="470" y="321" fill="#1e293b" font-family="Arial,sans-serif" font-size="19" font-weight="700">${escapeSvgText(transaction.receiptNumber || '—')}</text>`,
-    '<text x="470" y="363" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">TANGGAL MASUK</text>',
-    `<text x="470" y="390" fill="#1e293b" font-family="Arial,sans-serif" font-size="19">${escapeSvgText(formatReceiptDate(transaction.createdAt))}</text>`,
-    '<text x="470" y="432" fill="#718096" font-family="Arial,sans-serif" font-size="15" font-weight="700">TANGGAL SELESAI</text>',
-    `<text x="470" y="459" fill="#1e293b" font-family="Arial,sans-serif" font-size="19">${escapeSvgText(formatReceiptDate(transaction.dueAt))}</text>`,
+    '<rect x="56" y="270" width="728" height="210" rx="14" fill="#f8fafc"/>',
+    '<text x="76" y="294" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">NAMA PELANGGAN</text>',
+    `<text x="76" y="321" fill="#1e293b" font-family="Arial,sans-serif" font-size="22" font-weight="700">${escapeSvgText(transaction.customer || 'Pelanggan umum')}</text>`,
+    '<text x="76" y="363" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">NOMOR HP</text>',
+    `<text x="76" y="390" fill="#1e293b" font-family="Arial,sans-serif" font-size="22">${escapeSvgText(transaction.customerPhone || '—')}</text>`,
+    '<text x="76" y="432" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">JENIS LAYANAN</text>',
+    `<text x="76" y="459" fill="#1e293b" font-family="Arial,sans-serif" font-size="22" ${fitReceiptText(transaction.serviceName || 'Laundry', 28, 340)}>${escapeSvgText(transaction.serviceName || 'Laundry')}</text>`,
+    '<text x="450" y="294" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">NOMOR NOTA</text>',
+    `<text x="450" y="321" fill="#1e293b" font-family="Arial,sans-serif" font-size="22" font-weight="700">${escapeSvgText(transaction.receiptNumber || '—')}</text>`,
+    '<text x="450" y="363" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">TANGGAL MASUK</text>',
+    `<text x="450" y="390" fill="#1e293b" font-family="Arial,sans-serif" font-size="21">${escapeSvgText(formatReceiptDate(transaction.createdAt))}</text>`,
+    '<text x="450" y="432" fill="#718096" font-family="Arial,sans-serif" font-size="17" font-weight="700">TANGGAL SELESAI</text>',
+    `<text x="450" y="459" fill="#1e293b" font-family="Arial,sans-serif" font-size="21">${escapeSvgText(formatReceiptDate(transaction.dueAt))}</text>`,
     `<rect x="${padding}" y="482" width="${width - padding * 2}" height="48" rx="8" fill="#edf4fc"/>`,
-    '<text x="72" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="14" font-weight="700">NO</text>',
-    '<text x="126" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="14" font-weight="700">DESKRIPSI</text>',
-    `<text x="${amountPositions.quantity}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="14" font-weight="700" text-anchor="middle">JUMLAH</text>`,
-    `<text x="${amountPositions.price}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="14" font-weight="700" text-anchor="middle">HARGA SATUAN</text>`,
-    `<text x="${amountPositions.subtotal}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="14" font-weight="700" text-anchor="end">SUBTOTAL</text>`,
+    '<text x="72" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="16" font-weight="700">NO</text>',
+    '<text x="126" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="16" font-weight="700">DESKRIPSI</text>',
+    `<text x="${amountPositions.quantity}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="16" font-weight="700" text-anchor="middle">JUMLAH</text>`,
+    `<text x="${amountPositions.price}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="16" font-weight="700" text-anchor="middle">HARGA SATUAN</text>`,
+    `<text x="${amountPositions.subtotal}" y="512" fill="#52657d" font-family="Arial,sans-serif" font-size="16" font-weight="700" text-anchor="end">SUBTOTAL</text>`,
   ];
 
   items.forEach((item, index) => {
     const y = rowTop + index * rowHeight;
     const itemName = String(item.name || 'Layanan laundry');
     lines.push(
-      `<text x="72" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="16">${index + 1}</text>`,
-      `<text x="126" y="${y + 38}" fill="#1e293b" font-family="Arial,sans-serif" font-size="16" textLength="250" lengthAdjust="spacingAndGlyphs">${escapeSvgText(itemName)}</text>`,
-      `<text x="${amountPositions.quantity}" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="16" text-anchor="middle">${escapeSvgText(`${item.quantity} ${item.unit || ''}`.trim())}</text>`,
-      `<text x="${amountPositions.price}" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="16" text-anchor="middle">${escapeSvgText(rupiah(item.price))}</text>`,
-      `<text x="${amountPositions.subtotal}" y="${y + 38}" fill="#1e293b" font-family="Arial,sans-serif" font-size="16" font-weight="700" text-anchor="end">${escapeSvgText(rupiah(Number(item.quantity) * Number(item.price)))}</text>`,
+      ...(index % 2 === 1 ? [`<rect x="${padding}" y="${y}" width="${width - padding * 2}" height="${rowHeight}" fill="#f8fafc"/>`] : []),
+      `<text x="72" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="18">${index + 1}</text>`,
+      `<text x="126" y="${y + 38}" fill="#1e293b" font-family="Arial,sans-serif" font-size="18" ${fitReceiptText(itemName, 24, 250)}>${escapeSvgText(itemName)}</text>`,
+      `<text x="${amountPositions.quantity}" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="18" text-anchor="middle">${escapeSvgText(`${item.quantity} ${item.unit || ''}`.trim())}</text>`,
+      `<text x="${amountPositions.price}" y="${y + 38}" fill="#334155" font-family="Arial,sans-serif" font-size="18" text-anchor="middle">${escapeSvgText(rupiah(item.price))}</text>`,
+      `<text x="${amountPositions.subtotal}" y="${y + 38}" fill="#1e293b" font-family="Arial,sans-serif" font-size="18" font-weight="700" text-anchor="end">${escapeSvgText(rupiah(Number(item.quantity) * Number(item.price)))}</text>`,
       `<line x1="${padding}" y1="${y + rowHeight}" x2="${width - padding}" y2="${y + rowHeight}" stroke="#e5eaf0" stroke-width="1"/>`,
     );
   });
 
   lines.push(
-    `<text x="512" y="${totalY}" fill="#52657d" font-family="Arial,sans-serif" font-size="17" font-weight="700">TOTAL</text>`,
-    `<text x="784" y="${totalY}" fill="${accentColor}" font-family="Arial,sans-serif" font-size="24" font-weight="700" text-anchor="end">${escapeSvgText(rupiah(transaction.total))}</text>`,
-    `<line x1="${padding}" y1="${totalY + 24}" x2="${width - padding}" y2="${totalY + 24}" stroke="#d8e1eb" stroke-width="2"/>`,
-    `<text x="${padding}" y="${paymentTop}" fill="#1e293b" font-family="Arial,sans-serif" font-size="19" font-weight="700">INFORMASI PEMBAYARAN</text>`,
-    `<text x="${padding}" y="${paymentTop + 38}" fill="#718096" font-family="Arial,sans-serif" font-size="14" font-weight="700">STATUS</text>`,
-    `<text x="${padding}" y="${paymentTop + 65}" fill="#1e293b" font-family="Arial,sans-serif" font-size="18">${escapeSvgText(transaction.paymentStatus || 'BELUM LUNAS')}</text>`,
-    `<text x="470" y="${paymentTop + 38}" fill="#718096" font-family="Arial,sans-serif" font-size="14" font-weight="700">METODE PEMBAYARAN</text>`,
-    `<text x="470" y="${paymentTop + 65}" fill="#1e293b" font-family="Arial,sans-serif" font-size="18">${escapeSvgText(transaction.paymentMethod || '—')}</text>`,
+    `<rect x="500" y="${totalY - 30}" width="284" height="52" rx="12" fill="#eff6ff"/>`,
+    `<text x="520" y="${totalY}" fill="#52657d" font-family="Arial,sans-serif" font-size="19" font-weight="700">TOTAL</text>`,
+    `<text x="764" y="${totalY}" fill="${accentColor}" font-family="Arial,sans-serif" font-size="24" font-weight="700" text-anchor="end">${escapeSvgText(rupiah(transaction.total))}</text>`,
+    `<line x1="${padding}" y1="${totalY + 36}" x2="${width - padding}" y2="${totalY + 36}" stroke="#d8e1eb" stroke-width="2"/>`,
+    `<rect x="${padding}" y="${paymentTop - 25}" width="${width - padding * 2}" height="112" rx="14" fill="#f8fafc"/>`,
+    `<text x="${padding}" y="${paymentTop}" fill="#1e293b" font-family="Arial,sans-serif" font-size="21" font-weight="700">INFORMASI PEMBAYARAN</text>`,
+    `<text x="${padding + 20}" y="${paymentTop + 38}" fill="#718096" font-family="Arial,sans-serif" font-size="16" font-weight="700">STATUS</text>`,
+    `<text x="${padding + 20}" y="${paymentTop + 65}" fill="#1e293b" font-family="Arial,sans-serif" font-size="20">${escapeSvgText(transaction.paymentStatus || 'BELUM LUNAS')}</text>`,
+    `<text x="450" y="${paymentTop + 38}" fill="#718096" font-family="Arial,sans-serif" font-size="16" font-weight="700">METODE PEMBAYARAN</text>`,
+    `<text x="450" y="${paymentTop + 65}" fill="#1e293b" font-family="Arial,sans-serif" font-size="20">${escapeSvgText(transaction.paymentMethod || '—')}</text>`,
     `<text x="${padding}" y="${attentionTop}" fill="#1e293b" font-family="Arial,sans-serif" font-size="19" font-weight="700">PERHATIAN</text>`,
   );
   attentionLines.forEach((note, index) => {
     const y = attentionTop + 38 + index * 38;
     lines.push(
       `<circle cx="${padding + 5}" cy="${y - 6}" r="4" fill="${accentColor}"/>`,
-      `<text x="${padding + 20}" y="${y}" fill="#475569" font-family="Arial,sans-serif" font-size="16" textLength="700" lengthAdjust="spacingAndGlyphs">${escapeSvgText(note)}</text>`,
+      `<text x="${padding + 20}" y="${y}" fill="#475569" font-family="Arial,sans-serif" font-size="18" ${fitReceiptText(note, 78, 700)}>${escapeSvgText(note)}</text>`,
     );
   });
   lines.push(
-    `<text x="${width / 2}" y="${height - 46}" fill="#475569" font-family="Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">${escapeSvgText(receiptFooter || 'Terima kasih telah mempercayakan laundry Anda.')}</text>`,
+    `<text x="${width / 2}" y="${height - 46}" fill="#475569" font-family="Arial,sans-serif" font-size="20" font-weight="700" text-anchor="middle" ${fitReceiptText(receiptFooter || 'Terima kasih telah mempercayakan laundry Anda.', 55, 740)}>${escapeSvgText(receiptFooter || 'Terima kasih telah mempercayakan laundry Anda.')}</text>`,
     '</svg>',
   );
   return { svg: lines.join(''), width, height };
@@ -239,6 +251,36 @@ async function embedReceiptLogo(receiptSettings) {
   if (!['image/png', 'image/jpeg', 'image/webp', 'image/x-icon'].includes(blob.type)) {
     throw new Error('Format logo nota tidak didukung untuk berbagi.');
   }
+  if (blob.type === 'image/x-icon') {
+    const iconUrl = URL.createObjectURL(blob);
+    try {
+      const logoDataUrl = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 64;
+          canvas.height = 64;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Browser tidak dapat mengonversi logo nota.'));
+            return;
+          }
+          context.drawImage(image, 0, 0, 64, 64);
+          const dataUrl = canvas.toDataURL('image/png');
+          if (!dataUrl.startsWith('data:image/png;base64,')) {
+            reject(new Error('Logo nota tidak dapat dikonversi ke PNG.'));
+            return;
+          }
+          resolve(dataUrl);
+        };
+        image.onerror = () => reject(new Error('Logo nota tidak dapat dibaca.'));
+        image.src = iconUrl;
+      });
+      return { ...receiptSettings, logoUrl: logoDataUrl };
+    } finally {
+      URL.revokeObjectURL(iconUrl);
+    }
+  }
   const logoDataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -254,11 +296,11 @@ async function embedReceiptLogo(receiptSettings) {
   return { ...receiptSettings, logoUrl: logoDataUrl };
 }
 
-export async function createPosReceiptPng(transaction, businessName, receiptSettings = defaultThemeSettings.receiptSettings) {
+async function buildPosReceiptAssets(transaction, businessName, receiptSettings) {
   const settingsWithEmbeddedLogo = await embedReceiptLogo(receiptSettings);
   const { svg, width, height } = createPosReceiptSvg(transaction, businessName, settingsWithEmbeddedLogo);
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  return new Promise((resolve, reject) => {
+  const blob = await new Promise((resolve, reject) => {
     const image = new Image();
     const finish = (error, blob) => {
       URL.revokeObjectURL(svgUrl);
@@ -286,6 +328,19 @@ export async function createPosReceiptPng(transaction, businessName, receiptSett
     image.onerror = () => finish(new Error('Nota tidak dapat dirender menjadi gambar.'));
     image.src = svgUrl;
   });
+  return {
+    blob,
+    svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+  };
+}
+
+export async function createPosReceiptAssets(transaction, businessName, receiptSettings = defaultThemeSettings.receiptSettings) {
+  return buildPosReceiptAssets(transaction, businessName, receiptSettings);
+}
+
+export async function createPosReceiptPng(transaction, businessName, receiptSettings = defaultThemeSettings.receiptSettings) {
+  const { blob } = await createPosReceiptAssets(transaction, businessName, receiptSettings);
+  return blob;
 }
 
 export function downloadPosReceipt(blob, receiptNumber) {

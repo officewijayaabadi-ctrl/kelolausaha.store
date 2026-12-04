@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import PublicLaundryReceipt from './PublicLaundryReceipt.jsx';
-import { createPosReceiptPng, downloadPosReceipt } from './pos-receipt.js';
+import { createPosReceiptAssets, downloadPosReceipt } from './pos-receipt.js';
 
 vi.mock('./pos-receipt.js', () => ({
-  createPosReceiptPng: vi.fn(),
+  createPosReceiptAssets: vi.fn(),
   downloadPosReceipt: vi.fn(),
 }));
 
@@ -15,7 +15,10 @@ afterEach(() => {
 
 test('shows the receipt and downloads a PNG using the configured receipt settings', async () => {
   const image = new Blob(['receipt image'], { type: 'image/png' });
-  createPosReceiptPng.mockResolvedValue(image);
+  createPosReceiptAssets.mockResolvedValue({
+    blob: image,
+    svgDataUrl: 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E',
+  });
   const expiresAt = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true,
@@ -37,16 +40,12 @@ test('shows the receipt and downloads a PNG using the configured receipt setting
       },
     }),
   }));
-  vi.stubGlobal('URL', {
-    createObjectURL: vi.fn(() => 'blob:public-receipt'),
-    revokeObjectURL: vi.fn(),
-  });
-
   render(<PublicLaundryReceipt token="receipt-token" />);
-  expect(await screen.findByRole('img', { name: 'Nota LDR-20261204-0001' })).toBeDefined();
+  const receiptImage = await screen.findByRole('img', { name: 'Nota LDR-20261204-0001' });
+  expect(receiptImage.getAttribute('src')).toContain('data:image/svg+xml;charset=utf-8,');
   expect(screen.getByText('Berkah Laundry')).toBeDefined();
   expect(screen.getByText(/berlaku sampai/i)).toBeDefined();
-  expect(createPosReceiptPng).toHaveBeenCalledWith(
+  expect(createPosReceiptAssets).toHaveBeenCalledWith(
     expect.objectContaining({
       receiptNumber: 'LDR-20261204-0001',
       receiptType: 'laundry',

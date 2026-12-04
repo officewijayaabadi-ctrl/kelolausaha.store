@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getDefaultReceiptSettings } from './themes.js';
-import { createPosReceiptPng, downloadPosReceipt } from './pos-receipt.js';
+import { createPosReceiptAssets, downloadPosReceipt } from './pos-receipt.js';
 import './PublicLaundryReceipt.css';
 
 function paymentLabel(status) {
@@ -17,7 +17,6 @@ export default function PublicLaundryReceipt({ token }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    let imageUrl = '';
     const loadReceipt = async () => {
       try {
         const response = await fetch(`/api/public/receipts/${encodeURIComponent(token)}`, {
@@ -58,11 +57,10 @@ export default function PublicLaundryReceipt({ token }) {
           ...getDefaultReceiptSettings('laundry'),
           ...result.receiptSettings,
         };
-        const image = await createPosReceiptPng(transaction, result.businessName, settings);
+        const image = await createPosReceiptAssets(transaction, result.businessName, settings);
         if (controller.signal.aborted) return;
-        imageUrl = URL.createObjectURL(image);
         setReceipt({ ...result, transaction });
-        setReceiptImage({ blob: image, url: imageUrl });
+        setReceiptImage({ blob: image.blob, url: image.svgDataUrl });
       } catch (loadError) {
         if (!controller.signal.aborted) setError(loadError.message);
       }
@@ -70,7 +68,6 @@ export default function PublicLaundryReceipt({ token }) {
     loadReceipt();
     return () => {
       controller.abort();
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
     };
   }, [token]);
 
