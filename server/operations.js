@@ -52,7 +52,8 @@ function normalizeDetails(businessType, details) {
       normalized[field.id] = raw;
     } else if (field.type === 'number') {
       const number = Number(raw);
-      if (!Number.isFinite(number) || number < 0 || number > 1000000000) {
+      if (!Number.isFinite(number) || number < 0 || number > 1000000000
+        || (businessType === 'laundry' && field.id === 'weight' && number <= 0)) {
         throw invalid(`${field.label} harus berupa angka yang valid.`);
       }
       normalized[field.id] = number;
@@ -62,6 +63,20 @@ function normalizeDetails(businessType, details) {
     if (!workflow.fields.some((field) => field.id === key)) throw invalid('Detail usaha berisi kolom yang tidak dikenal.');
   }
   return normalized;
+}
+
+function normalizeLaundryClothingItems(items) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
+    throw invalid('Minimal satu jenis pakaian harus dicatat.');
+  }
+  return items.map((item) => {
+    const name = typeof item?.name === 'string' ? item.name.trim() : '';
+    const quantity = Number(item?.quantity);
+    if (!name || name.length > 80 || !Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 100000) {
+      throw invalid('Jenis pakaian dan jumlahnya tidak valid.');
+    }
+    return { name, quantity };
+  });
 }
 
 function normalizeProduct(body) {
@@ -183,6 +198,9 @@ async function createOrder(client, { companyId, branchId, userId, businessType, 
     throw invalid('Nama pelanggan wajib diisi dan nomor kontak harus valid.');
   }
   const details = normalizeDetails(businessType, { ...defaultDetails, ...(body.details || {}) });
+  if (businessType === 'laundry') {
+    details.clothingItems = normalizeLaundryClothingItems(body.clothingItems);
+  }
   const lineItems = await loadOrderItems(client, companyId, body.items);
   const subtotal = lineItems.reduce((sum, item) => sum + item.lineTotal, 0);
   const discount = Number(body.discount || 0);

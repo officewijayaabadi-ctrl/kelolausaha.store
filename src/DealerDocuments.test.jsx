@@ -53,20 +53,35 @@ test('prints and shares the corrected recipient and vehicle details on an approv
   expect(printedText).toContain('Kelengkapan');
   expect(printedText).toContain('Kunci kontak');
   expect(printedText).toContain('Spion diperiksa ulang');
-  expect(container.querySelector('.waybill-checklist-table tbody tr:nth-child(3) td:nth-child(4)')?.textContent).toBe('✓');
+  expect(container.querySelector('.waybill-checklist-table thead')?.textContent)
+    .toContain('U/Konsumen');
+  expect(container.querySelector('.waybill-checklist-table tbody tr:nth-child(3) .waybill-pdi-result')?.textContent)
+    .toBe('PDI: Tidak');
   expect(printedText).not.toContain('Alamat lama');
   const fieldValue = (label) => [...container.querySelectorAll('.dealer-document-fields > div')]
     .find((field) => field.querySelector('dt')?.textContent === label)
     ?.querySelector('dd')?.textContent;
   expect(fieldValue('Nama Motor')).toBe('Honda Scoopy');
   expect(fieldValue('Kode Motor')).toBe('CODE-001');
-  const paymentValue = [...container.querySelectorAll('.waybill-document-meta > div')]
-    .find((field) => field.querySelector('dt')?.textContent === 'Tunai / Leasing')
+  const paymentValue = [...container.querySelectorAll('.dealer-document-fields > div')]
+    .find((field) => field.querySelector('dt')?.textContent === 'Pembayaran')
     ?.querySelector('dd')?.textContent;
   expect(paymentValue).toBe('Leasing Contoh');
   expect(fieldValue('Tgl Penjualan')).toContain('20 Nov 2026');
   expect(container.querySelectorAll('.waybill-document-columns > section')).toHaveLength(3);
   expect(container.querySelector('.waybill-document-title h1')?.textContent).toBe('SURAT JALAN');
+  expect(container.querySelector('.waybill-document-logo')?.textContent).toContain('Honda');
+  expect(container.querySelector('.waybill-document-meta')?.textContent).toContain('No. SPK');
+  expect(printedText).toContain('KEUANGAN');
+  expect(printedText).toContain('Petugas Delivery');
+  expect(printedText).toContain('PENERIMA');
+  const processInfo = container.querySelector('.waybill-bottom-information');
+  expect(processInfo.querySelectorAll('li')).toHaveLength(5);
+  expect(processInfo.textContent).toContain('Informasi waktu proses STNK selesai');
+  expect(processInfo.textContent).toContain('Informasi waktu proses pengurusan');
+  expect(processInfo.textContent).toContain('Informasi waktu proses surat-surat');
+  expect(processInfo.textContent).toContain('Promosi Motor Honda');
+  expect(processInfo.querySelector('li:last-child i')).not.toBeNull();
   expect(shareUrl.pathname).toBe('/6282222222222');
   expect(message).toContain('Honda Scoopy');
   expect(message).toContain('Nama penerima baru');

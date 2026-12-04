@@ -28,6 +28,7 @@ import {
 } from './themes.js';
 import DashboardThemeSettings from './DashboardThemeSettings.jsx';
 import IndustryDashboard from './IndustryDashboard.jsx';
+import LaundryCashierWorkspace from './LaundryCashierWorkspace.jsx';
 import LaundryOrdersWorkspace from './LaundryOrdersWorkspace.jsx';
 import { AttendanceWorkspace, BranchManagement } from './WorkspaceOperations.jsx';
 import {
@@ -404,6 +405,7 @@ function getUserMenus(user) {
 
 const menuModules = {
   Kasir: 'pos',
+  'Transaksi Baru': 'pos',
   'Daftar Harga': 'prices',
   Transaksi: 'transactions',
   'Status Cucian': 'laundry_orders',
@@ -441,9 +443,13 @@ const menuModules = {
 };
 
 export function getMenusForWorkspaceModules(user, workspaceModules, businessType) {
-  return getUserMenus(user).filter(([label]) => (
+  const menus = getUserMenus(user).filter(([label]) => (
     (label !== 'WhatsApp' || isWhatsAppAvailableForBusiness(businessType))
     && (!menuModules[label] || workspaceModules.includes(menuModules[label]))
+  ));
+  if (businessType !== 'laundry' || !menus.some(([label]) => label === 'Kasir')) return menus;
+  return menus.flatMap(([label, icon]) => (
+    label === 'Kasir' ? [['Transaksi Baru', '＋'], [label, icon]] : [[label, icon]]
   ));
 }
 
@@ -459,7 +465,7 @@ function getWorkspaceModulesForBusiness(businessType, configuredModules) {
 }
 
 const businessMenuLabels = {
-  laundry: { Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Status Cucian': 'Status Cucian & Pengambilan', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
+  laundry: { 'Transaksi Baru': 'Transaksi Baru', Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Status Cucian': 'Status Cucian & Pengambilan', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
   dealer_motor: {},
   retail: { Kasir: 'Kasir Toko', 'Daftar Harga': 'Produk & Harga', Transaksi: 'Transaksi Toko', 'Nota Digital': 'Nota Toko', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', Pesanan: 'Antrean Pesanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
@@ -1611,8 +1617,11 @@ function App() {
   const [cart, setCart] = useState([]);
   const [selectedLaundryPackageId, setSelectedLaundryPackageId] = useState('');
   const [laundryPackageQuantity, setLaundryPackageQuantity] = useState('1');
+  const [laundryWeightKg, setLaundryWeightKg] = useState('');
+  const [laundryClothingItems, setLaundryClothingItems] = useState([{ name: '', quantity: '1' }]);
   const [laundryDueDate, setLaundryDueDate] = useState(() => getDateAfterDays(1));
   const [laundryPaymentTiming, setLaundryPaymentTiming] = useState('immediate');
+  const [laundryCheckoutPending, setLaundryCheckoutPending] = useState(false);
   const [laundryOrders, setLaundryOrders] = useState([]);
   const [laundryOrderBusyId, setLaundryOrderBusyId] = useState('');
   const [laundryOrderSaving, setLaundryOrderSaving] = useState(false);
@@ -2016,13 +2025,43 @@ function App() {
   const addSelectedLaundryPackage = () => {
     const selectedPackage = priceItems.find((item) => item.id === selectedLaundryPackageId)
       || priceItems[0];
-    const quantity = Number(laundryPackageQuantity);
+    const quantity = selectedPackage?.unit === 'kg'
+      ? Number(laundryWeightKg)
+      : Number(laundryPackageQuantity);
     if (!selectedPackage || !Number.isFinite(quantity) || quantity <= 0) {
-      setNotice('Pilih paket laundry dan isi jumlah yang valid.');
+      setNotice(selectedPackage?.unit === 'kg'
+        ? 'Isi berat timbangan terlebih dahulu.'
+        : 'Pilih paket laundry dan isi jumlah yang valid.');
       return;
     }
     addToCart(selectedPackage, quantity);
-    setLaundryPackageQuantity('1');
+    if (selectedPackage.unit !== 'kg') setLaundryPackageQuantity('1');
+  };
+
+  const updateLaundryClothingItem = (index, field, value) => {
+    setLaundryClothingItems((current) => current.map((item, itemIndex) => (
+      itemIndex === index ? { ...item, [field]: value } : item
+    )));
+  };
+
+  const addLaundryClothingItem = () => {
+    setLaundryClothingItems((current) => [...current, { name: '', quantity: '1' }]);
+  };
+
+  const removeLaundryClothingItem = (index) => {
+    setLaundryClothingItems((current) => current.length > 1
+      ? current.filter((_, itemIndex) => itemIndex !== index)
+      : current);
+  };
+
+  const updateLaundryWeight = (value) => {
+    setLaundryWeightKg(value);
+    const weight = Number(value);
+    if (Number.isFinite(weight) && weight > 0) {
+      setCart((current) => current.map((item) => item.unit === 'kg'
+        ? { ...item, quantity: weight }
+        : item));
+    }
   };
 
   const addPriceItem = async (event) => {
@@ -2087,18 +2126,29 @@ function App() {
     }
     if (businessType === 'laundry') {
       const customerName = posCustomer.trim();
-      const amountToPay = laundryPaymentTiming === 'after_completion' ? 0 : Math.round(amountPaid);
+      const isCashierCheckout = activePage === 'Kasir' && laundryCheckoutPending;
+      const amountToPay = isCashierCheckout ? Math.round(amountPaid) : 0;
       const total = cart.reduce((sum, item) => sum + Math.round(item.price * item.quantity), 0);
+      const weight = Number(laundryWeightKg);
+      const clothingItems = laundryClothingItems.map((item) => ({
+        name: item.name.trim(),
+        quantity: Number(item.quantity),
+      }));
       if (!customerName || !posWhatsApp.trim()) {
         setNotice('Nama dan nomor WhatsApp pelanggan wajib diisi untuk pesanan laundry.');
         return;
       }
-      if (!Number.isSafeInteger(amountPaid) || amountToPay < 0 || amountToPay > total) {
-        setNotice('Jumlah pembayaran harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
+      if (!Number.isFinite(weight) || weight <= 0 || weight > 1000000) {
+        setNotice('Berat timbangan harus lebih dari 0 kg.');
         return;
       }
-      if (laundryPaymentTiming === 'immediate' && amountToPay === 0) {
-        setNotice('Isi jumlah pembayaran sekarang atau pilih bayar setelah laundry selesai.');
+      if (clothingItems.some((item) => !item.name || !Number.isSafeInteger(item.quantity) || item.quantity <= 0)) {
+        setNotice('Isi jenis dan jumlah setiap pakaian yang diterima.');
+        return;
+      }
+      if (isCashierCheckout
+        && (!Number.isSafeInteger(amountPaid) || amountToPay <= 0 || amountToPay > total)) {
+        setNotice('Jumlah pembayaran harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
         return;
       }
       if (!laundryDueDate) {
@@ -2107,15 +2157,20 @@ function App() {
       }
 
       const pricingUnit = cart.every((item) => item.unit === 'kg') ? 'kg' : 'pcs';
-      const weight = cart
-        .filter((item) => item.unit === pricingUnit)
-        .reduce((sum, item) => sum + Number(item.quantity), 0);
       const details = {
         serviceName: cart.map((item) => item.name).join(', ').slice(0, 200),
         pricingUnit,
         weight,
         dueAt: laundryDueDate,
       };
+      const orderDetails = { ...details, clothingItems };
+      if (laundryPaymentTiming === 'immediate' && !isCashierCheckout) {
+        setLaundryCheckoutPending(true);
+        setPosAmountPaid(String(total));
+        openPage('Kasir');
+        setNotice('Data cucian siap. Lanjutkan pembayaran di kasir.');
+        return;
+      }
       setLaundryOrderSaving(true);
       try {
         let order;
@@ -2128,6 +2183,7 @@ function App() {
               customerPhone: posWhatsApp.trim(),
               items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
               details,
+              clothingItems,
               paymentTiming: laundryPaymentTiming,
               initialPayment: amountToPay,
               paymentMethod: amountToPay > 0 ? posPaymentMethod : undefined,
@@ -2150,7 +2206,7 @@ function App() {
             customerPhone: posWhatsApp.trim(),
             subtotal: total,
             total,
-            details,
+            details: orderDetails,
             items: cart.map((item) => ({
               productId: item.id,
               name: item.name,
@@ -2183,7 +2239,7 @@ function App() {
           customerPhone: order.customerPhone || posWhatsApp.trim(),
           subtotal: Number(order.subtotal ?? total),
           total: Number(order.total ?? total),
-          details: order.details || details,
+          details: order.details || orderDetails,
           items: orderItems.length ? orderItems : cart.map((item) => ({
             productId: item.id,
             name: item.name,
@@ -2233,12 +2289,15 @@ function App() {
         setPosCustomer('');
         setPosWhatsApp('');
         setPosAmountPaid('');
+        setLaundryWeightKg('');
+        setLaundryClothingItems([{ name: '', quantity: '1' }]);
+        setLaundryCheckoutPending(false);
         setLaundryPaymentTiming('immediate');
         setLaundryPackageQuantity('1');
         setLaundryDueDate(getDateAfterDays(1));
         setNotice(laundryPaymentTiming === 'after_completion'
-          ? `${normalizedOrder.orderNumber} diterima. Pembayaran dapat dicatat setelah cucian siap diambil.`
-          : `${normalizedOrder.orderNumber} diterima dan pembayaran dicatat. Tahap berikutnya: Proses cuci.`);
+          ? `${normalizedOrder.orderNumber} diterima dan masuk antrean menunggu proses. Pembayaran setelah cucian siap diambil.`
+          : `${normalizedOrder.orderNumber} diterima setelah pembayaran dan masuk antrean menunggu proses.`);
         setActivePage('Status Cucian');
       } catch (error) {
         setNotice(error.message);
@@ -3974,11 +4033,12 @@ function App() {
     .filter(([label]) => !billingData?.business?.subscription
     || billingData.business.subscription.status !== 'expired'
     || ['Aktivasi', 'Dashboard', 'Profil Usaha', 'Pengaturan Nota'].includes(label));
+  const newTransactionPage = businessType === 'laundry' ? 'Transaksi Baru' : 'Kasir';
   const isDealerPosWorkspace = workspaceSlug === 'wijaya-abadi-mulia'
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Transaksi Baru', 'Kasir', 'Menu Digital', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
@@ -3995,7 +4055,7 @@ function App() {
     { page: 'Profil Usaha', label: 'Pengaturan Usaha', description: 'Nama, alamat, kontak, logo, dan QRIS', icon: '⌂' },
     { page: 'Pengaturan Nota', label: 'Pengaturan POS', description: 'Tampilan nota yang digunakan di POS', icon: '▧' },
     { page: 'Tampilan Dashboard', label: 'Tampilan Dashboard', description: 'Tema, warna, dan layout dashboard', icon: '◐' },
-    { page: 'Kasir', label: 'Buka POS / Kasir', description: 'Catat penjualan dan transaksi', icon: '＋' },
+    { page: newTransactionPage, label: businessType === 'laundry' ? 'Transaksi Baru' : 'Buka POS / Kasir', description: 'Catat penjualan dan transaksi', icon: '＋' },
     { page: 'Stok', label: 'Stok Unit', description: 'Lihat dan kelola stok barang atau unit', icon: '▦' },
     { page: 'User Management', label: 'Pengguna & Tim', description: 'Anggota, undangan, dan peran tim', icon: '♧' },
     { page: 'Pengelolaan Akses', label: 'Hak Akses', description: 'Izin dan akses pengguna', icon: '♙' },
@@ -6098,12 +6158,45 @@ function App() {
             busyOrderId={laundryOrderBusyId}
             onAdvanceStatus={advanceLaundryOrder}
             onRecordPayment={recordLaundryPayment}
+            onOpenCashier={() => openPage('Kasir')}
           />
-        ) : activePage === 'Kasir' ? (
+        ) : activePage === 'Kasir' && businessType === 'laundry' ? (
+          <LaundryCashierWorkspace
+            draft={laundryCheckoutPending ? {
+              customerName: posCustomer,
+              customerPhone: posWhatsApp,
+              dueAt: new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' })
+                .format(new Date(`${laundryDueDate}T00:00:00`)),
+              total: cartTotal,
+              weight: Number(laundryWeightKg),
+              clothingItems: laundryClothingItems.map((item) => ({
+                name: item.name.trim(),
+                quantity: Number(item.quantity),
+              })),
+              items: cart,
+            } : null}
+            unpaidOrders={laundryOrders.filter((order) => (
+              order.paymentTiming !== 'after_completion'
+              && !['paid', 'refunded'].includes(order.paymentStatus)
+              && !['cancelled', 'returned'].includes(order.status)
+            ))}
+            notice={notice}
+            busyOrderId={laundryOrderBusyId}
+            saving={laundryOrderSaving}
+            paymentAmount={posAmountPaid}
+            paymentMethod={posPaymentMethod}
+            onPaymentAmountChange={setPosAmountPaid}
+            onPaymentMethodChange={setPosPaymentMethod}
+            onSubmitDraft={savePosTransaction}
+            onRecordPayment={recordLaundryPayment}
+            onStartNew={() => openPage('Transaksi Baru')}
+          />
+        ) : (activePage === 'Kasir' && businessType !== 'laundry')
+          || (activePage === 'Transaksi Baru' && businessType === 'laundry') ? (
           <section className="content pos-page" data-business-type={businessType}>
             <div className="page-heading">
-              <div><div className="eyebrow">OPERASIONAL <span>/</span> POS</div><h1>Kasir</h1><p>Catat penjualan {businessTypes[businessType].label.toLowerCase()} dan siapkan nota untuk pelanggan.</p></div>
-              <span className="pos-cashier">Kasir: {activeUser.name}</span>
+              <div><div className="eyebrow">OPERASIONAL <span>/</span> {businessType === 'laundry' ? 'INPUT PESANAN' : 'POS'}</div><h1>{businessType === 'laundry' ? 'Transaksi Baru' : 'Kasir'}</h1><p>{businessType === 'laundry' ? 'Catat pakaian, berat timbangan, dan layanan sebelum menentukan pembayaran.' : `Catat penjualan ${businessTypes[businessType].label.toLowerCase()} dan siapkan nota untuk pelanggan.`}</p></div>
+              {businessType !== 'laundry' && <span className="pos-cashier">Kasir: {activeUser.name}</span>}
             </div>
             {notice && <div className="notice" role="status">{notice}</div>}
             <div className="pos-layout">
@@ -6114,6 +6207,62 @@ function App() {
                     <div className="laundry-package-picker">
                       {priceItems.length > 0 ? (
                         <>
+                          <div className="laundry-intake-items">
+                            <div>
+                              <strong>Data pakaian saat diterima</strong>
+                              <small>Catat jenis dan jumlah pakaian sebelum cucian diproses.</small>
+                            </div>
+                            {laundryClothingItems.map((item, index) => (
+                              <div className="laundry-intake-item-row" key={index}>
+                                <label className="field">
+                                  <span>Jenis pakaian {index + 1}</span>
+                                  <input
+                                    aria-label={`Jenis pakaian ${index + 1}`}
+                                    onChange={(event) => updateLaundryClothingItem(index, 'name', event.target.value)}
+                                    placeholder="Contoh: Kemeja"
+                                    required
+                                    value={item.name}
+                                  />
+                                </label>
+                                <label className="field">
+                                  <span>Jumlah</span>
+                                  <input
+                                    aria-label={`Jumlah pakaian ${index + 1}`}
+                                    min="1"
+                                    onChange={(event) => updateLaundryClothingItem(index, 'quantity', event.target.value)}
+                                    required
+                                    step="1"
+                                    type="number"
+                                    value={item.quantity}
+                                  />
+                                </label>
+                                {laundryClothingItems.length > 1 && (
+                                  <button
+                                    aria-label={`Hapus jenis pakaian ${index + 1}`}
+                                    className="text-button"
+                                    onClick={() => removeLaundryClothingItem(index)}
+                                    type="button"
+                                  >
+                                    Hapus
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            <button className="text-button" onClick={addLaundryClothingItem} type="button">＋ Tambah jenis pakaian</button>
+                          </div>
+                          <label className="field">
+                            <span>Berat timbangan awal (kg)</span>
+                            <input
+                              aria-label="Berat timbangan awal"
+                              min="0.01"
+                              onChange={(event) => updateLaundryWeight(event.target.value)}
+                              placeholder="Contoh: 2,5"
+                              required
+                              step="0.01"
+                              type="number"
+                              value={laundryWeightKg}
+                            />
+                          </label>
                           <label className="field">
                             <span>Paket laundry</span>
                             <select
@@ -6130,7 +6279,7 @@ function App() {
                             const selectedPackage = priceItems.find((item) => item.id === selectedLaundryPackageId)
                               || priceItems[0];
                             const isWeightBased = selectedPackage.unit === 'kg';
-                            const quantity = Number(laundryPackageQuantity) || 0;
+                            const quantity = Number(isWeightBased ? laundryWeightKg : laundryPackageQuantity) || 0;
                             return (
                               <>
                                 <div className="laundry-package-summary">
@@ -6139,17 +6288,21 @@ function App() {
                                   <div className="laundry-package-estimate"><small>Subtotal paket</small><strong>{rupiah(selectedPackage.price * quantity)}</strong></div>
                                 </div>
                                 <div className="laundry-package-actions">
-                                  <label className="field">
-                                    <span>Jumlah ({selectedPackage.unit})</span>
-                                    <input
-                                      aria-label="Jumlah paket laundry"
-                                      min={isWeightBased ? '0.1' : '1'}
-                                      onChange={(event) => setLaundryPackageQuantity(event.target.value)}
-                                      step={isWeightBased ? '0.1' : '1'}
-                                      type="number"
-                                      value={laundryPackageQuantity}
-                                    />
-                                  </label>
+                                  {isWeightBased ? (
+                                    <div className="laundry-weight-reference"><small>Berat harga</small><strong>{quantity.toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg</strong></div>
+                                  ) : (
+                                    <label className="field">
+                                      <span>Jumlah paket ({selectedPackage.unit})</span>
+                                      <input
+                                        aria-label="Jumlah paket laundry"
+                                        min="1"
+                                        onChange={(event) => setLaundryPackageQuantity(event.target.value)}
+                                        step="1"
+                                        type="number"
+                                        value={laundryPackageQuantity}
+                                      />
+                                    </label>
+                                  )}
                                   <button className="button button-primary" disabled={quantity <= 0} onClick={addSelectedLaundryPackage} type="button">
                                     Tambah paket <span>＋</span>
                                   </button>
@@ -6201,36 +6354,31 @@ function App() {
                       <span>Waktu pembayaran</span>
                       <select
                         aria-label="Waktu pembayaran laundry"
-                        onChange={(event) => {
-                          setLaundryPaymentTiming(event.target.value);
-                          setPosAmountPaid('');
-                        }}
+                        onChange={(event) => setLaundryPaymentTiming(event.target.value)}
                         value={laundryPaymentTiming}
                       >
-                        <option value="immediate">Lanjut ke pembayaran sekarang</option>
-                        <option value="after_completion">Bayar setelah laundry selesai</option>
+                        <option value="immediate">Bayar langsung melalui kasir</option>
+                        <option value="after_completion">Bayar setelah proses selesai</option>
                       </select>
                     </label>
                   )}
-                  {businessType !== 'laundry' || laundryPaymentTiming === 'immediate' ? (
+                  {businessType !== 'laundry' && (
                     <div className="form-grid two-columns">
                       <label className="field"><span>Metode pembayaran</span><select onChange={(event) => setPosPaymentMethod(event.target.value)} value={posPaymentMethod}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Kartu</option><option>Hutang</option></select></label>
-                      <label className="field"><span>{businessType === 'laundry' ? 'Jumlah dibayar sekarang' : 'Jumlah dibayar'}</span><div className="input-prefix"><span>Rp</span><input aria-label={businessType === 'laundry' ? 'Jumlah dibayar sekarang' : 'Jumlah dibayar'} min="0" onChange={(event) => setPosAmountPaid(event.target.value)} placeholder="0" type="number" value={posAmountPaid} /></div></label>
+                      <label className="field"><span>Jumlah dibayar</span><div className="input-prefix"><span>Rp</span><input aria-label="Jumlah dibayar" min="0" onChange={(event) => setPosAmountPaid(event.target.value)} placeholder="0" type="number" value={posAmountPaid} /></div></label>
                     </div>
-                  ) : (
-                    <p className="pos-empty">Pembayaran dicatat setelah cucian berstatus siap diambil.</p>
                   )}
                 </div>
-                {(businessType !== 'laundry' || laundryPaymentTiming === 'immediate') && posPaymentMethod === 'QRIS' && (themeSettings.qrisUrl
+                {businessType !== 'laundry' && posPaymentMethod === 'QRIS' && (themeSettings.qrisUrl
                   ? <div className="pos-qris-payment"><img alt={`QRIS pembayaran ${workspaceName}`} src={themeSettings.qrisUrl} /><div><strong>Scan QRIS {workspaceName}</strong><small>Pastikan jumlah pembayaran sesuai total transaksi {rupiah(cartTotal)}.</small></div></div>
                   : <div className="notice" role="status">QRIS usaha belum diunggah. Minta Owner mengunggahnya melalui menu Profil Usaha.</div>)}
                 <div className="pos-total-row"><span>Total</span><strong>{rupiah(cartTotal)}</strong></div>
-                <div className="pos-total-row pos-change"><span>Kembalian</span><strong>{rupiah(changeDue)}</strong></div>
+                {businessType !== 'laundry' && <div className="pos-total-row pos-change"><span>Kembalian</span><strong>{rupiah(changeDue)}</strong></div>}
                 <button className="button button-primary pos-submit" disabled={!cart.length || laundryOrderSaving} type="submit">
                   {laundryOrderSaving
                     ? 'Menyimpan pesanan…'
                     : businessType === 'laundry'
-                      ? laundryPaymentTiming === 'immediate' ? 'Simpan pesanan & lanjut bayar' : 'Simpan pesanan, bayar setelah selesai'
+                      ? laundryPaymentTiming === 'immediate' ? 'Lanjut ke kasir untuk bayar' : 'Simpan & masuk antrean proses'
                       : 'Simpan transaksi & buat nota'}
                   <span>→</span>
                 </button>
@@ -6269,12 +6417,12 @@ function App() {
           </section>
         ) : activePage === 'Transaksi' ? (
           <section className="content">
-            <div className="page-heading"><div><div className="eyebrow">OPERASIONAL <span>/</span> PENJUALAN</div><h1>Transaksi</h1><p>Riwayat transaksi kasir workspace {workspaceName}.</p></div><button className="button button-primary" onClick={() => openPage('Kasir')} type="button">＋ Transaksi baru</button></div>
+            <div className="page-heading"><div><div className="eyebrow">OPERASIONAL <span>/</span> PENJUALAN</div><h1>Transaksi</h1><p>Riwayat transaksi kasir workspace {workspaceName}.</p></div><button className="button button-primary" onClick={() => openPage(newTransactionPage)} type="button">＋ Transaksi baru</button></div>
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>Riwayat transaksi POS</h2><p>{posTransactions.length} transaksi dalam sesi demo</p></div></div>
               <div className="table-scroll"><table><thead><tr><th>NO. NOTA</th><th>PELANGGAN</th><th>TANGGAL</th><th>METODE</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>
                 {posTransactions.map((transaction) => <tr key={transaction.receiptNumber}><td><strong className="spk-id">{transaction.receiptNumber}</strong></td><td>{transaction.customer}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(transaction.createdAt))}</td><td>{transaction.paymentMethod}</td><td className="amount">{rupiah(transaction.total)}</td><td><span className={`status-badge ${transaction.paymentStatus === 'LUNAS' ? 'selesai' : 'submitted'}`}><span />{transaction.paymentStatus}</span></td></tr>)}
-                {!posTransactions.length && <tr><td colSpan="6">Belum ada transaksi. Buat transaksi pertama melalui menu Kasir.</td></tr>}
+                {!posTransactions.length && <tr><td colSpan="6">Belum ada transaksi. Buat transaksi pertama melalui menu {businessType === 'laundry' ? 'Transaksi Baru' : 'Kasir'}.</td></tr>}
               </tbody></table></div>
             </section>
           </section>
@@ -6345,7 +6493,7 @@ function App() {
                     : <p className="receipt-warning" role="status">Nomor WhatsApp tidak valid; nota belum dapat dibagikan.</p>}
                 </div>
               </article>)}
-              {!posTransactions.length && !motorReceipts.length && <section className="table-card receipt-empty"><h2>Belum ada nota</h2><p>Simpan transaksi Kasir atau submit SPK untuk membuat nota digital dan kwitansi pembelian motor.</p><button className="button button-primary" onClick={() => openPage('Kasir')} type="button">Buka kasir <span>→</span></button></section>}
+              {!posTransactions.length && !motorReceipts.length && <section className="table-card receipt-empty"><h2>Belum ada nota</h2><p>Simpan transaksi untuk membuat nota digital dan kwitansi pembelian motor.</p><button className="button button-primary" onClick={() => openPage(newTransactionPage)} type="button">{businessType === 'laundry' ? 'Buat transaksi baru' : 'Buka kasir'} <span>→</span></button></section>}
             </div>
             <p className="pos-demo-note">Kwitansi motor dibuat otomatis saat SPK disubmit. Nota dan transaksi pada demo ini hanya tersedia selama sesi browser.</p>
           </section>

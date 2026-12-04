@@ -4,7 +4,7 @@ export const industryWorkflows = {
     orderLabel: 'Order cucian',
     initialStatus: 'received',
     statuses: [
-      ['received', 'Diterima'],
+      ['received', 'Menunggu proses'],
       ['washing', 'Proses cuci'],
       ['drying', 'Proses pengeringan'],
       ['ironing', 'Proses setrika'],

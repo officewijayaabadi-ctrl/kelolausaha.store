@@ -10,7 +10,11 @@ const order = {
   customerName: 'Ayu',
   customerPhone: '081234567890',
   total: 17500,
-  details: { dueAt: '2026-12-03' },
+  details: {
+    dueAt: '2026-12-03',
+    weight: 2.5,
+    clothingItems: [{ name: 'Kemeja', quantity: 2 }],
+  },
   items: [{
     productId: 'wash-regular',
     name: 'Cuci reguler',
@@ -37,6 +41,9 @@ test('shows laundry progress, next step, and a prepared WhatsApp receipt when pa
 
   expect(screen.getByRole('heading', { name: 'Status cucian' })).toBeDefined();
   expect(screen.getByText('Cuci reguler')).toBeDefined();
+  expect(screen.getByText('Berat timbangan')).toBeDefined();
+  expect(screen.getByText('Kemeja')).toBeDefined();
+  expect(screen.getByText('2 pcs')).toBeDefined();
   expect(screen.getByText(/2,5\s+kg\s+×\s+Rp\s*7\.000/)).toBeDefined();
   const updateLink = screen.getByRole('link', { name: /Buka WhatsApp · Update status/ });
   expect(updateLink.href).toContain('https://wa.me/6281234567890');
@@ -47,11 +54,41 @@ test('shows laundry progress, next step, and a prepared WhatsApp receipt when pa
   expect(onAdvanceStatus).toHaveBeenCalledWith(order, 'washing');
 });
 
+test('prints an intake ticket with the order number and clothing details', () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  render(
+    <LaundryOrdersWorkspace
+      orders={[order]}
+      workspaceName="Laundry Contoh"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', {
+    name: `Cetak nota proses ${order.orderNumber}`,
+  }));
+  expect(print).toHaveBeenCalledOnce();
+  const ticket = document.querySelector('.laundry-intake-ticket[data-printing="true"]');
+  expect(ticket?.textContent).toContain(order.orderNumber);
+  expect(ticket?.textContent).toContain('Kemeja');
+  expect(ticket?.textContent).toContain('Berat timbangan');
+  expect(ticket?.textContent).toContain('Tempelkan nota ini pada cucian agar tidak tertukar.');
+
+  fireEvent(window, new Event('afterprint'));
+  expect(document.querySelector('.laundry-intake-ticket[data-printing="true"]')).toBeNull();
+  print.mockRestore();
+});
+
 test('records an outstanding payment for a laundry order', () => {
   const unpaidOrder = {
     ...order,
     paymentStatus: 'partial',
     total: 25000,
+    paymentTiming: 'after_completion',
+    status: 'ready',
     payments: [{ amount: 10000, method: 'Tunai' }],
   };
   const onRecordPayment = vi.fn();
@@ -63,6 +100,7 @@ test('records an outstanding payment for a laundry order', () => {
       busyOrderId=""
       onAdvanceStatus={vi.fn()}
       onRecordPayment={onRecordPayment}
+      onOpenCashier={vi.fn()}
     />,
   );
 
@@ -71,6 +109,28 @@ test('records an outstanding payment for a laundry order', () => {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
   expect(onRecordPayment).toHaveBeenCalledWith(unpaidOrder, 15000, 'Tunai');
+});
+
+test('routes outstanding direct-pay laundry orders to the cashier', () => {
+  const unpaidOrder = { ...order, paymentStatus: 'unpaid', payments: [], paymentTiming: 'immediate' };
+  const onOpenCashier = vi.fn();
+  render(
+    <LaundryOrdersWorkspace
+      orders={[unpaidOrder]}
+      workspaceName="Laundry Contoh"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+      onOpenCashier={onOpenCashier}
+    />,
+  );
+
+  expect(screen.queryByRole('spinbutton', {
+    name: `Jumlah pembayaran ${order.orderNumber}`,
+  })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Buka kasir untuk bayar' }));
+  expect(onOpenCashier).toHaveBeenCalled();
 });
 
 test('holds deferred laundry payments until the order is ready for pickup', () => {

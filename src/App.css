@@ -854,6 +854,12 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .laundry-package-picker .field { display: grid; gap: 7px; color: #506258; font-size: 10px; font-weight: 600; }
 .laundry-package-picker .field input,
 .laundry-package-picker .field select { min-height: 43px; padding: 0 12px; border: 1px solid #dfe9e2; border-radius: 9px; color: #304238; background: #fff; font: inherit; }
+.laundry-intake-items { display: grid; gap: 12px; padding: 14px; border: 1px solid #e1ece4; border-radius: 11px; background: #ffffffc9; }
+.laundry-intake-items > div:first-child { display: grid; gap: 4px; color: #304238; font-size: 11px; }
+.laundry-intake-items > div:first-child small { color: #819087; font-size: 9px; }
+.laundry-intake-item-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(90px, .7fr) auto; align-items: end; gap: 10px; }
+.laundry-weight-reference { display: grid; min-height: 43px; align-content: center; gap: 4px; color: #64746a; font-size: 9px; }
+.laundry-weight-reference strong { color: #2f4739; font-size: 12px; }
 .laundry-package-summary { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid #e1ece4; border-radius: 11px; background: #ffffffd9; }
 .laundry-package-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 11px; color: #248159; background: #e8f6ec; font-size: 18px; }
 .laundry-package-summary > div { display: grid; gap: 4px; }
@@ -899,6 +905,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .laundry-payment-form { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(120px, .7fr) auto; align-items: end; gap: 10px; margin-bottom: 13px; padding: 13px; border: 1px solid #e8eee9; border-radius: 11px; background: #f8faf8; }
 .laundry-payment-form .field { display: grid; gap: 5px; color: #6b7b71; font-size: 9px; }
 .laundry-payment-form .field input, .laundry-payment-form .field select { min-height: 36px; padding: 0 9px; border: 1px solid #e0e8e2; border-radius: 7px; color: #384b3f; background: #fff; font: inherit; }
+.laundry-cashier-payment-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; padding: 12px; border: 1px solid #e8eee9; border-radius: 10px; background: #f8faf8; }
+.laundry-cashier-payment-note p { color: #6b7b71; font-size: 9px; }
 .laundry-order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .laundry-order-actions .button { min-height: 34px; font-size: 9px; text-decoration: none; }
 .laundry-manual-wa-note { display: block; margin-top: 9px; color: #8a968e; font-size: 8px; }
@@ -1038,6 +1046,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
   .laundry-package-actions { grid-template-columns: 1fr; }
   .laundry-package-summary { align-items: flex-start; flex-wrap: wrap; }
   .laundry-package-summary .laundry-package-estimate { margin-left: auto; }
+  .laundry-intake-item-row { grid-template-columns: 1fr; }
+  .laundry-cashier-payment-note { align-items: flex-start; flex-direction: column; }
   .laundry-orders-hero { align-items: flex-start; padding: 17px; }
   .laundry-orders-summary { min-width: 88px; padding: 10px; }
   .laundry-order-card { padding: 14px; }
@@ -1171,19 +1181,19 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .pdi-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .pdi-detail-heading h3 { margin: 0; color: var(--ui-text, #26352e); font-size: 13px; }
 .pdi-detail-heading p { margin: 5px 0 0; color: var(--ui-muted, #74817a); font-size: 10px; }
-.pdi-detail-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.pdi-detail-form .field { min-width: 0; margin: 0; }
+.pdi-detail-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.pdi-detail-form > .field { display: grid; min-width: 0; align-content: start; gap: 7px; margin: 0; }
 .pdi-detail-form .field input, .pdi-detail-form .field textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 8px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 11px; }
 .pdi-detail-form .field input { height: 38px; }
 .pdi-detail-form .field textarea { min-height: 74px; padding-top: 9px; resize: vertical; }
-.pdi-detail-form > .pdi-checklist { display: block; grid-column: 1 / -1; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 10px; background: var(--ui-surface-subtle, #f8faf9); }
+.pdi-detail-form > .pdi-checklist { display: block; width: 100%; grid-column: 1 / -1; min-width: 0; box-sizing: border-box; margin: 0; padding: 12px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 10px; background: var(--ui-surface-subtle, #f8faf9); }
 .pdi-detail-form > .pdi-checklist legend { padding: 0 5px; color: var(--ui-text, #43544a); font-size: 11px; font-weight: 700; }
-.pdi-checklist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pdi-checklist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
 .pdi-detail-form > .pdi-note-field { grid-column: 1 / -1; }
-.pdi-detail-form .pdi-checklist-row { display: flex; min-width: 0; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--ui-border, #e5ece7); border-radius: 8px; color: var(--ui-text, #3e4a42); background: var(--ui-surface-raised, #fff); font-size: 10px; }
-.pdi-detail-form .pdi-checklist-row > span { min-width: 0; flex: 1; line-height: 1.35; white-space: normal; }
-.pdi-detail-form .pdi-checklist-row small { display: inline; margin: 0 0 0 4px; color: var(--ui-muted, #7c8980); }
-.pdi-detail-form .pdi-checklist-row select { width: 84px; min-width: 84px; height: 34px; padding: 0 8px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 7px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 10px; }
+.pdi-detail-form .pdi-checklist-row { display: grid; min-width: 0; min-height: 52px; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; gap: 8px; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ui-border, #e5ece7); border-radius: 8px; color: var(--ui-text, #3e4a42); background: var(--ui-surface-raised, #fff); font-size: 11px; }
+.pdi-detail-form .pdi-checklist-row > span { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.pdi-detail-form .pdi-checklist-row small { display: block; margin-top: 2px; color: var(--ui-muted, #7c8980); }
+.pdi-detail-form .pdi-checklist-row select { width: 76px; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--ui-border, #dfe8e2); border-radius: 7px; color: var(--ui-text, #26352e); background: var(--ui-surface-raised, #fff); font-size: 11px; }
 .pdi-detail-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px; }
 .pdi-detail-actions .button { min-height: 36px; padding: 0 13px; border-radius: 8px; font-size: 10px; }
 @media (max-width: 900px) {
@@ -1191,8 +1201,11 @@ td .spk-id { color: #316d50; font-size: 9px; }
 }
 @media (max-width: 560px) {
   .pdi-detail-form { grid-template-columns: minmax(0, 1fr); }
-  .pdi-checklist-grid { grid-template-columns: minmax(0, 1fr); }
+  .pdi-checklist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pdi-detail-heading { align-items: flex-start; }
+}
+@media (max-width: 400px) {
+  .pdi-checklist-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .pdi-checklist-ready { color: #28734e !important; }
 .pdi-checklist-pending { color: #98631b !important; }
@@ -1205,6 +1218,19 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .delivery-schedule-history li span, .delivery-schedule-history li small { display: block; }
 .delivery-schedule-history li small { margin-top: 2px; color: #89918b; }
 .dealer-print-document { display: none; }
+.laundry-intake-ticket { display: none; }
+.laundry-intake-ticket header { padding-bottom: 4mm; border-bottom: 1px solid #222; text-align: center; }
+.laundry-intake-ticket header span { font-size: 9pt; font-weight: 700; letter-spacing: .5px; }
+.laundry-intake-ticket h1 { margin: 2mm 0 0; font-size: 18pt; }
+.laundry-intake-ticket dl { display: grid; gap: 1mm; margin: 4mm 0; }
+.laundry-intake-ticket dl > div, .laundry-intake-ticket-items > div { display: flex; justify-content: space-between; gap: 4mm; padding: 1.5mm 0; border-bottom: .25mm solid #bbb; }
+.laundry-intake-ticket dt { font-weight: 500; }
+.laundry-intake-ticket dd { margin: 0; font-weight: 700; text-align: right; }
+.laundry-intake-ticket h2 { margin: 4mm 0 1mm; padding-bottom: 1mm; border-bottom: 1px solid #444; font-size: 10pt; text-transform: uppercase; }
+.laundry-intake-ticket-items > div > span { display: grid; gap: 1mm; }
+.laundry-intake-ticket-items small { color: #444; font-size: 8pt; }
+.laundry-intake-ticket-total { display: flex; justify-content: space-between; margin-top: 3mm; padding-top: 2mm; border-top: 1px solid #222; font-size: 11pt; font-weight: 700; }
+.laundry-intake-ticket > p { margin-top: 7mm; padding-top: 2mm; border-top: 1px dashed #777; font-size: 8pt; text-align: center; }
 .spk-document-banner { margin-bottom: 14px; overflow: hidden; border-radius: 4px; }
 .spk-document-banner-image { display: block; width: 100%; max-height: 36mm; object-fit: contain; }
 .spk-document-banner-generated, .spk-banner-generated { display: flex; min-height: 30mm; align-items: center; gap: 16px; padding: 7mm 8mm; color: #fff; background: #ed1c24; }
@@ -1216,39 +1242,51 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .dealer-document-header > strong { color: #26352c; font-size: 16px; }
 .dealer-document-header h1 { margin: 12px 0 5px; color: #26352c; font-size: 18px; letter-spacing: .5px; }
 .dealer-document-header p { color: #56625a; font-size: 11px; }
-.waybill-print-document .dealer-document-header { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .7fr) minmax(0, 1.15fr); align-items: center; gap: 5mm; min-height: 0; padding: 0 0 4mm; border: 0; border-bottom: 1px solid #333; border-radius: 0; color: #111; background: #fff; text-align: left; }
-.waybill-document-brand { display: flex; min-width: 0; align-items: center; gap: 3mm; }
-.waybill-document-brand > img { width: 17mm; max-height: 17mm; flex: 0 0 auto; object-fit: contain; }
+.waybill-print-document .dealer-document-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr); align-items: center; gap: 5mm; min-height: 24mm; padding: 0 0 4mm; border: 0; border-bottom: 1px solid #333; border-radius: 0; color: #111; background: #fff; text-align: left; }
+.waybill-document-brand { min-width: 0; }
 .waybill-document-brand > div { display: grid; min-width: 0; gap: 1mm; }
-.waybill-document-brand strong { color: #111; font-size: 9pt; line-height: 1.2; }
+.waybill-document-brand strong { color: #111; font-size: 10pt; line-height: 1.2; }
 .waybill-document-brand span { color: #222; font-size: 7pt; line-height: 1.25; overflow-wrap: anywhere; }
 .waybill-document-title { display: grid; justify-items: center; text-align: center; }
 .waybill-print-document .dealer-document-header .waybill-document-title h1 { margin: 0; color: #111; font-size: 17pt; letter-spacing: .5px; }
-.waybill-document-meta { display: grid; gap: 1mm; margin: 0; }
-.waybill-document-meta > div { display: grid; grid-template-columns: 31mm minmax(0, 1fr); gap: 2mm; padding: 1mm 0; border-bottom: .25mm solid #aaa; }
+.waybill-document-logo { display: grid; min-width: 0; justify-items: end; }
+.waybill-document-logo img { width: 32mm; max-height: 20mm; object-fit: contain; }
+.waybill-document-logo strong { color: #111; font-size: 12pt; font-weight: 800; }
+.waybill-document-meta { display: grid; gap: .5mm; margin: 0; }
+.waybill-document-meta > div { display: grid; grid-template-columns: minmax(24mm, .9fr) minmax(0, 1.1fr); gap: 1mm; padding: .7mm 0; border-bottom: .25mm solid #aaa; }
 .waybill-document-meta dt { color: #222; font-size: 7pt; }
 .waybill-document-meta dd { margin: 0; color: #111; font-size: 7pt; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
-.waybill-document-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; gap: 5mm; margin-top: 5mm; }
+.waybill-document-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, .95fr); align-items: start; gap: 4mm; margin-top: 4mm; }
 .waybill-document-section { break-inside: avoid; page-break-inside: avoid; }
-.waybill-document-section h2 { margin: 0 0 2mm; padding-bottom: 1.5mm; border-bottom: 1px solid #444; color: #111; font-size: 8pt; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; }
+.waybill-document-section h2 { margin: 0 0 1.5mm; padding-bottom: 1.2mm; border-bottom: 1px solid #444; color: #111; font-size: 8pt; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; }
+.waybill-handover-section h2:not(:first-child) { margin-top: 3mm; }
 .waybill-print-document .dealer-document-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
-.waybill-print-document .dealer-document-fields > div { display: grid; grid-template-columns: 31mm minmax(0, 1fr); gap: 1.5mm; align-items: start; min-height: 6mm; padding: 1.3mm 0; border: 0; border-bottom: .25mm solid #bbb; border-radius: 0; background: transparent; }
+.waybill-print-document .dealer-document-fields > div { display: grid; grid-template-columns: 27mm minmax(0, 1fr); gap: 1.2mm; align-items: start; min-height: 5.5mm; padding: 1mm 0; border: 0; border-bottom: .25mm solid #bbb; border-radius: 0; background: transparent; }
 .waybill-print-document .dealer-document-fields dt { color: #222; font-size: 7pt; line-height: 1.25; }
 .waybill-print-document .dealer-document-fields dd { margin: 0; color: #111; font-size: 7pt; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
 .waybill-checklist-table { width: 100%; border-collapse: collapse; color: #111; font-size: 7pt; }
-.waybill-checklist-table th { padding: 1.5mm 1mm; border-bottom: 1px solid #444; color: #111; font-weight: 700; text-align: left; }
-.waybill-checklist-table th:nth-child(n+2), .waybill-checklist-table td:nth-child(n+2) { width: 12mm; text-align: center; }
-.waybill-checklist-table td { padding: 1.5mm 1mm; border-bottom: .25mm solid #bbb; }
+.waybill-checklist-table th { padding: 1.2mm .7mm; border-bottom: 1px solid #444; color: #111; font-size: 6.5pt; font-weight: 700; text-align: left; }
+.waybill-checklist-table th:nth-child(2), .waybill-checklist-table td:nth-child(2) { width: 8mm; text-align: center; }
+.waybill-checklist-table th:nth-child(n+3), .waybill-checklist-table td:nth-child(n+3) { width: 15mm; text-align: center; }
+.waybill-checklist-table td { padding: 1.2mm .7mm; border-bottom: .25mm solid #bbb; }
 .waybill-checkmark { display: inline-flex; width: 4mm; height: 4mm; align-items: center; justify-content: center; border: 1px solid #555; color: #111; font-size: 9pt; font-weight: 800; line-height: 1; }
-.waybill-document-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1mm 4mm; margin-top: 5mm; padding: 2mm 0; border-top: 1px solid #444; border-bottom: 1px solid #aaa; color: #111; font-size: 7pt; }
+.waybill-pdi-result { display: block; color: #333; font-size: 6pt; }
+.waybill-document-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1mm 4mm; margin-top: 3mm; padding: 1.5mm 0; border-top: 1px solid #444; border-bottom: 1px solid #aaa; color: #111; font-size: 7pt; }
 .waybill-document-note > strong { font-size: 7pt; }
 .waybill-document-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .waybill-document-note small { color: #333; font-size: 6.5pt; }
 .waybill-document-note > span { grid-column: 2; grid-row: 1 / span 3; align-self: center; white-space: nowrap; }
-.waybill-print-document .dealer-document-signatures { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12mm; margin-top: 6mm; }
-.waybill-print-document .dealer-document-signatures > div { display: grid; min-height: 28mm; justify-items: center; gap: 1mm; border-bottom: 0; text-align: center; }
-.waybill-print-document .dealer-document-signatures span { color: #111; font-size: 7pt; font-weight: 700; }
-.waybill-print-document .waybill-signature-line { display: block; width: 100%; height: 20mm; margin: 0; border-bottom: 1px solid #333; }
+.waybill-print-document .dealer-document-signatures { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8mm; margin-top: 3mm; }
+.waybill-print-document .dealer-document-signatures > div { display: grid; min-height: 36mm; grid-template-rows: auto 1fr auto; justify-items: center; gap: 1mm; border: 1px solid #333; text-align: center; }
+.waybill-print-document .dealer-document-signatures span { width: 100%; padding: 1mm; border-bottom: 1px solid #333; color: #111; font-size: 7pt; font-weight: 700; }
+.waybill-print-document .waybill-signature-line { display: block; width: 100%; height: 17mm; margin: 0; border-bottom: 0; }
+.waybill-print-document .dealer-document-signatures small { padding-bottom: 1mm; color: #111; font-size: 6.5pt; }
+.waybill-bottom-information { margin-top: 2mm; padding: 1mm 2mm; border: 1px solid #333; color: #111; }
+.waybill-bottom-information > strong { display: block; margin-bottom: .5mm; font-size: 7pt; }
+.waybill-bottom-information ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5mm 5mm; margin: 0; padding-left: 5mm; }
+.waybill-bottom-information li { display: flex; min-width: 0; align-items: baseline; gap: 1mm; font-size: 6.5pt; line-height: 1.2; }
+.waybill-bottom-information li span { flex: 0 0 auto; }
+.waybill-bottom-information li i { min-width: 12mm; flex: 1 1 auto; border-bottom: .25mm solid #555; }
 .waybill-selector-card { padding: 18px 20px; }
 .waybill-selector-card .field { width: min(100%, 520px); margin: 0; }
 .waybill-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -1391,7 +1429,13 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .app-shell[data-dashboard-mode="dark"] .laundry-package-picker { background: linear-gradient(135deg, #1d342e, #1c2d3b); }
 .app-shell[data-dashboard-mode="dark"] .laundry-package-picker .field,
 .app-shell[data-dashboard-mode="dark"] .laundry-pos-eyebrow { color: #9cddba; }
+.app-shell[data-dashboard-mode="dark"] .laundry-intake-items,
+.app-shell[data-dashboard-mode="dark"] .laundry-intake-item-row .field,
 .app-shell[data-dashboard-mode="dark"] .laundry-package-summary { border-color: #31483e; background: #1c2c38; }
+.app-shell[data-dashboard-mode="dark"] .laundry-intake-items > div:first-child,
+.app-shell[data-dashboard-mode="dark"] .laundry-weight-reference strong { color: #e2eee7; }
+.app-shell[data-dashboard-mode="dark"] .laundry-intake-items > div:first-child small,
+.app-shell[data-dashboard-mode="dark"] .laundry-weight-reference { color: #a2b3aa; }
 .app-shell[data-dashboard-mode="dark"] .laundry-package-summary strong { color: #e2eee7; }
 .app-shell[data-dashboard-mode="dark"] .laundry-package-summary small { color: #a2b3aa; }
 .app-shell[data-dashboard-mode="dark"] .laundry-package-icon { color: #a8e7c2; background: #284537; }
@@ -1530,6 +1574,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
   @media print {
     @page { margin: 8mm; }
     @page motorReceipt { size: A5 landscape; margin: 8mm; }
+    @page laundryIntakeTicket { size: A5 portrait; margin: 8mm; }
     @page dealerDocument { size: A4 portrait; margin: 12mm; }
     @page waybillDocument { size: A4 landscape; margin: 10mm; }
     body * { visibility: hidden !important; }
@@ -1546,6 +1591,8 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .motor-receipt[data-printing="true"] .motor-receipt-signature { min-height: 55px; }
     .dealer-print-document[data-printing="true"], .dealer-print-document[data-printing="true"] * { visibility: visible !important; }
     .dealer-print-document[data-printing="true"] { page: dealerDocument; display: block !important; position: absolute; top: 0; left: 0; width: 186mm; padding: 0; border: 0; color: #111; background: #fff; }
+    .laundry-intake-ticket[data-printing="true"], .laundry-intake-ticket[data-printing="true"] * { visibility: visible !important; }
+    .laundry-intake-ticket[data-printing="true"] { page: laundryIntakeTicket; display: block !important; position: fixed; top: 0; left: 0; width: 132mm; box-sizing: border-box; padding: 0; color: #111; background: #fff; }
     .waybill-print-document[data-printing="true"] { page: waybillDocument; width: 277mm; }
     .spk-document-banner { margin-bottom: 8mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .spk-document-banner-image { max-height: 36mm; }

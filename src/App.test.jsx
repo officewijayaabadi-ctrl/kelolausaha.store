@@ -750,7 +750,10 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
             customerPhone: '081234567890',
             subtotal: 30000,
             total: 30000,
-            details: JSON.parse(options.body).details,
+            details: {
+              ...request.details,
+              clothingItems: request.clothingItems,
+            },
             items: [{
               productId: 'wash-express',
               name: 'Cuci komplit express',
@@ -771,13 +774,16 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   render(<App />);
 
   expect(await screen.findByText('KASIR')).toBeDefined();
-  expect(screen.queryByRole('button', { name: 'Kasir' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Kasir Laundry/ }));
-  expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Transaksi Baru' }));
+  expect(await screen.findByRole('heading', { name: 'Transaksi Baru' })).toBeDefined();
   fireEvent.change(screen.getByRole('combobox', { name: 'Pilih paket laundry' }), {
     target: { value: 'wash-express' },
   });
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah paket laundry' }), {
+  fireEvent.change(screen.getByLabelText('Jenis pakaian 1'), { target: { value: 'Kemeja' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah pakaian 1' }), {
+    target: { value: '2' },
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Berat timbangan awal' }), {
     target: { value: '2.5' },
   });
   expect(screen.getAllByText(/30\.000/).length).toBeGreaterThan(0);
@@ -791,8 +797,11 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
 
   fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Ayu' } });
   fireEvent.change(screen.getByLabelText('Nomor WhatsApp'), { target: { value: '081234567890' } });
-  fireEvent.change(screen.getByLabelText('Jumlah dibayar sekarang'), { target: { value: '30000' } });
-  fireEvent.click(screen.getByRole('button', { name: /Simpan pesanan & lanjut bayar/ }));
+  expect(screen.queryByLabelText('Jumlah dibayar langsung')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Lanjut ke kasir untuk bayar/ }));
+  expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
+  expect(screen.getByLabelText('Jumlah dibayar langsung').value).toBe('30000');
+  fireEvent.click(screen.getByRole('button', { name: /Bayar & masuk antrean proses/ }));
   expect(await screen.findByRole('heading', { name: 'Status cucian' })).toBeDefined();
   expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
   expect(screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
@@ -805,12 +814,20 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
       pricingUnit: 'kg',
       weight: 2.5,
     },
+    clothingItems: [{ name: 'Kemeja', quantity: 2 }],
     paymentTiming: 'immediate',
     initialPayment: 30000,
   });
 
-  fireEvent.click(screen.getByRole('button', { name: /Kasir Laundry/ }));
-  expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Transaksi Baru' }));
+  expect(await screen.findByRole('heading', { name: 'Transaksi Baru' })).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Jenis pakaian 1'), { target: { value: 'Celana' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah pakaian 1' }), {
+    target: { value: '1' },
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Berat timbangan awal' }), {
+    target: { value: '1.5' },
+  });
   fireEvent.click(screen.getByRole('button', { name: /Tambah paket/ }));
   fireEvent.change(screen.getByLabelText('Nama pelanggan'), { target: { value: 'Ayu' } });
   fireEvent.change(screen.getByLabelText('Nomor WhatsApp'), { target: { value: '081234567890' } });
@@ -818,7 +835,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
     target: { value: 'after_completion' },
   });
   expect(screen.queryByLabelText('Jumlah dibayar sekarang')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Simpan pesanan, bayar setelah selesai/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Simpan & masuk antrean proses/ }));
   expect(await screen.findByText('LDR-20261202-0002')).toBeDefined();
   const deferredOrderRequest = fetchMock.mock.calls
     .filter(([url]) => url === '/api/operations/orders')
@@ -826,6 +843,8 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(deferredOrderRequest).toMatchObject({
     paymentTiming: 'after_completion',
     initialPayment: 0,
+    details: { weight: 1.5 },
+    clothingItems: [{ name: 'Celana', quantity: 1 }],
   });
 });
 
