@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
 import { businessTypes } from '../shared/business-modules.js';
@@ -18,6 +18,12 @@ function invalid(message, status = 400) {
   const error = new Error(message);
   error.status = status;
   return error;
+}
+
+function receiptLinkSignature(id, expiresAt) {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error('SESSION_SECRET belum dikonfigurasi untuk tautan nota.');
+  return createHmac('sha256', secret).update(`${id}.${expiresAt}`).digest('base64url');
 }
 
 function validDate(value) {
@@ -309,7 +315,9 @@ function operationalBranchScope(req) {
   return req.user.branch_id;
 }
 
-export function createOperationsRouter({ pool, authenticate, requireTenant, requireActiveTenant, requireRole }) {
+export function createOperationsRouter({
+  pool, authenticate, requireTenant, requireActiveTenant, requireRole, getAppOrigin,
+}) {
   const router = express.Router();
   const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', ...dealerSalesRoles];
   const managerRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'ADMIN'];
@@ -954,11 +962,105 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
     }
   });
 
+  router.post('/orders/:id/receipt-link', authenticate, requireTenant, requireActiveTenant, requireRole(...staffRoles), async (req, res, next) => {
+    const branchId = operationalBranchScope(req);
+    if (!uuidPattern.test(req.params.id)) return res.status(404).json({ message: 'Nota tidak ditemukan.' });
+    try {
+      const order = await pool.query(
+        `SELECT id FROM business_orders
+         WHERE id = $1 AND company_id = $2 AND business_type = 'laundry'
+           AND payment_status = 'paid'
+           AND ($3::uuid IS NULL OR branch_id = $3)`,
+        [req.params.id, req.user.company_id, branchId],
+      );
+      if (!order.rowCount) return res.status(404).json({ message: 'Nota tidak ditemukan.' });
+      const link = await pool.query(
+        `INSERT INTO business_order_receipt_links (company_id, order_id, expires_at)
+         VALUES ($1, $2, now() + interval '30 days')
+         ON CONFLICT (company_id, order_id) DO UPDATE
+         SET expires_at = CASE
+           WHEN business_order_receipt_links.expires_at > now()
+             THEN business_order_receipt_links.expires_at
+           ELSE now() + interval '30 days'
+         END
+         RETURNING id, floor(extract(epoch FROM expires_at))::bigint AS "expiresAt"`,
+        [req.user.company_id, req.params.id],
+      );
+      const { id, expiresAt } = link.rows[0];
+      const token = `${id}.${receiptLinkSignature(id, expiresAt)}`;
+      const origin = String(getAppOrigin
+        ? getAppOrigin(req)
+        : process.env.APP_ORIGIN || `${req.protocol}://${req.get('host')}`)
+        .trim()
+        .replace(/\/+$/, '');
+      res.status(201).json({
+        url: `${origin}/#receipt=${encodeURIComponent(token)}`,
+        expiresAt: new Date(Number(expiresAt) * 1000).toISOString(),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   return router;
 }
 
 export function createPublicOperationsRouter({ pool }) {
   const router = express.Router();
+
+  router.get('/receipts/:token', async (req, res, next) => {
+    const [id, signature, extra] = String(req.params.token).split('.');
+    if (extra !== undefined || !uuidPattern.test(id || '') || !/^[\w-]{43}$/.test(signature || '')) {
+      return res.status(404).json({ message: 'Nota tidak ditemukan atau tautan sudah kedaluwarsa.' });
+    }
+    try {
+      const result = await pool.query(
+        `SELECT floor(extract(epoch FROM l.expires_at))::bigint AS "expiresAt",
+                o.order_number AS "receiptNumber", o.customer_name AS customer,
+                o.created_at AS "createdAt", o.total,
+                o.payment_status AS "paymentStatus",
+                c.name AS "businessName",
+                COALESCE(c.theme_settings ->> 'logoUrl', '') AS "logoUrl",
+                COALESCE(c.theme_settings -> 'receiptSettings', '{}'::jsonb) AS "receiptSettings",
+                COALESCE((
+                  SELECT jsonb_agg(jsonb_build_object(
+                    'name', i.item_name, 'unit', i.unit, 'quantity', i.quantity,
+                    'price', i.unit_price
+                  ) ORDER BY i.id)
+                  FROM business_order_items i
+                  WHERE i.company_id = o.company_id AND i.order_id = o.id
+                ), '[]'::jsonb) AS items,
+                COALESCE((
+                  SELECT p.payment_method
+                  FROM business_payments p
+                  WHERE p.company_id = o.company_id AND p.order_id = o.id
+                  ORDER BY p.paid_at DESC LIMIT 1
+                ), 'Belum dibayar') AS "paymentMethod"
+         FROM business_order_receipt_links l
+         JOIN business_orders o ON o.id = l.order_id AND o.company_id = l.company_id
+         JOIN companies c ON c.id = o.company_id
+         WHERE l.id = $1 AND l.expires_at > now() AND o.business_type = 'laundry'`,
+        [id],
+      );
+      if (!result.rowCount) return res.status(404).json({ message: 'Nota tidak ditemukan atau tautan sudah kedaluwarsa.' });
+      const receipt = result.rows[0];
+      const expected = Buffer.from(receiptLinkSignature(id, receipt.expiresAt));
+      const supplied = Buffer.from(signature);
+      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+        return res.status(404).json({ message: 'Nota tidak ditemukan atau tautan sudah kedaluwarsa.' });
+      }
+      const { logoUrl, receiptSettings, ...safeReceipt } = receipt;
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        receipt: {
+          ...safeReceipt,
+          receiptSettings: { ...receiptSettings, logoUrl },
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get('/restaurant/:companyId/menu', async (req, res, next) => {
     if (!uuidPattern.test(req.params.companyId)) return res.status(404).json({ message: 'Menu tidak ditemukan.' });

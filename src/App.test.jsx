@@ -739,6 +739,15 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
         blob: async () => new Blob(['logo'], { type: 'image/png' }),
       };
     }
+    if (url === '/api/operations/orders/laundry-order-immediate/receipt-link') {
+      return {
+        ok: true,
+        json: async () => ({
+          url: 'https://kelolausaha.store/#receipt=receipt-link-token',
+          expiresAt: '2027-01-03T10:00:00.000Z',
+        }),
+      };
+    }
     if (url === '/api/operations/orders' && options.method === 'POST') {
       const request = JSON.parse(options.body);
       return {
@@ -825,35 +834,7 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(screen.getByRole('status').textContent).toContain('Kembalian');
   expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
   expect(screen.getByRole('button', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
-  const nativeUrl = URL;
-  class TestUrl extends nativeUrl {}
-  TestUrl.createObjectURL = vi.fn(() => 'blob:laundry-receipt');
-  TestUrl.revokeObjectURL = vi.fn();
-  vi.stubGlobal('URL', TestUrl);
-  vi.stubGlobal('Image', class {
-    set src(value) {
-      this.onload();
-    }
-  });
-  const nativeShare = vi.fn().mockResolvedValue(undefined);
-  const canShare = vi.fn(({ files }) => files.length === 1 && files[0].type === 'image/png');
-  vi.stubGlobal('navigator', { canShare, share: nativeShare });
-  const context = { drawImage: vi.fn() };
-  const originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
-  const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
-  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: vi.fn(() => context),
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
-    configurable: true,
-    value: vi.fn((callback) => callback(new Blob(['receipt image'], { type: 'image/png' }))),
-  });
   const openWhatsApp = vi.spyOn(window, 'open').mockReturnValue({});
-  const downloadedFiles = [];
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
-    downloadedFiles.push(this.download);
-  });
   fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Update status' }));
   expect(openWhatsApp).toHaveBeenCalledOnce();
   const statusUrl = new URL(openWhatsApp.mock.calls[0][0]);
@@ -861,22 +842,22 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(statusUrl.pathname).toBe('/6281234567890');
   expect(statusUrl.searchParams.get('text')).toContain('⏳ *MENUNGGU PROSES*');
   expect(statusUrl.searchParams.get('text')).toContain('*LONDRI BERKAH ABADI*');
-  expect(await screen.findByText(/Nota digital diunduh/)).toBeDefined();
-  expect(nativeShare).not.toHaveBeenCalled();
-  expect(downloadedFiles).toContain('LDR-20261202-0001.png');
-  const receiptSvg = await new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.readAsText(TestUrl.createObjectURL.mock.calls[0][0]);
+  expect(statusUrl.searchParams.get('text')).not.toContain('receipt-link-token');
+  const whatsappWindow = { location: { replace: vi.fn() }, close: vi.fn() };
+  openWhatsApp.mockReturnValueOnce(whatsappWindow);
+  fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Nota lunas' }));
+  await waitFor(() => {
+    expect(whatsappWindow.location.replace).toHaveBeenCalledOnce();
   });
-  expect(receiptSvg).toContain('STRUK PEMBAYARAN');
-  expect(receiptSvg).toContain('Jl. Melati No. 18');
-  expect(receiptSvg).toContain('Terima kasih sudah mencuci di sini.');
-  expect(receiptSvg).toContain('<image href="data:image/png;base64,');
-  if (originalGetContext) Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
-  else delete HTMLCanvasElement.prototype.getContext;
-  if (originalToBlob) Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
-  else delete HTMLCanvasElement.prototype.toBlob;
+  const receiptMessageUrl = new URL(whatsappWindow.location.replace.mock.calls[0][0]);
+  expect(receiptMessageUrl.origin).toBe('https://wa.me');
+  expect(receiptMessageUrl.searchParams.get('text')).toContain('NOTA PEMBAYARAN LAUNDRY');
+  expect(receiptMessageUrl.searchParams.get('text')).toContain('https://kelolausaha.store/#receipt=receipt-link-token');
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/operations/orders/laundry-order-immediate/receipt-link',
+    { method: 'POST' },
+  );
+  expect(await screen.findByText(/Tautan nota digital berlaku sampai/)).toBeDefined();
   const createOrderRequest = fetchMock.mock.calls.find(([url]) => url === '/api/operations/orders');
   expect(JSON.parse(createOrderRequest[1].body)).toMatchObject({
     customerName: 'Ayu',

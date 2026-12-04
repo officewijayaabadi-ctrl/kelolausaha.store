@@ -1,0 +1,77 @@
+.public-receipt-page {
+  min-height: 100vh;
+  padding: clamp(20px, 5vw, 56px) 16px;
+  background: #f3f6f4;
+  color: #26352e;
+  font-family: Inter, Arial, sans-serif;
+}
+
+.public-receipt-card {
+  width: min(100%, 760px);
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 36px);
+  border: 1px solid #e3e9e5;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 16px 48px rgb(26 50 36 / 8%);
+  text-align: center;
+}
+
+.public-receipt-brand {
+  margin: 0 0 8px;
+  color: #16834f;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.public-receipt-card h1 {
+  margin: 0;
+  font-size: clamp(24px, 5vw, 34px);
+}
+
+.public-receipt-business {
+  margin: 8px 0 22px;
+  color: #66736b;
+}
+
+.public-receipt-image {
+  display: block;
+  width: min(100%, 600px);
+  height: auto;
+  margin: 0 auto 20px;
+  border: 1px solid #e8ece9;
+  border-radius: 12px;
+}
+
+.public-receipt-download {
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 10px;
+  background: #087c49;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.public-receipt-download:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.public-receipt-expiry {
+  margin: 16px 0 0;
+  color: #6f7a73;
+  font-size: 13px;
+}
+
+.public-receipt-error {
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #fff0ef;
+  color: #a52a21;
+}

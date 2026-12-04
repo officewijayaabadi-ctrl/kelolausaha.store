@@ -93,7 +93,7 @@ test.each([
   }
 });
 
-test('prepares WhatsApp status message with the configured receipt callback', () => {
+test('prepares the status message without sharing a receipt link', () => {
   const onShareWhatsApp = vi.fn();
   render(
     <LaundryOrdersWorkspace
@@ -112,6 +112,26 @@ test('prepares WhatsApp status message with the configured receipt callback', ()
   expect(onShareWhatsApp.mock.calls[0][0]).toBe(order);
   expect(onShareWhatsApp.mock.calls[0][1]).toContain('⏳ *MENUNGGU PROSES*');
   expect(onShareWhatsApp.mock.calls[0][1]).toContain('*Berkah Laundry*');
+  expect(onShareWhatsApp.mock.calls[0][2]).toBeUndefined();
+});
+
+test('requests a public receipt link only for the paid receipt message', () => {
+  const onShareWhatsApp = vi.fn();
+  render(
+    <LaundryOrdersWorkspace
+      orders={[order]}
+      workspaceName="Berkah Laundry"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+      onShareWhatsApp={onShareWhatsApp}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Nota lunas' }));
+  expect(onShareWhatsApp.mock.calls[0][1]).toContain('NOTA PEMBAYARAN LAUNDRY');
+  expect(onShareWhatsApp.mock.calls[0][2]).toBe(true);
 });
 
 test('prints an intake ticket with the order number and clothing details', () => {

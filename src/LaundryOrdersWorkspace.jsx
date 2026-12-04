@@ -361,13 +361,13 @@ export default function LaundryOrdersWorkspace({
                   ? <button className="button button-quiet" onClick={() => onShareWhatsApp(order, statusMessage)} type="button">Buka WhatsApp · Update status</button>
                   : <a className="button button-quiet" href={messageUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Update status</a>)}
                 {receiptUrl && (onShareWhatsApp
-                  ? <button className="button button-secondary" onClick={() => onShareWhatsApp(order, receiptMessage)} type="button">Buka WhatsApp · Nota lunas</button>
+                  ? <button className="button button-secondary" onClick={() => onShareWhatsApp(order, receiptMessage, true)} type="button">Buka WhatsApp · Nota lunas</button>
                   : <a className="button button-secondary" href={receiptUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Nota lunas</a>)}
               </footer>
               {pickupNeedsPayment && <p className="laundry-pickup-payment-note">
                 Pembayaran harus lunas sebelum cucian diserahkan. Catat pembayaran terlebih dahulu.
               </p>}
-              <small className="laundry-manual-wa-note">Pesan WhatsApp disiapkan beserta nota digital. Staf tetap perlu melampirkan nota bila diminta, lalu menekan Kirim.</small>
+              <small className="laundry-manual-wa-note">Tautan nota digital tersedia saat berbagi nota lunas. Staf tetap perlu menekan Kirim di WhatsApp.</small>
               {printingOrderId === order.id && <article
                 aria-hidden="true"
                 className="laundry-intake-ticket"
