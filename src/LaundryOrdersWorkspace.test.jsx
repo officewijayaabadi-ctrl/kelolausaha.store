@@ -64,6 +64,14 @@ test('prints an intake ticket with the order number and clothing details', () =>
       busyOrderId=""
       onAdvanceStatus={vi.fn()}
       onRecordPayment={vi.fn()}
+      receiptSettings={{
+        mode: 'thermal',
+        storeAddress: 'Jl. Melati No. 18',
+        storePhone: '081234567890',
+        footerNote: 'Terima kasih sudah mencuci di sini.',
+        logoUrl: '/uploads/laundry-logo.svg',
+      }}
+      receiptAccent={{ color: '#059669', background: '#ecfdf5' }}
     />,
   );
 
@@ -75,7 +83,14 @@ test('prints an intake ticket with the order number and clothing details', () =>
   expect(ticket?.textContent).toContain(order.orderNumber);
   expect(ticket?.textContent).toContain('Kemeja');
   expect(ticket?.textContent).toContain('Berat timbangan');
+  expect(ticket?.textContent).toContain('Laundry Contoh');
+  expect(ticket?.textContent).toContain('Jl. Melati No. 18');
+  expect(ticket?.textContent).toContain('081234567890');
+  expect(ticket?.textContent).toContain('Terima kasih sudah mencuci di sini.');
   expect(ticket?.textContent).toContain('Tempelkan nota ini pada cucian agar tidak tertukar.');
+  expect(ticket?.getAttribute('data-receipt-mode')).toBe('thermal');
+  expect(ticket?.querySelector('img')?.getAttribute('src')).toBe('/uploads/laundry-logo.svg');
+  expect(ticket?.getAttribute('style')).toContain('#059669');
 
   fireEvent(window, new Event('afterprint'));
   expect(document.querySelector('.laundry-intake-ticket[data-printing="true"]')).toBeNull();

@@ -6169,6 +6169,8 @@ function App() {
             onAdvanceStatus={advanceLaundryOrder}
             onRecordPayment={recordLaundryPayment}
             onOpenCashier={() => openPage('Kasir')}
+            receiptSettings={receiptSettings}
+            receiptAccent={activeReceiptAccent}
           />
         ) : activePage === 'Kasir' && businessType === 'laundry' ? (
           <LaundryCashierWorkspace

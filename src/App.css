@@ -1221,18 +1221,26 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .delivery-schedule-history li small { margin-top: 2px; color: #89918b; }
 .dealer-print-document { display: none; }
 .laundry-intake-ticket { display: none; }
-.laundry-intake-ticket header { padding-bottom: 4mm; border-bottom: 1px solid #222; text-align: center; }
-.laundry-intake-ticket header span { font-size: 9pt; font-weight: 700; letter-spacing: .5px; }
+.laundry-intake-ticket header { display: grid; gap: 4mm; padding-bottom: 4mm; border-bottom: 1px solid var(--receipt-accent, #059669); }
+.laundry-intake-ticket-brand { display: flex; align-items: center; gap: 3mm; }
+.laundry-intake-ticket-brand img { width: 14mm; height: 14mm; object-fit: contain; }
+.laundry-intake-ticket-brand > div { display: grid; gap: 1mm; }
+.laundry-intake-ticket-brand strong { color: var(--receipt-accent, #059669); font-size: 11pt; }
+.laundry-intake-ticket-brand small { font-size: 8pt; line-height: 1.4; }
+.laundry-intake-ticket-heading { text-align: center; }
+.laundry-intake-ticket-heading span { font-size: 9pt; font-weight: 700; letter-spacing: .5px; }
 .laundry-intake-ticket h1 { margin: 2mm 0 0; font-size: 18pt; }
 .laundry-intake-ticket dl { display: grid; gap: 1mm; margin: 4mm 0; }
 .laundry-intake-ticket dl > div, .laundry-intake-ticket-items > div { display: flex; justify-content: space-between; gap: 4mm; padding: 1.5mm 0; border-bottom: .25mm solid #bbb; }
 .laundry-intake-ticket dt { font-weight: 500; }
 .laundry-intake-ticket dd { margin: 0; font-weight: 700; text-align: right; }
-.laundry-intake-ticket h2 { margin: 4mm 0 1mm; padding-bottom: 1mm; border-bottom: 1px solid #444; font-size: 10pt; text-transform: uppercase; }
+.laundry-intake-ticket h2 { margin: 4mm 0 1mm; padding-bottom: 1mm; border-bottom: 1px solid var(--receipt-accent, #444); color: var(--receipt-accent, #222); font-size: 10pt; text-transform: uppercase; }
 .laundry-intake-ticket-items > div > span { display: grid; gap: 1mm; }
 .laundry-intake-ticket-items small { color: #444; font-size: 8pt; }
 .laundry-intake-ticket-total { display: flex; justify-content: space-between; margin-top: 3mm; padding-top: 2mm; border-top: 1px solid #222; font-size: 11pt; font-weight: 700; }
-.laundry-intake-ticket > p { margin-top: 7mm; padding-top: 2mm; border-top: 1px dashed #777; font-size: 8pt; text-align: center; }
+.laundry-intake-ticket > p { margin-top: 4mm; padding-top: 2mm; border-top: 1px dashed #777; font-size: 8pt; text-align: center; }
+.laundry-intake-ticket-footer { color: var(--receipt-accent, #444); line-height: 1.5; }
+.laundry-intake-ticket-instruction { color: #555; }
 .spk-document-banner { margin-bottom: 14px; overflow: hidden; border-radius: 4px; }
 .spk-document-banner-image { display: block; width: 100%; max-height: 36mm; object-fit: contain; }
 .spk-document-banner-generated, .spk-banner-generated { display: flex; min-height: 30mm; align-items: center; gap: 16px; padding: 7mm 8mm; color: #fff; background: #ed1c24; }
@@ -1577,7 +1585,6 @@ td .spk-id { color: #316d50; font-size: 9px; }
   @media print {
     @page { margin: 8mm; }
     @page motorReceipt { size: A5 landscape; margin: 8mm; }
-    @page laundryIntakeTicket { size: A5 portrait; margin: 8mm; }
     @page dealerDocument { size: A4 portrait; margin: 12mm; }
     @page waybillDocument { size: A4 landscape; margin: 10mm; }
     body * { visibility: hidden !important; }
@@ -1595,7 +1602,9 @@ td .spk-id { color: #316d50; font-size: 9px; }
     .dealer-print-document[data-printing="true"], .dealer-print-document[data-printing="true"] * { visibility: visible !important; }
     .dealer-print-document[data-printing="true"] { page: dealerDocument; display: block !important; position: absolute; top: 0; left: 0; width: 186mm; padding: 0; border: 0; color: #111; background: #fff; }
     .laundry-intake-ticket[data-printing="true"], .laundry-intake-ticket[data-printing="true"] * { visibility: visible !important; }
-    .laundry-intake-ticket[data-printing="true"] { page: laundryIntakeTicket; display: block !important; position: fixed; top: 0; left: 0; width: 132mm; box-sizing: border-box; padding: 0; color: #111; background: #fff; }
+    .laundry-intake-ticket[data-printing="true"] { display: block !important; position: fixed; top: 0; left: 0; width: 100mm; box-sizing: border-box; padding: 0; color: #111; background: #fff; }
+    .laundry-intake-ticket[data-printing="true"][data-receipt-mode="thermal"] { width: 76mm; }
+    .laundry-intake-ticket[data-printing="true"][data-receipt-mode="mobile"] { width: 82mm; }
     .waybill-print-document[data-printing="true"] { page: waybillDocument; width: 277mm; }
     .spk-document-banner { margin-bottom: 8mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .spk-document-banner-image { max-height: 36mm; }

@@ -67,6 +67,8 @@ export default function LaundryOrdersWorkspace({
   onAdvanceStatus,
   onRecordPayment,
   onOpenCashier,
+  receiptSettings = {},
+  receiptAccent = { color: '#059669', background: '#ecfdf5' },
 }) {
   const [paymentDrafts, setPaymentDrafts] = useState({});
   const [paymentMethods, setPaymentMethods] = useState({});
@@ -246,10 +248,25 @@ export default function LaundryOrdersWorkspace({
                 aria-hidden="true"
                 className="laundry-intake-ticket"
                 data-printing="true"
+                data-receipt-mode={receiptSettings.mode || 'digital'}
+                style={{
+                  '--receipt-accent': receiptAccent.color,
+                  '--receipt-accent-background': receiptAccent.background,
+                }}
               >
                 <header>
-                  <span>TANDA TERIMA CUCIAN</span>
-                  <h1>{order.orderNumber}</h1>
+                  <div className="laundry-intake-ticket-brand">
+                    {receiptSettings.logoUrl && <img alt="" src={receiptSettings.logoUrl} />}
+                    <div>
+                      <strong>{workspaceName}</strong>
+                      {receiptSettings.storeAddress && <small>{receiptSettings.storeAddress}</small>}
+                      {receiptSettings.storePhone && <small>{receiptSettings.storePhone}</small>}
+                    </div>
+                  </div>
+                  <div className="laundry-intake-ticket-heading">
+                    <span>TANDA TERIMA CUCIAN</span>
+                    <h1>{order.orderNumber}</h1>
+                  </div>
                 </header>
                 <dl>
                   <div><dt>Nama pelanggan</dt><dd>{order.customerName}</dd></div>
@@ -278,7 +295,8 @@ export default function LaundryOrdersWorkspace({
                 <div className="laundry-intake-ticket-total">
                   <span>Total transaksi</span><strong>{currency.format(order.total)}</strong>
                 </div>
-                <p>Tempelkan nota ini pada cucian agar tidak tertukar.</p>
+                {receiptSettings.footerNote && <p className="laundry-intake-ticket-footer">{receiptSettings.footerNote}</p>}
+                <p className="laundry-intake-ticket-instruction">Tempelkan nota ini pada cucian agar tidak tertukar.</p>
               </article>}
             </article>
           );
