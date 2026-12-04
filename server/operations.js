@@ -844,7 +844,7 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
       const branchId = operationalBranchScope(req);
       const order = await withTransaction(pool, async (client) => {
         const currentResult = await client.query(
-          `SELECT id, business_type, status, stock_reserved
+          `SELECT id, business_type, status, stock_reserved, payment_status
            FROM business_orders WHERE id = $1 AND company_id = $2
              AND ($3::uuid IS NULL OR branch_id = $3) FOR UPDATE`,
           [req.params.id, req.user.company_id, branchId],
@@ -865,6 +865,10 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
         }
         if (!workflow.statuses.some(([status]) => status === req.body.status)
           && !['cancelled', 'returned'].includes(req.body.status)) throw invalid('Status usaha tidak dikenal.');
+        if (current.business_type === 'laundry' && req.body.status === 'picked_up'
+          && current.payment_status !== 'paid') {
+          throw invalid('Pembayaran harus lunas sebelum cucian diserahkan.');
+        }
         if ((isCancellation || isReturn) && current.stock_reserved) {
           const items = await client.query(
             `SELECT i.product_id AS id, i.item_name AS name, i.quantity

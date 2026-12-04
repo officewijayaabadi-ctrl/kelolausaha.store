@@ -82,6 +82,43 @@ test('prints an intake ticket with the order number and clothing details', () =>
   print.mockRestore();
 });
 
+test('requires full payment before handing over laundry that is ready', () => {
+  const unpaidOrder = {
+    ...order,
+    status: 'ready',
+    paymentStatus: 'partial',
+    total: 25000,
+    paymentTiming: 'after_completion',
+    payments: [{ amount: 10000, method: 'Tunai' }],
+  };
+  const paidOrder = {
+    ...unpaidOrder,
+    paymentStatus: 'paid',
+    payments: [{ amount: 25000, method: 'Tunai' }],
+  };
+  const onAdvanceStatus = vi.fn();
+  const props = {
+    workspaceName: 'Laundry Contoh',
+    notice: '',
+    busyOrderId: '',
+    onAdvanceStatus,
+    onRecordPayment: vi.fn(),
+  };
+  const { rerender } = render(<LaundryOrdersWorkspace orders={[unpaidOrder]} {...props} />);
+  const pickupButton = screen.getByRole('button', { name: /Lanjutkan: Sudah diambil/ });
+
+  expect(pickupButton.disabled).toBe(true);
+  expect(screen.getByText(/Pembayaran harus lunas sebelum cucian diserahkan/)).toBeDefined();
+  fireEvent.click(pickupButton);
+  expect(onAdvanceStatus).not.toHaveBeenCalled();
+
+  rerender(<LaundryOrdersWorkspace orders={[paidOrder]} {...props} />);
+  const paidPickupButton = screen.getByRole('button', { name: /Lanjutkan: Sudah diambil/ });
+  expect(paidPickupButton.disabled).toBe(false);
+  fireEvent.click(paidPickupButton);
+  expect(onAdvanceStatus).toHaveBeenCalledWith(paidOrder, 'picked_up');
+});
+
 test('records an outstanding payment for a laundry order', () => {
   const unpaidOrder = {
     ...order,

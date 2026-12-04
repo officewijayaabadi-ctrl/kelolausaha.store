@@ -907,6 +907,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .laundry-payment-form .field input, .laundry-payment-form .field select { min-height: 36px; padding: 0 9px; border: 1px solid #e0e8e2; border-radius: 7px; color: #384b3f; background: #fff; font: inherit; }
 .laundry-cashier-payment-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; padding: 12px; border: 1px solid #e8eee9; border-radius: 10px; background: #f8faf8; }
 .laundry-cashier-payment-note p { color: #6b7b71; font-size: 9px; }
+.laundry-pickup-payment-note { margin: 8px 0 0; color: #966018; font-size: 10px; font-weight: 700; }
 .laundry-order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .laundry-order-actions .button { min-height: 34px; font-size: 9px; text-decoration: none; }
 .laundry-manual-wa-note { display: block; margin-top: 9px; color: #8a968e; font-size: 8px; }

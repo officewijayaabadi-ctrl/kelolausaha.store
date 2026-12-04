@@ -4,12 +4,24 @@ import { createOperationsRouter } from './operations.js';
 
 let server;
 
-async function startApi({ orderStatus }) {
+async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
   const orderId = '33333333-3333-4333-8333-333333333333';
   const client = {
     query: vi.fn(async (sql) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
         return { rowCount: 0, rows: [] };
+      }
+      if (sql.includes('SELECT id, business_type, status, stock_reserved, payment_status')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: orderId,
+            business_type: 'laundry',
+            status: orderStatus,
+            stock_reserved: false,
+            payment_status: paymentStatus,
+          }],
+        };
       }
       if (sql.includes('SELECT id, total, payment_status, status, business_type, payment_timing')) {
         return {
@@ -17,7 +29,7 @@ async function startApi({ orderStatus }) {
           rows: [{
             id: orderId,
             total: 17500,
-            payment_status: 'unpaid',
+            payment_status: paymentStatus,
             status: orderStatus,
             business_type: 'laundry',
             payment_timing: 'after_completion',
@@ -31,6 +43,18 @@ async function startApi({ orderStatus }) {
         return {
           rowCount: 1,
           rows: [{ id: orderId, orderNumber: 'LDR-0001', total: 17500, paymentStatus: 'paid' }],
+        };
+      }
+      if (sql.includes('SET status = $1')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: orderId,
+            orderNumber: 'LDR-0001',
+            status: 'picked_up',
+            paymentStatus,
+            total: 17500,
+          }],
         };
       }
       return { rowCount: 1, rows: [] };
@@ -107,6 +131,43 @@ test('allows deferred laundry payment once the order is ready for pickup', async
   expect(result.order.paymentStatus).toBe('paid');
   expect(client.query).toHaveBeenCalledWith(
     expect.stringContaining('INSERT INTO business_payments'),
+    expect.anything(),
+  );
+});
+
+test('rejects laundry pickup before full payment', async () => {
+  const { baseUrl, client, orderId } = await startApi({ orderStatus: 'ready' });
+  const response = await fetch(`${baseUrl}/api/operations/orders/${orderId}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'picked_up' }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(400);
+  expect(result.message).toMatch(/pembayaran harus lunas/i);
+  expect(client.query).not.toHaveBeenCalledWith(
+    expect.stringContaining('SET status = $1'),
+    expect.anything(),
+  );
+});
+
+test('allows laundry pickup after full payment', async () => {
+  const { baseUrl, client, orderId } = await startApi({
+    orderStatus: 'ready',
+    paymentStatus: 'paid',
+  });
+  const response = await fetch(`${baseUrl}/api/operations/orders/${orderId}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'picked_up' }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.order.status).toBe('picked_up');
+  expect(client.query).toHaveBeenCalledWith(
+    expect.stringContaining('SET status = $1'),
     expect.anything(),
   );
 });

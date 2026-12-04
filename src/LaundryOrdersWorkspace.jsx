@@ -117,6 +117,7 @@ export default function LaundryOrdersWorkspace({
             && !['ready', 'picked_up'].includes(order.status);
           const paymentInCashier = order.paymentTiming !== 'after_completion';
           const statusLabel = laundryStatuses[currentIndex]?.[1] || order.status;
+          const pickupNeedsPayment = nextStatus?.[0] === 'picked_up' && !isPaid;
           const messageUrl = whatsAppUrl(order, workspaceName);
           const receiptUrl = isPaid ? whatsAppUrl(order, workspaceName, true) : '';
           const dueAt = order.details?.dueAt
@@ -216,7 +217,7 @@ export default function LaundryOrdersWorkspace({
                 {nextStatus && order.status !== 'cancelled' && (
                   <button
                     className="button button-primary"
-                    disabled={busyOrderId === order.id}
+                    disabled={busyOrderId === order.id || pickupNeedsPayment}
                     onClick={() => onAdvanceStatus(order, nextStatus[0])}
                     type="button"
                   >
@@ -226,6 +227,9 @@ export default function LaundryOrdersWorkspace({
                 {messageUrl && <a className="button button-quiet" href={messageUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Update status</a>}
                 {receiptUrl && <a className="button button-secondary" href={receiptUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Nota lunas</a>}
               </footer>
+              {pickupNeedsPayment && <p className="laundry-pickup-payment-note">
+                Pembayaran harus lunas sebelum cucian diserahkan. Catat pembayaran terlebih dahulu.
+              </p>}
               <small className="laundry-manual-wa-note">WhatsApp membuka pesan siap-kirim. Staf perlu menekan Kirim di WhatsApp.</small>
               {printingOrderId === order.id && <article
                 aria-hidden="true"
