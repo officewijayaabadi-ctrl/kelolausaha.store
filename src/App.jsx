@@ -2656,13 +2656,9 @@ function App() {
     transaction,
     receiptNumber,
     receiptLabel = 'Nota asli',
-    preferNativeShare = false,
+    downloadAttachment = false,
   ) => {
     let chatOpened = false;
-    const nativeShareAvailable = preferNativeShare
-      && typeof File !== 'undefined'
-      && typeof navigator.share === 'function'
-      && typeof navigator.canShare === 'function';
     const openWhatsApp = () => {
       try {
         chatOpened = Boolean(window.open(whatsappUrl, '_blank'));
@@ -2670,37 +2666,12 @@ function App() {
         chatOpened = false;
       }
     };
-    if (!nativeShareAvailable) {
-      openWhatsApp();
-    }
+    openWhatsApp();
 
     let preparationMessage;
     try {
       const image = await createPosReceiptPng(transaction, workspaceName, receiptSettings);
-      let shareError = '';
-      if (nativeShareAvailable) {
-        try {
-          const file = new File([image], `${receiptNumber}.png`, { type: 'image/png' });
-          if (navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: receiptNumber,
-              text: new URL(whatsappUrl).searchParams.get('text') || '',
-            });
-            setNotice('Nota disiapkan melalui menu berbagi. Pilih WhatsApp dan pelanggan untuk mengirim pesan beserta lampiran.');
-            return;
-          }
-        } catch (error) {
-          if (error.name === 'AbortError') {
-            setNotice('Berbagi nota dibatalkan.');
-            return;
-          }
-          shareError = error.message;
-        }
-      }
-
-      if (!chatOpened) openWhatsApp();
-      if (preferNativeShare) {
+      if (downloadAttachment) {
         downloadPosReceipt(image, receiptNumber);
         preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat WhatsApp yang terbuka, lalu tekan Kirim.`;
       } else if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
@@ -2715,7 +2686,6 @@ function App() {
         downloadPosReceipt(image, receiptNumber);
         preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.`;
       }
-      if (shareError) preparationMessage += ` Menu berbagi tidak tersedia: ${shareError}.`;
     } catch (error) {
       preparationMessage = `Nota tidak dapat disiapkan: ${error.message}`;
     }
@@ -2739,7 +2709,7 @@ function App() {
       setNotice('Nomor WhatsApp tidak valid; pesan dan nota belum dapat disiapkan.');
       return;
     }
-    const whatsappUrl = `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}`;
+    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
     const paidAmount = (order.payments || []).reduce((total, payment) => total + Number(payment.amount || 0), 0);
     const isPaid = order.paymentStatus === 'paid' || paidAmount >= Number(order.total);
     const lastPayment = order.payments?.[order.payments.length - 1];

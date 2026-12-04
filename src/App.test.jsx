@@ -850,15 +850,20 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
     value: vi.fn((callback) => callback(new Blob(['receipt image'], { type: 'image/png' }))),
   });
   const openWhatsApp = vi.spyOn(window, 'open').mockReturnValue({});
+  const downloadedFiles = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    downloadedFiles.push(this.download);
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Update status' }));
-  expect(await screen.findByText(/menu berbagi/i)).toBeDefined();
-  expect(nativeShare).toHaveBeenCalledOnce();
-  expect(openWhatsApp).not.toHaveBeenCalled();
-  const sharePayload = nativeShare.mock.calls[0][0];
-  expect(sharePayload.text).toContain('⏳ *MENUNGGU PROSES*');
-  expect(sharePayload.text).toContain('*LONDRI BERKAH ABADI*');
-  expect(sharePayload.files[0].name).toBe('LDR-20261202-0001.png');
-  expect(sharePayload.files[0].type).toBe('image/png');
+  expect(openWhatsApp).toHaveBeenCalledOnce();
+  const statusUrl = new URL(openWhatsApp.mock.calls[0][0]);
+  expect(statusUrl.origin).toBe('https://wa.me');
+  expect(statusUrl.pathname).toBe('/6281234567890');
+  expect(statusUrl.searchParams.get('text')).toContain('⏳ *MENUNGGU PROSES*');
+  expect(statusUrl.searchParams.get('text')).toContain('*LONDRI BERKAH ABADI*');
+  expect(await screen.findByText(/Nota digital diunduh/)).toBeDefined();
+  expect(nativeShare).not.toHaveBeenCalled();
+  expect(downloadedFiles).toContain('LDR-20261202-0001.png');
   const receiptSvg = await new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
