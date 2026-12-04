@@ -6,7 +6,6 @@ import { dealerSalesRoles } from '../shared/dealer-sales-roles.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-const attendanceRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
 const globalBranchRoles = ['OWNER', 'SUPER ADMIN', 'HRD'];
 const attendanceRequestTypes = new Set(['permission', 'leave', 'sick', 'business_trip']);
 
@@ -109,6 +108,7 @@ export function createWorkspaceOperationsRouter({
   authenticate,
   requireTenant,
   requireActiveTenant,
+  requirePermission,
   requireRole,
   upload,
   privateAttendanceDirectory,
@@ -117,7 +117,7 @@ export function createWorkspaceOperationsRouter({
   const router = express.Router();
   const photoUpload = upload.single('photo');
 
-  router.get('/branches', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/branches', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView', 'branchManage'), async (req, res, next) => {
     try {
       if (req.query.branchId && !uuidPattern.test(req.query.branchId)) {
         return res.status(400).json({ message: 'Cabang tidak valid.' });
@@ -324,7 +324,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.get('/attendance/settings', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/attendance/settings', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), async (req, res, next) => {
     try {
       const result = await pool.query(
         `SELECT timezone, to_char(work_start, 'HH24:MI') AS "workStart",
@@ -340,7 +340,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.put('/attendance/settings', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'HRD'), async (req, res, next) => {
+  router.put('/attendance/settings', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceManage'), async (req, res, next) => {
     const { timezone, workStart, workEnd, workDays, graceMinutes } = req.body || {};
     const validTime = (value) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
     const days = Array.isArray(workDays) ? workDays.map(Number) : [];
@@ -372,7 +372,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.get('/attendance/today', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/attendance/today', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), async (req, res, next) => {
     try {
       const result = await pool.query(
         `SELECT (now() AT TIME ZONE s.timezone)::date AS "workDate",
@@ -393,7 +393,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.post('/attendance/check-in', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), photoUpload, async (req, res, next) => {
+  router.post('/attendance/check-in', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), photoUpload, async (req, res, next) => {
     let photoUrl;
     try {
       const location = validateLocation(req.body);
@@ -425,7 +425,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.post('/attendance/check-out', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), photoUpload, async (req, res, next) => {
+  router.post('/attendance/check-out', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), photoUpload, async (req, res, next) => {
     try {
       const location = validateLocation(req.body);
       if (!req.user.branch_id) return res.status(400).json({ message: 'Akun belum ditetapkan ke cabang.' });
@@ -458,7 +458,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.post('/attendance/requests', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), photoUpload, async (req, res, next) => {
+  router.post('/attendance/requests', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), photoUpload, async (req, res, next) => {
     const { requestType, startDate, endDate, reason } = req.body || {};
     if (!attendanceRequestTypes.has(requestType)
       || !isValidDate(startDate) || !isValidDate(endDate) || endDate < startDate
@@ -486,7 +486,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.get('/attendance/requests', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/attendance/requests', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), async (req, res, next) => {
     try {
       if (req.query.branchId && !uuidPattern.test(req.query.branchId)) {
         return res.status(400).json({ message: 'Cabang tidak valid.' });
@@ -516,7 +516,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.get('/attendance/photos/:photoName', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/attendance/photos/:photoName', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), async (req, res, next) => {
     const photoName = req.params.photoName;
     if (!/^(masuk|pulang|izin)-[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(photoName)) {
       return res.status(404).json({ message: 'Foto tidak ditemukan.' });
@@ -535,7 +535,8 @@ export function createWorkspaceOperationsRouter({
         [req.user.company_id, `/api/workspace/operations/attendance/photos/${photoName}`],
       );
       if (!photo.rowCount) return res.status(404).json({ message: 'Foto tidak ditemukan.' });
-      const canViewBranch = ['SVP', 'SPV', 'KEPALA TOKO', 'ADMIN'].includes(req.user.role)
+      const canViewBranch = Array.isArray(req.user.permissions)
+        && req.user.permissions.includes('attendanceView')
         && photo.rows[0].branchId === req.user.branch_id;
       if (!globalBranchRoles.includes(req.user.role) && !canViewBranch
         && photo.rows[0].userId !== req.user.id) {
@@ -552,7 +553,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.patch('/attendance/requests/:requestId', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN', 'HRD'), async (req, res, next) => {
+  router.patch('/attendance/requests/:requestId', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceManage'), async (req, res, next) => {
     const { status, reviewNote = '' } = req.body || {};
     if (!uuidPattern.test(req.params.requestId) || !['approved', 'rejected'].includes(status)
       || typeof reviewNote !== 'string' || reviewNote.length > 500) {
@@ -573,7 +574,7 @@ export function createWorkspaceOperationsRouter({
     }
   });
 
-  router.get('/attendance/report', authenticate, requireTenant, requireActiveTenant, requireRole(...attendanceRoles), async (req, res, next) => {
+  router.get('/attendance/report', authenticate, requireTenant, requireActiveTenant, requirePermission('attendanceView'), async (req, res, next) => {
     const date = req.query.date;
     if (!isValidDate(date)) return res.status(400).json({ message: 'Tanggal laporan tidak valid.' });
     if (req.query.branchId && !uuidPattern.test(req.query.branchId)) {

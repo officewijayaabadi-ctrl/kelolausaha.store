@@ -42,6 +42,14 @@ describe('business access permissions', () => {
     expect(isPermissionAvailableForBusiness('dashboard', 'laundry', [])).toBe(false);
   });
 
+  test.each(Object.keys(businessTypes))('keeps attendance available when employee management is disabled for %s', (businessType) => {
+    expect(filterPermissionsForBusiness(
+      ['attendanceView', 'attendanceManage'],
+      businessType,
+      ['dashboard'],
+    )).toEqual(['attendanceView', 'attendanceManage']);
+  });
+
   test.each(Object.keys(businessTypes))('keeps cashier permissions aligned for %s', (businessType) => {
     const enabledModules = businessTypes[businessType].modules.map(([id]) => id);
     const filtered = filterPermissionsForBusiness([

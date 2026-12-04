@@ -58,10 +58,11 @@ async function startReceiptApi() {
       ? next()
       : res.status(403).json({ message: 'Akses tidak diizinkan.' })
   );
+  const requirePermission = (..._permissions) => (_req, _res, next) => next();
   const app = express();
   app.use(express.json());
   app.use('/api/operations', createOperationsRouter({
-    pool, authenticate, requireTenant: passthrough, requireActiveTenant: passthrough, requireRole,
+    pool, authenticate, requireTenant: passthrough, requireActiveTenant: passthrough, requirePermission, requireRole,
   }));
   app.use('/api/public', createPublicOperationsRouter({ pool }));
   server = app.listen(0, '127.0.0.1');

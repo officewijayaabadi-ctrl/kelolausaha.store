@@ -316,7 +316,7 @@ function operationalBranchScope(req) {
 }
 
 export function createOperationsRouter({
-  pool, authenticate, requireTenant, requireActiveTenant, requireRole, getAppOrigin,
+  pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, getAppOrigin,
 }) {
   const router = express.Router();
   const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', ...dealerSalesRoles];
@@ -362,7 +362,7 @@ export function createOperationsRouter({
     }
   });
 
-  router.get('/dashboard', authenticate, requireTenant, requireActiveTenant, requireRole(...staffRoles), async (req, res, next) => {
+  router.get('/dashboard', authenticate, requireTenant, requireActiveTenant, requirePermission('dashboard'), async (req, res, next) => {
     try {
       const companyId = req.user.company_id;
       const branchId = operationalBranchScope(req);

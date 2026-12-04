@@ -385,10 +385,14 @@ function getUserMenus(user) {
     (permission === 'indentDataView' ? canViewIndentData : permissions.includes(permission))
       && !representedPermissions.has(permission)
   ));
+  const dashboardMenu = permissions.includes('dashboard')
+    && !baseMenus.some(([label]) => label === 'Dashboard')
+    ? [['Dashboard', '▦']]
+    : [];
   if (permissions.includes('waybillManage') || permissions.includes('waybillApprove')) {
     additionalMenus.push(['Kumpulan Surat Jalan', '▤']);
   }
-  const menus = [...baseMenus, ...additionalMenus];
+  const menus = [...baseMenus, ...dashboardMenu, ...additionalMenus];
   if (!permissions.includes('unitManage')) return menus;
   const stockMenu = menus.some(([label]) => label === stockManagementMenu)
     ? []
@@ -6878,7 +6882,11 @@ function App() {
             workspaceName={workspaceName}
           />
         ) : activePage === 'Absensi' ? (
-          <AttendanceWorkspace isAuthenticated={isAuthenticated} role={activeUser.role} />
+          <AttendanceWorkspace
+            isAuthenticated={isAuthenticated}
+            permissions={activeUser.permissions}
+            role={activeUser.role}
+          />
         ) : activePage === 'Struktur Workspace' ? (
           <section className="content">
             <div className="page-heading">

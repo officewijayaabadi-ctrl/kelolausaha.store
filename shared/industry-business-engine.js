@@ -28,12 +28,20 @@ function rolePermissions(modules, overrides = {}) {
   return permissions;
 }
 
-const industryRole = (roles) => roles;
+const industryModules = (modules) => ['dashboard', 'attendance', ...modules];
+
+function industryRole(roles) {
+  Object.values(roles).forEach((permissions) => {
+    permissions.dashboard = { view: true };
+    permissions.attendance = { view: true, create: true };
+  });
+  return roles;
+}
 
 export const industryBusinessRegistry = Object.freeze({
   retail: {
     label: 'Retail / Toko',
-    modules: ['products', 'pos', 'inventory', 'purchases', 'suppliers', 'customers', 'sales', 'returns', 'cash_closing', 'reports'],
+    modules: industryModules(['products', 'pos', 'inventory', 'purchases', 'suppliers', 'customers', 'sales', 'returns', 'cash_closing', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['products', 'pos', 'inventory', 'purchases', 'suppliers', 'customers', 'sales', 'returns', 'cash_closing', 'reports']),
       Manager: rolePermissions(['products', 'pos', 'inventory', 'purchases', 'suppliers', 'customers', 'sales', 'returns', 'cash_closing', 'reports'], { reports: { delete: false } }),
@@ -44,7 +52,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   dealer_motor: {
     label: 'Dealer Motor',
-    modules: ['units', 'spk', 'test_rides', 'customers', 'sales_team', 'leasing', 'delivery', 'service', 'reports'],
+    modules: industryModules(['units', 'spk', 'test_rides', 'customers', 'sales_team', 'leasing', 'delivery', 'service', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['units', 'spk', 'test_rides', 'customers', 'sales_team', 'leasing', 'delivery', 'service', 'reports']),
       SalesManager: rolePermissions(['units', 'spk', 'test_rides', 'customers', 'sales_team', 'leasing', 'delivery', 'reports']),
@@ -56,7 +64,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   restaurant: {
     label: 'Restoran / Cafe',
-    modules: ['menu', 'recipes', 'ingredients', 'tables', 'orders', 'kitchen', 'cashier', 'suppliers', 'reports'],
+    modules: industryModules(['menu', 'recipes', 'ingredients', 'tables', 'orders', 'kitchen', 'cashier', 'suppliers', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['menu', 'recipes', 'ingredients', 'tables', 'orders', 'kitchen', 'cashier', 'suppliers', 'reports']),
       RestaurantManager: rolePermissions(['menu', 'recipes', 'ingredients', 'tables', 'orders', 'kitchen', 'cashier', 'suppliers', 'reports']),
@@ -67,7 +75,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   fashion: {
     label: 'Fashion',
-    modules: ['collections', 'products', 'variants', 'inventory', 'pos', 'customers', 'suppliers', 'returns', 'reports'],
+    modules: industryModules(['collections', 'products', 'variants', 'inventory', 'pos', 'customers', 'suppliers', 'returns', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['collections', 'products', 'variants', 'inventory', 'pos', 'customers', 'suppliers', 'returns', 'reports']),
       StoreManager: rolePermissions(['collections', 'products', 'variants', 'inventory', 'pos', 'customers', 'suppliers', 'returns', 'reports']),
@@ -78,7 +86,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   workshop: {
     label: 'Bengkel',
-    modules: ['customers', 'vehicles', 'appointments', 'work_orders', 'mechanics', 'parts', 'estimates', 'cashier', 'reports'],
+    modules: industryModules(['customers', 'vehicles', 'appointments', 'work_orders', 'mechanics', 'parts', 'estimates', 'cashier', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['customers', 'vehicles', 'appointments', 'work_orders', 'mechanics', 'parts', 'estimates', 'cashier', 'reports']),
       ServiceManager: rolePermissions(['customers', 'vehicles', 'appointments', 'work_orders', 'mechanics', 'parts', 'estimates', 'reports']),
@@ -90,7 +98,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   distributor: {
     label: 'Distributor',
-    modules: ['warehouses', 'products', 'purchases', 'suppliers', 'sales', 'customers', 'deliveries', 'receivables', 'routes', 'reports'],
+    modules: industryModules(['warehouses', 'products', 'purchases', 'suppliers', 'sales', 'customers', 'deliveries', 'receivables', 'routes', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['warehouses', 'products', 'purchases', 'suppliers', 'sales', 'customers', 'deliveries', 'receivables', 'routes', 'reports']),
       DistributionManager: rolePermissions(['warehouses', 'products', 'purchases', 'suppliers', 'sales', 'customers', 'deliveries', 'receivables', 'routes', 'reports']),
@@ -102,7 +110,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   services: {
     label: 'Jasa / Service',
-    modules: ['clients', 'services', 'projects', 'appointments', 'assignments', 'worklogs', 'invoices', 'payments', 'reports'],
+    modules: industryModules(['clients', 'services', 'projects', 'appointments', 'assignments', 'worklogs', 'invoices', 'payments', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['clients', 'services', 'projects', 'appointments', 'assignments', 'worklogs', 'invoices', 'payments', 'reports']),
       OperationsManager: rolePermissions(['clients', 'services', 'projects', 'appointments', 'assignments', 'worklogs', 'invoices', 'payments', 'reports']),
@@ -113,7 +121,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   manufacturing: {
     label: 'Manufaktur',
-    modules: ['raw_materials', 'bom', 'production', 'machines', 'work_orders', 'qc', 'finished_goods', 'warehouses', 'reports'],
+    modules: industryModules(['raw_materials', 'bom', 'production', 'machines', 'work_orders', 'qc', 'finished_goods', 'warehouses', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['raw_materials', 'bom', 'production', 'machines', 'work_orders', 'qc', 'finished_goods', 'warehouses', 'reports']),
       ProductionManager: rolePermissions(['raw_materials', 'bom', 'production', 'machines', 'work_orders', 'qc', 'finished_goods', 'warehouses', 'reports']),
@@ -125,7 +133,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   property: {
     label: 'Properti',
-    modules: ['listings', 'units', 'prospects', 'agents', 'viewings', 'bookings', 'contracts', 'payments', 'commissions', 'reports'],
+    modules: industryModules(['listings', 'units', 'prospects', 'agents', 'viewings', 'bookings', 'contracts', 'payments', 'commissions', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['listings', 'units', 'prospects', 'agents', 'viewings', 'bookings', 'contracts', 'payments', 'commissions', 'reports']),
       PropertyManager: rolePermissions(['listings', 'units', 'prospects', 'agents', 'viewings', 'bookings', 'contracts', 'payments', 'commissions', 'reports']),
@@ -135,7 +143,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   pharmacy: {
     label: 'Apotek',
-    modules: ['medicines', 'batches', 'expiry', 'prescriptions', 'inventory', 'suppliers', 'pos', 'customers', 'reports'],
+    modules: industryModules(['medicines', 'batches', 'expiry', 'prescriptions', 'inventory', 'suppliers', 'pos', 'customers', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['medicines', 'batches', 'expiry', 'prescriptions', 'inventory', 'suppliers', 'pos', 'customers', 'reports']),
       Pharmacist: rolePermissions(['medicines', 'batches', 'expiry', 'prescriptions', 'inventory', 'pos', 'customers'], { prescriptions: { approve: true }, medicines: { delete: false } }),
@@ -146,7 +154,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   salon: {
     label: 'Salon / Barbershop',
-    modules: ['services', 'stylist', 'booking', 'queue', 'customers', 'commissions', 'products', 'cashier', 'reports'],
+    modules: industryModules(['services', 'stylist', 'booking', 'queue', 'customers', 'commissions', 'products', 'cashier', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['services', 'stylist', 'booking', 'queue', 'customers', 'commissions', 'products', 'cashier', 'reports']),
       SalonManager: rolePermissions(['services', 'stylist', 'booking', 'queue', 'customers', 'commissions', 'products', 'cashier', 'reports']),
@@ -157,7 +165,7 @@ export const industryBusinessRegistry = Object.freeze({
   },
   travel: {
     label: 'Travel / Pariwisata',
-    modules: ['packages', 'itinerary', 'schedule', 'reservations', 'participants', 'tickets', 'hotels', 'payments', 'partners', 'reports'],
+    modules: industryModules(['packages', 'itinerary', 'schedule', 'reservations', 'participants', 'tickets', 'hotels', 'payments', 'partners', 'reports']),
     roles: industryRole({
       Owner: rolePermissions(['packages', 'itinerary', 'schedule', 'reservations', 'participants', 'tickets', 'hotels', 'payments', 'partners', 'reports']),
       TourManager: rolePermissions(['packages', 'itinerary', 'schedule', 'reservations', 'participants', 'tickets', 'hotels', 'payments', 'partners', 'reports']),

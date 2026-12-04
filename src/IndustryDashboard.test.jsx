@@ -131,3 +131,26 @@ test('shows dashboard stock totals separately for the dealer and each POS', asyn
   expect(rows[2].textContent).toContain('PAMERAN KANTOR DINAS SOSIAL PR');
   expect(rows[2].textContent).toContain('POS dari keterangan stok');
 });
+
+test('uses the selected business label and live statuses outside the dealer workflow registry', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      summary: {},
+      statuses: [{ status: 'in_progress', count: 2 }],
+      weeklySales: [],
+      recentOrders: [],
+    }),
+  }));
+  render(
+    <IndustryDashboard
+      businessType="pharmacy"
+      workspaceName="Apotek Sehat"
+      role="OWNER"
+    />,
+  );
+
+  expect(await screen.findByText('Ringkasan khusus Apotek.')).toBeDefined();
+  expect(screen.getByText('in progress')).toBeDefined();
+  expect(screen.queryByText(/Tahapan spk/i)).toBeNull();
+});

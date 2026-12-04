@@ -4,7 +4,13 @@ import { createOperationsRouter } from './operations.js';
 
 let server;
 
-async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
+async function startApi({
+  orderStatus = 'washing',
+  paymentStatus = 'unpaid',
+  role = 'KASIR',
+  permissions = ['dashboard', 'attendanceView'],
+  businessType = 'laundry',
+}) {
   const orderId = '33333333-3333-4333-8333-333333333333';
   const client = {
     query: vi.fn(async (sql) => {
@@ -62,19 +68,42 @@ async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
     }),
     release: vi.fn(),
   };
-  const pool = { connect: vi.fn(async () => client) };
+  const pool = {
+    connect: vi.fn(async () => client),
+    query: vi.fn(async (sql) => (sql.includes('WITH paid AS')
+      ? {
+        rowCount: 1,
+        rows: [{
+          ordersToday: 0,
+          salesToday: 0,
+          salesMonth: 0,
+          unpaidOrders: 0,
+          receivables: 0,
+          activeOrders: 0,
+          lowStockProducts: 0,
+        }],
+      }
+      : { rowCount: 0, rows: [] })),
+  };
   const passthrough = (_req, _res, next) => next();
   const authenticate = (req, _res, next) => {
     req.user = {
       id: '44444444-4444-4444-8444-444444444444',
       company_id: '11111111-1111-4111-8111-111111111111',
       branch_id: '22222222-2222-4222-8222-222222222222',
-      role: 'KASIR',
+      role,
+      permissions,
+      business_type: businessType,
     };
     next();
   };
   const requireRole = (...roles) => (req, res, next) => (
     roles.includes(req.user.role)
+      ? next()
+      : res.status(403).json({ message: 'Akses tidak diizinkan.' })
+  );
+  const requirePermission = (...permissions) => (req, res, next) => (
+    permissions.some((permission) => req.user.permissions.includes(permission))
       ? next()
       : res.status(403).json({ message: 'Akses tidak diizinkan.' })
   );
@@ -85,6 +114,7 @@ async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
     authenticate,
     requireTenant: passthrough,
     requireActiveTenant: passthrough,
+    requirePermission,
     requireRole,
   }));
   server = app.listen(0, '127.0.0.1');
@@ -93,8 +123,22 @@ async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
     baseUrl: `http://127.0.0.1:${server.address().port}`,
     client,
     orderId,
+    pool,
   };
 }
+
+test('serves the business dashboard to users with dashboard permission across roles', async () => {
+  const { baseUrl, pool } = await startApi({ role: 'DRIVER', permissions: ['dashboard'] });
+  const response = await fetch(`${baseUrl}/api/operations/dashboard`);
+  const result = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(result.businessType).toBe('laundry');
+  expect(pool.query).toHaveBeenCalledWith(
+    expect.stringContaining('WHERE o.company_id = $1 AND ($3::uuid IS NULL OR o.branch_id = $3)'),
+    ['11111111-1111-4111-8111-111111111111', expect.any(Array), '22222222-2222-4222-8222-222222222222'],
+  );
+});
 
 afterEach(async () => {
   if (!server) return;

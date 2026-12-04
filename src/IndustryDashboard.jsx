@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { industryWorkflows } from '../shared/industry-workflows.js';
+import { businessTypes } from '../shared/business-modules.js';
 import { getDealerMotorStockGroups, getDealerMotorStockSummary } from './DealerMotorWorkspace.jsx';
 
 const currency = new Intl.NumberFormat('id-ID', {
@@ -45,7 +46,11 @@ export default function IndustryDashboard({
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const workflow = industryWorkflows[businessType] || industryWorkflows.dealer_motor;
+  const workflow = industryWorkflows[businessType] || {
+    label: businessTypes[businessType]?.label || 'Usaha',
+    orderLabel: 'pesanan',
+    statuses: [],
+  };
   const weeklyMaximum = useMemo(
     () => Math.max(0, ...(data?.weeklySales || []).map((day) => Number(day.total) || 0)),
     [data],
@@ -93,8 +98,14 @@ export default function IndustryDashboard({
   const stockSummaryHeaders = getDealerMotorStockSummary([], []);
   const dealer = data?.dealerMetrics || {};
   const statuses = new Map((data?.statuses || []).map((item) => [item.status, item.count]));
-  const statusLabels = new Map(workflow.statuses);
-  const visibleStatuses = workflow.statuses.filter(([status]) => statuses.has(status));
+  const genericStatuses = (data?.statuses || []).map(({ status }) => [
+    status,
+    String(status).replace(/_/g, ' '),
+  ]);
+  const statusLabels = new Map([...workflow.statuses, ...genericStatuses]);
+  const visibleStatuses = workflow.statuses.length
+    ? workflow.statuses.filter(([status]) => statuses.has(status))
+    : genericStatuses;
   const maximumStatusCount = Math.max(1, ...visibleStatuses.map(([status]) => statuses.get(status)));
 
   return (

@@ -472,6 +472,17 @@ test('gives the dedicated PDI role inspection access without stock or sales perm
   expect(screen.getByRole('button', { name: 'Mulai inspeksi' })).toBeDefined();
 });
 
+test('shows dashboard and attendance to business roles independent of employee module selection', () => {
+  const menus = getMenusForWorkspaceModules(
+    { role: 'StoreStaff', permissions: ['dashboard', 'attendanceView'] },
+    ['dashboard'],
+    'retail',
+  ).map(([label]) => label);
+
+  expect(menus).toContain('Dashboard');
+  expect(menus).toContain('Absensi');
+});
+
 test('shows the read-only employee directory to HRD', async () => {
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/auth/session') {

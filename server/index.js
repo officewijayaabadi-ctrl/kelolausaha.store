@@ -538,11 +538,11 @@ app.use('/api/dealer-motor', createDealerMotorRouter({
   upload, privateSpkDirectory, privateDeliveryDirectory, fileTypeFromBuffer,
 }));
 app.use('/api/operations', createOperationsRouter({
-  pool, authenticate, requireTenant, requireActiveTenant, requireRole, getAppOrigin: appRootOrigin,
+  pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, getAppOrigin: appRootOrigin,
 }));
 app.use('/api/public', createPublicOperationsRouter({ pool }));
 app.use('/api/workspace/operations', createWorkspaceOperationsRouter({
-  pool, authenticate, requireTenant, requireActiveTenant, requireRole, upload,
+  pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, upload,
   privateAttendanceDirectory, fileTypeFromBuffer,
 }));
 app.use('/api/whatsapp', createWhatsAppRouter({

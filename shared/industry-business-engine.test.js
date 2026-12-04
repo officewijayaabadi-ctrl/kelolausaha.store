@@ -28,6 +28,17 @@ describe('industry business engine', () => {
     expect(canRolePerform('bengkel', 'Mechanic', 'work_orders', 'approve')).toBe(false);
   });
 
+  test.each(Object.keys(industryBusinessRegistry))('provides dashboard and attendance access for every role in %s', (industry) => {
+    const definition = getIndustryDefinition(industry);
+    expect(definition.modules).toEqual(expect.arrayContaining(['dashboard', 'attendance']));
+    for (const role of getIndustryRoles(industry)) {
+      expect(canRolePerform(industry, role, 'dashboard', 'view')).toBe(true);
+      expect(canRolePerform(industry, role, 'attendance', 'view')).toBe(true);
+      expect(canRolePerform(industry, role, 'attendance', 'create')).toBe(true);
+      expect(canRolePerform(industry, role, 'attendance', 'manage')).toBe(false);
+    }
+  });
+
   test('normalizes aliases and returns no role outside the industry', () => {
     expect(normalizeIndustryKey('bengkel')).toBe('workshop');
     expect(getIndustryRoles('apotek')).toContain('Pharmacist');

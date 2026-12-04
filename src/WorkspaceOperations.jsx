@@ -636,7 +636,7 @@ export function BranchManagement({
   </section>;
 }
 
-export function AttendanceWorkspace({ role, isAuthenticated }) {
+export function AttendanceWorkspace({ role, permissions, isAuthenticated }) {
   const [today, setToday] = useState(null);
   const [branches, setBranches] = useState([]);
   const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
@@ -656,9 +656,15 @@ export function AttendanceWorkspace({ role, isAuthenticated }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [exportingFormat, setExportingFormat] = useState('');
-  const canViewReport = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN'].includes(role);
-  const canManageSchedule = ['OWNER', 'HRD'].includes(role);
-  const canReview = ['OWNER', 'SUPER ADMIN', 'HRD'].includes(role);
+  const canViewReport = Array.isArray(permissions)
+    ? permissions.includes('attendanceView')
+    : ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN'].includes(role);
+  const canManageSchedule = Array.isArray(permissions)
+    ? permissions.includes('attendanceManage')
+    : ['OWNER', 'HRD'].includes(role);
+  const canReview = Array.isArray(permissions)
+    ? permissions.includes('attendanceManage')
+    : ['OWNER', 'SUPER ADMIN', 'HRD'].includes(role);
   const canSeeAllBranches = ['OWNER', 'SUPER ADMIN', 'HRD'].includes(role);
   const isClockedIn = Boolean(today?.attendance?.checkInAt);
   const isClockedOut = Boolean(today?.attendance?.checkOutAt);

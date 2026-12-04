@@ -255,8 +255,6 @@ const permissionBusinessModules = {
   transactionsView: 'transactions',
   receiptsView: 'digital_receipts',
   userManage: 'employees',
-  attendanceView: 'employees',
-  attendanceManage: 'employees',
 };
 
 const requiredBusinessModules = {
@@ -265,6 +263,9 @@ const requiredBusinessModules = {
 };
 
 export function isPermissionAvailableForBusiness(permission, businessType, enabledModules) {
+  if (permission === 'attendanceView' || permission === 'attendanceManage') {
+    return Boolean(businessTypes[businessType]);
+  }
   const moduleId = permissionBusinessModules[permission];
   if (!moduleId) return true;
   const business = businessTypes[businessType];

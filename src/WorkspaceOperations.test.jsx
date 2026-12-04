@@ -70,7 +70,13 @@ test('shows a modern daily attendance summary and completion progress', async ()
     }
     return { ok: true, json: async () => result };
   }));
-  render(<AttendanceWorkspace isAuthenticated role="HRD" />);
+  render(
+    <AttendanceWorkspace
+      isAuthenticated
+      permissions={['attendanceView', 'attendanceManage']}
+      role="INDUSTRY_STAFF"
+    />,
+  );
 
   expect(await screen.findByRole('heading', { name: 'Absensi & perizinan' })).toBeDefined();
   expect(await screen.findByText('Sedang bekerja')).toBeDefined();
@@ -78,6 +84,8 @@ test('shows a modern daily attendance summary and completion progress', async ()
     .toBe('1');
   expect(screen.getByText('1 pengajuan')).toBeDefined();
   expect(await screen.findByText('Total karyawan')).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Pengaturan jam kerja' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Setujui' })).toBeDefined();
 });
 
 test('shows branch add-on checkout only after the current quota is exhausted', async () => {
