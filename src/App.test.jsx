@@ -817,7 +817,55 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(await screen.findByRole('heading', { name: 'Status cucian' })).toBeDefined();
   expect(screen.getByRole('status').textContent).toContain('Kembalian');
   expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
-  expect(screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
+  expect(screen.getByRole('button', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
+  const nativeUrl = URL;
+  class TestUrl extends nativeUrl {}
+  TestUrl.createObjectURL = vi.fn(() => 'blob:laundry-receipt');
+  TestUrl.revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', TestUrl);
+  vi.stubGlobal('Image', class {
+    set src(value) {
+      this.onload();
+    }
+  });
+  vi.stubGlobal('ClipboardItem', class {
+    constructor(items) {
+      this.items = items;
+    }
+  });
+  const clipboardWrite = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { write: clipboardWrite } });
+  const context = { drawImage: vi.fn() };
+  const originalGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
+  const originalToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value: vi.fn(() => context),
+  });
+  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+    configurable: true,
+    value: vi.fn((callback) => callback(new Blob(['receipt image'], { type: 'image/png' }))),
+  });
+  const openWhatsApp = vi.spyOn(window, 'open').mockReturnValue({});
+  fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Update status' }));
+  expect(await screen.findByText(/Nota digital disalin sebagai gambar/)).toBeDefined();
+  const statusUrl = new URL(openWhatsApp.mock.calls[0][0]);
+  expect(statusUrl.searchParams.get('phone')).toBe('6281234567890');
+  expect(statusUrl.searchParams.get('text')).toContain('⏳ *MENUNGGU PROSES*');
+  expect(statusUrl.searchParams.get('text')).toContain('LONDRI BERKAH ABADI');
+  expect((await clipboardWrite.mock.calls[0][0][0].items['image/png']).type).toBe('image/png');
+  const receiptSvg = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsText(TestUrl.createObjectURL.mock.calls[0][0]);
+  });
+  expect(receiptSvg).toContain('STRUK PEMBAYARAN');
+  expect(receiptSvg).toContain('Jl. Melati No. 18');
+  expect(receiptSvg).toContain('Terima kasih sudah mencuci di sini.');
+  if (originalGetContext) Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', originalGetContext);
+  else delete HTMLCanvasElement.prototype.getContext;
+  if (originalToBlob) Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', originalToBlob);
+  else delete HTMLCanvasElement.prototype.toBlob;
   const createOrderRequest = fetchMock.mock.calls.find(([url]) => url === '/api/operations/orders');
   expect(JSON.parse(createOrderRequest[1].body)).toMatchObject({
     customerName: 'Ayu',

@@ -47,11 +47,71 @@ test('shows laundry progress, next step, and a prepared WhatsApp receipt when pa
   expect(screen.getByText(/2,5\s+kg\s+×\s+Rp\s*7\.000/)).toBeDefined();
   const updateLink = screen.getByRole('link', { name: /Buka WhatsApp · Update status/ });
   expect(updateLink.href).toContain('https://wa.me/6281234567890');
+  const statusMessage = decodeURIComponent(updateLink.href.split('?text=')[1]);
+  expect(statusMessage).toContain('Halo Kak *Ayu* 👋');
+  expect(statusMessage).toContain('⏳ *MENUNGGU PROSES*');
+  expect(statusMessage).toContain('- No. Order: LDR-20261202-0001');
+  expect(statusMessage).toContain('- Estimasi selesai: 3 Desember 2026');
+  expect(statusMessage).toContain('*Laundry Contoh*');
   const receiptLink = screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ });
   expect(decodeURIComponent(receiptLink.href)).toContain('NOTA PEMBAYARAN LAUNDRY');
 
   fireEvent.click(screen.getByRole('button', { name: /Lanjutkan: Proses cuci/ }));
   expect(onAdvanceStatus).toHaveBeenCalledWith(order, 'washing');
+});
+
+test.each([
+  ['washing', '🫧 *PROSES CUCI*', 'Mohon ditunggu ya, Kak.'],
+  ['drying', '🌬️ *PROSES PENGERINGAN*', 'dilanjutkan ke tahap berikutnya.'],
+  ['ironing', '👔 *PROSES SETRIKA*', 'Sedikit lagi selesai, Kak!'],
+  ['ready', '✅ *SIAP DIAMBIL*', 'Jangan lupa membawa nomor order'],
+  ['picked_up', '✅ *PESANAN SUDAH DIAMBIL*', '- Status: Selesai'],
+])('uses the requested WhatsApp update for laundry status %s', (status, heading, body) => {
+  const statusOrder = {
+    ...order,
+    status,
+    updatedAt: '2026-12-04T04:30:00.000Z',
+  };
+  render(
+    <LaundryOrdersWorkspace
+      orders={[statusOrder]}
+      workspaceName="Berkah Laundry"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+    />,
+  );
+  const updateLink = screen.getByRole('link', { name: /Buka WhatsApp · Update status/ });
+  const message = decodeURIComponent(updateLink.href.split('?text=')[1]);
+
+  expect(message).toContain(heading);
+  expect(message).toContain(body);
+  expect(message).toContain('*Berkah Laundry*');
+  if (status === 'picked_up') {
+    expect(message).toContain('- Tanggal pengambilan: 4 Desember 2026');
+  }
+});
+
+test('prepares WhatsApp status message with the configured receipt callback', () => {
+  const onShareWhatsApp = vi.fn();
+  render(
+    <LaundryOrdersWorkspace
+      orders={[order]}
+      workspaceName="Berkah Laundry"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={vi.fn()}
+      onShareWhatsApp={onShareWhatsApp}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Buka WhatsApp · Update status' }));
+  expect(onShareWhatsApp).toHaveBeenCalledOnce();
+  expect(onShareWhatsApp.mock.calls[0][0]).toBe(order);
+  expect(onShareWhatsApp.mock.calls[0][1]).toContain('⏳ *MENUNGGU PROSES*');
+  expect(onShareWhatsApp.mock.calls[0][1]).toContain('*Berkah Laundry*');
 });
 
 test('prints an intake ticket with the order number and clothing details', () => {

@@ -2623,13 +2623,7 @@ function App() {
     return `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}`;
   };
 
-  const sharePosReceipt = async (transaction) => {
-    const whatsappUrl = getWhatsAppReceiptUrl(transaction);
-    if (!whatsappUrl) {
-      setNotice('Nomor WhatsApp tidak valid; nota belum dapat dibagikan.');
-      return;
-    }
-
+  const openWhatsAppWithReceipt = async (whatsappUrl, transaction, receiptNumber, receiptLabel = 'Nota asli') => {
     let chatOpened = false;
     try {
       chatOpened = Boolean(window.open(whatsappUrl, '_blank'));
@@ -2643,14 +2637,14 @@ function App() {
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
-          preparationMessage = 'Nota asli disalin sebagai gambar. Di WhatsApp Web, tekan Ctrl+V pada chat pelanggan, lalu tekan Kirim.';
+          preparationMessage = `${receiptLabel} disalin sebagai gambar. Di WhatsApp Web, tekan Ctrl+V pada chat pelanggan, lalu tekan Kirim.`;
         } catch {
-          downloadPosReceipt(await image, transaction.receiptNumber);
-          preparationMessage = 'Nota asli diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.';
+          downloadPosReceipt(await image, receiptNumber);
+          preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.`;
         }
       } else {
-        downloadPosReceipt(await image, transaction.receiptNumber);
-        preparationMessage = 'Nota asli diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.';
+        downloadPosReceipt(await image, receiptNumber);
+        preparationMessage = `${receiptLabel} diunduh. Lampirkan file PNG tersebut pada chat pelanggan di WhatsApp Web, lalu tekan Kirim.`;
       }
     } catch (error) {
       preparationMessage = `Nota tidak dapat disiapkan: ${error.message}`;
@@ -2658,6 +2652,42 @@ function App() {
     setNotice(chatOpened
       ? preparationMessage
       : `${preparationMessage} Pop-up WhatsApp diblokir; izinkan pop-up lalu coba lagi.`);
+  };
+
+  const sharePosReceipt = async (transaction) => {
+    const whatsappUrl = getWhatsAppReceiptUrl(transaction);
+    if (!whatsappUrl) {
+      setNotice('Nomor WhatsApp tidak valid; nota belum dapat dibagikan.');
+      return;
+    }
+    await openWhatsAppWithReceipt(whatsappUrl, transaction, transaction.receiptNumber);
+  };
+
+  const shareLaundryWhatsApp = async (order, message) => {
+    const phone = normalizeWhatsAppNumber(order.customerPhone || '');
+    if (phone.length < 10 || phone.length > 15) {
+      setNotice('Nomor WhatsApp tidak valid; pesan dan nota belum dapat disiapkan.');
+      return;
+    }
+    const whatsappUrl = `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}`;
+    const paidAmount = (order.payments || []).reduce((total, payment) => total + Number(payment.amount || 0), 0);
+    const isPaid = order.paymentStatus === 'paid' || paidAmount >= Number(order.total);
+    const lastPayment = order.payments?.[order.payments.length - 1];
+    const transaction = {
+      receiptNumber: order.orderNumber,
+      customer: order.customerName,
+      createdAt: order.createdAt,
+      items: (order.items || []).map((item) => ({
+        name: item.name,
+        unit: item.unit,
+        quantity: Number(item.quantity),
+        price: Number(item.unitPrice),
+      })),
+      total: Number(order.total),
+      paymentStatus: isPaid ? 'LUNAS' : paidAmount > 0 ? 'BELUM LUNAS (SEBAGIAN)' : 'BELUM LUNAS',
+      paymentMethod: lastPayment?.method || 'Belum dibayar',
+    };
+    await openWhatsAppWithReceipt(whatsappUrl, transaction, order.orderNumber, 'Nota digital');
   };
 
   const getMotorReceiptWhatsappUrl = (receipt) => {
@@ -6169,6 +6199,7 @@ function App() {
             onAdvanceStatus={advanceLaundryOrder}
             onRecordPayment={recordLaundryPayment}
             onOpenCashier={() => openPage('Kasir')}
+            onShareWhatsApp={shareLaundryWhatsApp}
             receiptSettings={receiptSettings}
             receiptAccent={activeReceiptAccent}
           />

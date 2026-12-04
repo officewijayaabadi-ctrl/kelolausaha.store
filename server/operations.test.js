@@ -54,6 +54,7 @@ async function startApi({ orderStatus, paymentStatus = 'unpaid' }) {
             status: 'picked_up',
             paymentStatus,
             total: 17500,
+            updatedAt: '2026-12-04T04:30:00.000Z',
           }],
         };
       }
@@ -166,6 +167,7 @@ test('allows laundry pickup after full payment', async () => {
 
   expect(response.status).toBe(200);
   expect(result.order.status).toBe('picked_up');
+  expect(result.order.updatedAt).toBe('2026-12-04T04:30:00.000Z');
   expect(client.query).toHaveBeenCalledWith(
     expect.stringContaining('SET status = $1'),
     expect.anything(),

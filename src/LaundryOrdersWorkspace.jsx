@@ -16,35 +16,151 @@ function normalizeWhatsAppNumber(value) {
   return digits;
 }
 
+function formatLongDate(value) {
+  if (!value) return '-';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' }).format(date);
+}
+
+function getStatusWhatsAppMessage(order, workspaceName) {
+  const customer = order.customerName || 'Pelanggan';
+  const business = `*${workspaceName}*`;
+  const dueAt = order.details?.dueAt
+    ? formatLongDate(`${order.details.dueAt}T00:00:00`)
+    : '-';
+  const orderDetails = [
+    '📋 *Detail Pesanan:*',
+    '',
+    `- No. Order: ${order.orderNumber}`,
+    `- Estimasi selesai: ${dueAt}`,
+  ].join('\n');
+  const signature = `\n\n${business}\n*Bersih, Wangi, dan Terpercaya!* ✨`;
+  const messages = {
+    received: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      `Terima kasih telah menggunakan layanan ${business}. 😊`,
+      '',
+      'Cucian Kakak sudah kami terima dan saat ini berstatus:',
+      '',
+      '⏳ *MENUNGGU PROSES*',
+      '',
+      orderDetails,
+      '',
+      'Cucian Kakak akan segera kami proses dengan sepenuh hati.',
+      '',
+      'Terima kasih telah mempercayakan cucian Kakak kepada kami. 🧺',
+    ].join('\n'),
+    washing: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      `Kami informasikan bahwa cucian Kakak di ${business} saat ini sedang dalam tahap:`,
+      '',
+      '🫧 *PROSES CUCI*',
+      '',
+      orderDetails,
+      '',
+      'Cucian Kakak sedang kami bersihkan agar kembali segar dan bersih. 😊',
+      '',
+      'Mohon ditunggu ya, Kak. Kami akan terus memberikan informasi perkembangan pesanan Kakak.',
+    ].join('\n'),
+    drying: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      `Ada perkembangan terbaru untuk cucian Kakak di ${business}! 🎉`,
+      '',
+      'Saat ini cucian sedang dalam tahap:',
+      '',
+      '🌬️ *PROSES PENGERINGAN*',
+      '',
+      orderDetails,
+      '',
+      'Setelah proses pengeringan selesai, cucian akan dilanjutkan ke tahap berikutnya.',
+      '',
+      'Terima kasih sudah bersabar menunggu ya, Kak. 😊',
+    ].join('\n'),
+    ironing: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      `Kabar baik! Cucian Kakak di ${business} sudah memasuki tahap:`,
+      '',
+      '👔 *PROSES SETRIKA*',
+      '',
+      orderDetails,
+      '',
+      'Saat ini cucian sedang kami rapikan agar bersih, rapi, dan siap dikemas.',
+      '',
+      'Sedikit lagi selesai, Kak! Mohon ditunggu ya. 😊',
+    ].join('\n'),
+    ready: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      'Kabar gembira! 🎉',
+      '',
+      `Cucian Kakak di ${business} sudah selesai dan sekarang berstatus:`,
+      '',
+      '✅ *SIAP DIAMBIL*',
+      '',
+      orderDetails.replace('Estimasi selesai', 'Tanggal selesai'),
+      '',
+      `Silakan datang ke outlet ${business} untuk mengambil cucian Kakak.`,
+      '',
+      'Jangan lupa membawa nomor order saat pengambilan ya, Kak.',
+      '',
+      'Terima kasih telah mempercayakan cucian Kakak kepada kami. 😊',
+    ].join('\n'),
+    picked_up: [
+      `Halo Kak *${customer}* 👋`,
+      '',
+      'Terima kasih! ❤️',
+      '',
+      `Pesanan laundry Kakak di ${business} telah berhasil diambil.`,
+      '',
+      '✅ *PESANAN SUDAH DIAMBIL*',
+      '',
+      '📋 *Detail Pesanan:*',
+      '',
+      `- No. Order: ${order.orderNumber}`,
+      `- Tanggal pengambilan: ${formatLongDate(order.updatedAt)}`,
+      '- Status: Selesai',
+      '',
+      `Terima kasih telah memilih ${business} sebagai partner kebersihan pakaian keluarga Kakak.`,
+      '',
+      'Kami tunggu kedatangan Kakak kembali di pesanan berikutnya. 😊',
+      '',
+      'Salam hangat,',
+    ].join('\n'),
+  };
+  const message = messages[order.status];
+  return message ? `${message}${signature}` : '';
+}
+
+function getLaundryReceiptMessage(order, workspaceName) {
+  return [
+    'NOTA PEMBAYARAN LAUNDRY',
+    `No. Order: ${order.orderNumber}`,
+    `Pelanggan: ${order.customerName}`,
+    ...(order.details?.weight ? [`Berat timbangan: ${formatQuantity(order.details.weight)} kg`] : []),
+    ...(order.details?.clothingItems?.length
+      ? ['Pakaian:', ...order.details.clothingItems.map((item) => `- ${item.name}: ${item.quantity} pcs`)]
+      : []),
+    'Layanan:',
+    ...(order.items || []).map((item) => `- ${item.name}: ${item.quantity} ${item.unit} x ${currency.format(item.unitPrice)} = ${currency.format(item.total)}`),
+    `Total: ${currency.format(order.total)}`,
+    'Status pembayaran: LUNAS',
+    `Terima kasih telah menggunakan layanan ${workspaceName}.`,
+  ].join('\n');
+}
+
 function whatsAppUrl(order, workspaceName, includeReceipt = false) {
   const phone = normalizeWhatsAppNumber(order.customerPhone);
   if (phone.length < 10 || phone.length > 15) return '';
-  const statusLabel = laundryStatuses.find(([status]) => status === order.status)?.[1] || order.status;
-  const dueAt = order.details?.dueAt
-    ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' }).format(new Date(`${order.details.dueAt}T00:00:00`))
-    : '-';
-  const lines = includeReceipt
-    ? [
-      `NOTA PEMBAYARAN LAUNDRY`,
-      `No. Order: ${order.orderNumber}`,
-      `Pelanggan: ${order.customerName}`,
-      ...(order.details?.weight ? [`Berat timbangan: ${formatQuantity(order.details.weight)} kg`] : []),
-      ...(order.details?.clothingItems?.length
-        ? ['Pakaian:', ...order.details.clothingItems.map((item) => `- ${item.name}: ${item.quantity} pcs`)]
-        : []),
-      `Layanan:`,
-      ...(order.items || []).map((item) => `- ${item.name}: ${item.quantity} ${item.unit} x ${currency.format(item.unitPrice)} = ${currency.format(item.total)}`),
-      `Total: ${currency.format(order.total)}`,
-      `Status pembayaran: LUNAS`,
-      `Terima kasih telah menggunakan layanan ${workspaceName}.`,
-    ]
-    : [
-      `Halo ${order.customerName}, cucian Anda di ${workspaceName} ${order.status === 'received' ? 'telah kami terima' : `sekarang berstatus: ${statusLabel}`}.`,
-      `No. Order: ${order.orderNumber}`,
-      `Estimasi selesai: ${dueAt}`,
-      `Terima kasih.`,
-    ];
-  return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+  const message = includeReceipt
+    ? getLaundryReceiptMessage(order, workspaceName)
+    : getStatusWhatsAppMessage(order, workspaceName);
+  return message ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : '';
 }
 
 function formatQuantity(quantity) {
@@ -67,6 +183,7 @@ export default function LaundryOrdersWorkspace({
   onAdvanceStatus,
   onRecordPayment,
   onOpenCashier,
+  onShareWhatsApp,
   receiptSettings = {},
   receiptAccent = { color: '#059669', background: '#ecfdf5' },
 }) {
@@ -131,6 +248,8 @@ export default function LaundryOrdersWorkspace({
           const pickupNeedsPayment = nextStatus?.[0] === 'picked_up' && !isPaid;
           const messageUrl = whatsAppUrl(order, workspaceName);
           const receiptUrl = isPaid ? whatsAppUrl(order, workspaceName, true) : '';
+          const statusMessage = getStatusWhatsAppMessage(order, workspaceName);
+          const receiptMessage = isPaid ? getLaundryReceiptMessage(order, workspaceName) : '';
           const dueAt = order.details?.dueAt
             ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(`${order.details.dueAt}T00:00:00`))
             : 'Belum ditentukan';
@@ -238,13 +357,17 @@ export default function LaundryOrdersWorkspace({
                     {busyOrderId === order.id ? 'Memperbarui…' : `Lanjutkan: ${nextStatus[1]}`} <span>→</span>
                   </button>
                 )}
-                {messageUrl && <a className="button button-quiet" href={messageUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Update status</a>}
-                {receiptUrl && <a className="button button-secondary" href={receiptUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Nota lunas</a>}
+                {messageUrl && (onShareWhatsApp
+                  ? <button className="button button-quiet" onClick={() => onShareWhatsApp(order, statusMessage)} type="button">Buka WhatsApp · Update status</button>
+                  : <a className="button button-quiet" href={messageUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Update status</a>)}
+                {receiptUrl && (onShareWhatsApp
+                  ? <button className="button button-secondary" onClick={() => onShareWhatsApp(order, receiptMessage)} type="button">Buka WhatsApp · Nota lunas</button>
+                  : <a className="button button-secondary" href={receiptUrl} rel="noreferrer" target="_blank">Buka WhatsApp · Nota lunas</a>)}
               </footer>
               {pickupNeedsPayment && <p className="laundry-pickup-payment-note">
                 Pembayaran harus lunas sebelum cucian diserahkan. Catat pembayaran terlebih dahulu.
               </p>}
-              <small className="laundry-manual-wa-note">WhatsApp membuka pesan siap-kirim. Staf perlu menekan Kirim di WhatsApp.</small>
+              <small className="laundry-manual-wa-note">Pesan WhatsApp disiapkan beserta nota digital. Staf tetap perlu melampirkan nota bila diminta, lalu menekan Kirim.</small>
               {printingOrderId === order.id && <article
                 aria-hidden="true"
                 className="laundry-intake-ticket"

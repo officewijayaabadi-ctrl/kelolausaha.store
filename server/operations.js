@@ -579,7 +579,7 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
                   o.payment_timing AS "paymentTiming", o.customer_name AS "customerName",
                   o.customer_phone AS "customerPhone", o.subtotal, o.discount, o.tax,
                   o.service_charge AS "serviceCharge", o.total, o.details,
-                  o.created_at AS "createdAt",
+                  o.created_at AS "createdAt", o.updated_at AS "updatedAt",
                   COALESCE((SELECT jsonb_agg(jsonb_build_object(
                     'productId', i.product_id, 'name', i.item_name, 'unit', i.unit,
                     'quantity', i.quantity, 'unitPrice', i.unit_price, 'total', i.line_total
@@ -887,7 +887,8 @@ export function createOperationsRouter({ pool, authenticate, requireTenant, requ
           `UPDATE business_orders
            SET status = $1, stock_reserved = CASE WHEN $2 THEN false ELSE stock_reserved END, updated_at = now()
            WHERE id = $3 AND company_id = $4
-           RETURNING id, order_number AS "orderNumber", status, payment_status AS "paymentStatus", total`,
+           RETURNING id, order_number AS "orderNumber", status, payment_status AS "paymentStatus",
+                     total, updated_at AS "updatedAt"`,
           [req.body.status, isCancellation || isReturn, current.id, req.user.company_id],
         );
         return updated.rows[0];
