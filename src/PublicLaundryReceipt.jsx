@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { defaultThemeSettings } from './themes.js';
+import { getDefaultReceiptSettings } from './themes.js';
 import { createPosReceiptPng, downloadPosReceipt } from './pos-receipt.js';
 import './PublicLaundryReceipt.css';
 
@@ -36,9 +36,14 @@ export default function PublicLaundryReceipt({ token }) {
         const { receipt: result } = await response.json();
         if (!result || !Array.isArray(result.items)) throw new Error('Data nota tidak lengkap.');
         const transaction = {
+          receiptType: 'laundry',
           receiptNumber: result.receiptNumber,
           customer: result.customer,
+          customerPhone: result.customerPhone,
+          serviceName: result.serviceName || result.items.map(({ name }) => name).join(', '),
           createdAt: result.createdAt,
+          dueAt: result.dueAt,
+          cashierName: result.cashierName,
           items: result.items.map((item) => ({
             name: item.name,
             unit: item.unit,
@@ -50,7 +55,7 @@ export default function PublicLaundryReceipt({ token }) {
           paymentMethod: result.paymentMethod,
         };
         const settings = {
-          ...defaultThemeSettings.receiptSettings,
+          ...getDefaultReceiptSettings('laundry'),
           ...result.receiptSettings,
         };
         const image = await createPosReceiptPng(transaction, result.businessName, settings);

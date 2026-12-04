@@ -674,6 +674,9 @@ test('opens the receipt studio for Owner and Super Admin and saves workspace pre
   fireEvent.change(screen.getByRole('textbox', { name: 'Kontak / WhatsApp pada nota' }), {
     target: { value: '081234567890' },
   });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Judul nota' }), {
+    target: { value: 'NOTA TOKO' },
+  });
   fireEvent.click(screen.getByRole('button', { name: /simpan pengaturan nota/i }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Pengaturan nota pratinjau tersimpan'));
 
@@ -681,6 +684,7 @@ test('opens the receipt studio for Owner and Super Admin and saves workspace pre
     mode: 'thermal',
     storeAddress: 'Jl. Melati No. 18',
     storePhone: '081234567890',
+    title: 'NOTA TOKO',
   });
 
   fireEvent.change(accountSelector, { target: { value: 'user-1' } });

@@ -64,7 +64,9 @@ describe('dashboard themes', () => {
   test('uses the business type accent for new receipt settings and preserves saved choices', () => {
     expect(normalizeThemeSettings({}, 'laundry').receiptSettings).toMatchObject({
       mode: 'digital',
-      accent: 'emerald',
+      accent: 'royal',
+      title: 'NOTA LAUNDRY',
+      attentionNote: expect.stringContaining('30 hari'),
     });
     expect(normalizeThemeSettings({
       receiptSettings: { mode: 'thermal', accent: 'royal', storeAddress: 'Jl. Melati' },
@@ -72,6 +74,7 @@ describe('dashboard themes', () => {
       mode: 'thermal',
       accent: 'royal',
       storeAddress: 'Jl. Melati',
+      title: 'NOTA LAUNDRY',
       footerNote: 'Terima kasih atas kepercayaan Anda.',
     });
   });

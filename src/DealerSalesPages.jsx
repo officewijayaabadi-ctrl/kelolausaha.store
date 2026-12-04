@@ -559,15 +559,27 @@ function customerIdentity(customer) {
   return name ? `name:${name}` : '';
 }
 
+function spkTransactionDate(spk) {
+  const value = String(spk.saleDate || spk.date || spk.createdDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 export function DealerCustomersPage({
   customers = [],
   isAuthenticated,
+  motorReceipts = [],
   onCustomerCreated,
   spks = [],
 }) {
   const [demoCustomers, setDemoCustomers] = useState([]);
   const [createdCustomers, setCreatedCustomers] = useState([]);
   const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('customers');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [form, setForm] = useState({ name: '', phone: '', email: '', address: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -622,6 +634,22 @@ export function DealerCustomersPage({
     `${customer.name} ${customer.phone} ${customer.email} ${customer.address}`
       .toLowerCase().includes(query.trim().toLowerCase())
   ));
+  const matchingSpks = spks.filter((spk) => {
+    const date = spkTransactionDate(spk);
+    const searchable = `${spk.customer || spk.customerName || ''} ${spk.customerPhone || ''} ${spk.spkNumber || spk.id || ''} ${spk.motor || spk.model || ''}`
+      .toLowerCase();
+    return (!dateFrom || date >= dateFrom)
+      && (!dateTo || date <= dateTo)
+      && searchable.includes(query.trim().toLowerCase());
+  });
+  const visibleReceipts = matchingSpks.filter((spk) => (
+    Number(spk.details?.receiptAmount ?? spk.details?.depositPaid ?? 0) > 0
+  ));
+  const receiptNumbersBySpk = new Map(motorReceipts.map((receipt) => [
+    receipt.spkNumber,
+    receipt.receiptNumber,
+  ]));
+  const completedTransactions = matchingSpks.filter((spk) => spk.status === 'SELESAI');
 
   const saveCustomer = async (event) => {
     event.preventDefault();
@@ -692,7 +720,25 @@ export function DealerCustomersPage({
           <button className="button button-primary" disabled={saving} type="submit">{saving ? 'Menyimpan…' : 'Simpan pelanggan'}</button>
         </div>
       </form>
-      <section className="table-card">
+      <div aria-label="Tampilan data pelanggan" className="dealer-customer-tabs" role="tablist">
+        {[
+          ['customers', 'Pelanggan'],
+          ['receipts', 'Kumpulan Nota'],
+          ['completed', 'Transaksi Selesai'],
+        ].map(([tab, label]) => <button
+          aria-selected={activeTab === tab}
+          className={`dealer-customer-tab${activeTab === tab ? ' active' : ''}`}
+          id={`customer-tab-${tab}`}
+          key={tab}
+          onClick={() => {
+            setActiveTab(tab);
+            setQuery('');
+          }}
+          role="tab"
+          type="button"
+        >{label}</button>)}
+      </div>
+      {activeTab === 'customers' ? <section aria-labelledby="customer-tab-customers" className="table-card" role="tabpanel">
         <div className="table-heading">
           <div><h2>Daftar pelanggan</h2><p>{customerRows.length} pelanggan terdaftar atau tercatat pada SPK.</p></div>
           <input aria-label="Cari pelanggan" onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, telepon, atau email..." value={query} />
@@ -704,7 +750,45 @@ export function DealerCustomersPage({
           </tr>)}
           {!visibleCustomers.length && <tr><td colSpan="6">{query ? 'Pelanggan tidak ditemukan.' : 'Belum ada pelanggan atau SPK.'}</td></tr>}
         </tbody></table></div>
-      </section>
+      </section> : <>
+        <div className="dealer-report-filters customer-history-filters">
+          <label className="field"><span>Dari tanggal transaksi</span><input aria-label="Dari tanggal transaksi" max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} type="date" value={dateFrom} /></label>
+          <label className="field"><span>Sampai tanggal transaksi</span><input aria-label="Sampai tanggal transaksi" min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} type="date" value={dateTo} /></label>
+          <label className="field"><span>Cari riwayat</span><input aria-label="Cari riwayat" onChange={(event) => setQuery(event.target.value)} placeholder="Nama, nomor SPK, atau kendaraan..." value={query} /></label>
+          {(dateFrom || dateTo || query) && <button className="button button-quiet" onClick={() => {
+            setDateFrom('');
+            setDateTo('');
+            setQuery('');
+          }} type="button">Reset filter</button>}
+        </div>
+        {activeTab === 'receipts' ? <section aria-labelledby="customer-tab-receipts" className="table-card" role="tabpanel">
+          <div className="table-heading"><div><h2>Kumpulan Nota</h2><p>{visibleReceipts.length} nota pembayaran ditemukan berdasarkan tanggal transaksi.</p></div></div>
+          <div className="table-scroll"><table><thead><tr><th>NOMOR NOTA / SPK</th><th>TANGGAL TRANSAKSI</th><th>PELANGGAN</th><th>KENDARAAN</th><th>JUMLAH PEMBAYARAN</th><th>STATUS SPK</th></tr></thead><tbody>
+            {visibleReceipts.map((spk) => <tr key={spk.id}>
+              <td><strong>{spk.details?.receiptNumber || receiptNumbersBySpk.get(spk.spkNumber) || `KW-${spk.spkNumber || spk.id}`}</strong><small>{spk.spkNumber || spk.id}</small></td>
+              <td>{spk.date || spk.createdDate || '—'}</td>
+              <td>{spk.customer || spk.customerName || '—'}</td>
+              <td>{spk.motor || spk.model || '—'}</td>
+              <td>{formatRupiah(spk.details?.receiptAmount ?? spk.details?.depositPaid)}</td>
+              <td><span className="status-badge"><span />{spk.status || '—'}</span></td>
+            </tr>)}
+            {!visibleReceipts.length && <tr><td colSpan="6">Tidak ada nota pembayaran pada rentang tanggal ini.</td></tr>}
+          </tbody></table></div>
+        </section> : <section aria-labelledby="customer-tab-completed" className="table-card" role="tabpanel">
+          <div className="table-heading"><div><h2>Transaksi Selesai</h2><p>{completedTransactions.length} transaksi berstatus selesai pada rentang tanggal ini.</p></div></div>
+          <div className="table-scroll"><table><thead><tr><th>NOMOR SPK</th><th>TANGGAL TRANSAKSI</th><th>PELANGGAN</th><th>KENDARAAN</th><th>SALES</th><th>NILAI TRANSAKSI</th></tr></thead><tbody>
+            {completedTransactions.map((spk) => <tr key={spk.id}>
+              <td><strong>{spk.spkNumber || spk.id}</strong></td>
+              <td>{spk.date || spk.createdDate || '—'}</td>
+              <td>{spk.customer || spk.customerName || '—'}</td>
+              <td>{spk.motor || spk.model || '—'}</td>
+              <td>{spk.sales || spk.salesName || '—'}</td>
+              <td>{formatRupiah(spk.amount)}</td>
+            </tr>)}
+            {!completedTransactions.length && <tr><td colSpan="6">Tidak ada transaksi selesai pada rentang tanggal ini.</td></tr>}
+          </tbody></table></div>
+        </section>}
+      </>}
     </section>
   );
 }

@@ -126,3 +126,50 @@ test('creates an authenticated customer through the workspace API', async () => 
   expect(onCustomerCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'customer-1' }));
   expect(screen.getByText('Budi Santoso')).toBeDefined();
 });
+
+test('filters grouped payment receipts and completed SPKs by transaction date', () => {
+  render(<DealerCustomersPage customers={[]} isAuthenticated spks={[
+    {
+      id: 'one',
+      spkNumber: 'SPK-1',
+      customer: 'Budi Santoso',
+      motor: 'Honda Beat',
+      amount: 20000000,
+      status: 'SELESAI',
+      saleDate: '2026-05-10',
+      details: { receiptAmount: 5000000 },
+    },
+    {
+      id: 'two',
+      spkNumber: 'SPK-2',
+      customer: 'Sari',
+      motor: 'Honda Vario',
+      amount: 25000000,
+      status: 'DISETUJUI',
+      saleDate: '2026-05-12',
+      details: { receiptAmount: 3000000 },
+    },
+    {
+      id: 'three',
+      spkNumber: 'SPK-3',
+      customer: 'Ani',
+      motor: 'Honda Scoopy',
+      amount: 22000000,
+      status: 'SELESAI',
+      saleDate: '2026-04-20',
+      details: { receiptAmount: 0 },
+    },
+  ]} />);
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Kumpulan Nota' }));
+  fireEvent.change(screen.getByLabelText('Dari tanggal transaksi'), { target: { value: '2026-05-01' } });
+  fireEvent.change(screen.getByLabelText('Sampai tanggal transaksi'), { target: { value: '2026-05-11' } });
+  expect(screen.getByText('KW-SPK-1')).toBeDefined();
+  expect(screen.queryByText('KW-SPK-2')).toBeNull();
+  expect(screen.getByText(/5\.000\.000/)).toBeDefined();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Transaksi Selesai' }));
+  expect(screen.getByText('SPK-1')).toBeDefined();
+  expect(screen.queryByText('SPK-2')).toBeNull();
+  expect(screen.queryByText('SPK-3')).toBeNull();
+});

@@ -1017,7 +1017,10 @@ export function createPublicOperationsRouter({ pool }) {
       const result = await pool.query(
         `SELECT floor(extract(epoch FROM l.expires_at))::bigint AS "expiresAt",
                 o.order_number AS "receiptNumber", o.customer_name AS customer,
+                o.customer_phone AS "customerPhone",
                 o.created_at AS "createdAt", o.total,
+                o.details ->> 'serviceName' AS "serviceName",
+                o.details ->> 'dueAt' AS "dueAt",
                 o.payment_status AS "paymentStatus",
                 c.name AS "businessName",
                 COALESCE(c.theme_settings ->> 'logoUrl', '') AS "logoUrl",

@@ -23,7 +23,10 @@ test('shows the receipt and downloads a PNG using the configured receipt setting
       receipt: {
         receiptNumber: 'LDR-20261204-0001',
         customer: 'Ayu',
+        customerPhone: '081234567890',
+        serviceName: 'Cuci reguler',
         createdAt: '2026-12-04T04:00:00.000Z',
+        dueAt: '2026-12-05',
         total: 25000,
         paymentStatus: 'paid',
         paymentMethod: 'Tunai',
@@ -46,6 +49,9 @@ test('shows the receipt and downloads a PNG using the configured receipt setting
   expect(createPosReceiptPng).toHaveBeenCalledWith(
     expect.objectContaining({
       receiptNumber: 'LDR-20261204-0001',
+      receiptType: 'laundry',
+      customerPhone: '081234567890',
+      serviceName: 'Cuci reguler',
       paymentStatus: 'LUNAS',
       items: [{ name: 'Cuci reguler', unit: 'kg', quantity: 2, price: 12500 }],
     }),

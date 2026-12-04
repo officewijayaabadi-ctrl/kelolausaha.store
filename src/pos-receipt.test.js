@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createPosReceiptPng } from './pos-receipt.js';
+import { createPosReceiptPng, createPosReceiptSvg } from './pos-receipt.js';
 
 let originalGetContext;
 let originalToBlob;
@@ -13,6 +13,51 @@ afterEach(() => {
   originalToBlob = null;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test('keeps a single-item receipt compact without clipping its footer', () => {
+  const { height, svg } = createPosReceiptSvg({
+    receiptNumber: 'LDR-20261204-0001',
+    customer: 'Ayu',
+    createdAt: '2026-12-04T04:00:00.000Z',
+    items: [{ name: 'Cuci reguler', unit: 'kg', quantity: 2, price: 12500 }],
+    total: 25000,
+    paymentStatus: 'LUNAS',
+    paymentMethod: 'Tunai',
+  }, 'Berkah Laundry');
+
+  expect(height).toBeLessThan(650);
+  expect(svg).toContain('Terima kasih atas kepercayaan Anda.');
+});
+
+test('renders the configured Laundry receipt layout with order details and attention notes', () => {
+  const { height, svg } = createPosReceiptSvg({
+    receiptType: 'laundry',
+    receiptNumber: 'LDR-20261204-0001',
+    customer: 'Ayu',
+    customerPhone: '081234567890',
+    serviceName: 'Cuci reguler',
+    createdAt: '2026-12-04T04:00:00.000Z',
+    dueAt: '2026-12-05',
+    items: [{ name: 'Cuci reguler', unit: 'kg', quantity: 2, price: 12500 }],
+    total: 25000,
+    paymentStatus: 'LUNAS',
+    paymentMethod: 'Tunai',
+  }, 'Berkah Laundry', {
+    accent: 'royal',
+    title: 'NOTA LAUNDRY',
+    attentionNote: 'Harap membawa nota saat pengambilan.\nBarang disimpan maksimal 30 hari.',
+    footerNote: 'Terima kasih telah menggunakan layanan kami.',
+  });
+
+  expect(height).toBeGreaterThan(1000);
+  expect(svg).toContain('NAMA PELANGGAN');
+  expect(svg).toContain('NOMOR HP');
+  expect(svg).toContain('TANGGAL SELESAI');
+  expect(svg).toContain('HARGA SATUAN');
+  expect(svg).toContain('SUBTOTAL');
+  expect(svg).toContain('Barang disimpan maksimal 30 hari.');
+  expect(svg).toContain('Terima kasih telah menggunakan layanan kami.');
 });
 
 test('embeds the configured uploaded logo into the receipt image', async () => {

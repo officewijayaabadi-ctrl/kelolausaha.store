@@ -3929,9 +3929,14 @@ function App() {
   }));
   const sampleReceiptTotal = sampleReceiptItems.reduce((total, item) => total + item.price * item.quantity, 0);
   const sampleReceiptImage = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(createPosReceiptSvg({
+    receiptType: businessType,
     receiptNumber: 'POS-20261123-0001',
     customer: 'Ani',
+    customerPhone: businessType === 'laundry' ? '0812-3456-7890' : '',
+    serviceName: businessType === 'laundry' ? 'Cuci komplit express' : '',
     createdAt: '2026-11-23T09:44:00.000Z',
+    dueAt: businessType === 'laundry' ? '2026-11-24' : '',
+    cashierName: businessType === 'laundry' ? 'Ayu' : '',
     items: sampleReceiptItems,
     total: sampleReceiptTotal,
     paymentStatus: 'LUNAS',
@@ -5980,6 +5985,24 @@ function App() {
                   placeholder="Contoh: 0812-3456-7890"
                   value={receiptSettings.storePhone}
                 /></label>
+                <label className="field"><span>Judul nota</span><input
+                  maxLength="60"
+                  onChange={(event) => setThemeSettings((current) => ({
+                    ...current,
+                    receiptSettings: { ...current.receiptSettings, title: event.target.value },
+                  }))}
+                  placeholder="Contoh: NOTA LAUNDRY"
+                  value={receiptSettings.title}
+                /></label>
+                {businessType === 'laundry' && <label className="field"><span>Perhatian pada nota (satu baris per poin)</span><textarea
+                  maxLength="500"
+                  onChange={(event) => setThemeSettings((current) => ({
+                    ...current,
+                    receiptSettings: { ...current.receiptSettings, attentionNote: event.target.value },
+                  }))}
+                  rows="3"
+                  value={receiptSettings.attentionNote}
+                /></label>}
                 <label className="field"><span>Catatan kaki nota</span><textarea
                   maxLength="240"
                   onChange={(event) => setThemeSettings((current) => ({
@@ -6984,6 +7007,7 @@ function App() {
           <DealerCustomersPage
             customers={businessCustomers}
             isAuthenticated={isAuthenticated}
+            motorReceipts={motorReceipts}
             onCustomerCreated={(customer) => setBusinessCustomers((current) => {
               const identity = customer.phone?.trim();
               const existingIndex = current.findIndex((item) => identity && item.phone?.trim() === identity);

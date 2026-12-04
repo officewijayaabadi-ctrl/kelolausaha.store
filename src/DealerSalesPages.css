@@ -29,6 +29,11 @@
 .dealer-customer-fields .field { display: grid; gap: 7px; color: #78838d; font-size: 11px; font-weight: 600; }
 .dealer-customer-fields input { min-height: 40px; padding: 0 11px; border: 1px solid #e8edef; border-radius: 8px; color: #303943; background: #fff; }
 .dealer-customer-fields .button { min-height: 40px; justify-self: start; }
+.dealer-customer-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #e8edef; }
+.dealer-customer-tab { min-height: 42px; padding: 0 16px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #78838d; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; }
+.dealer-customer-tab.active { border-bottom-color: #2563eb; color: #1d4ed8; }
+.customer-history-filters .field { flex: 1 1 180px; }
+.customer-history-filters .button { min-height: 40px; }
 
 @media (max-width: 900px) {
   .dealer-report-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

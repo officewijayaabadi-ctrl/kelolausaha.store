@@ -1758,6 +1758,8 @@ app.put('/api/workspace/theme', authenticate, requirePermission('themeManage'), 
       accent: receiptSettings?.accent,
       storeAddress: typeof receiptSettings?.storeAddress === 'string' ? receiptSettings.storeAddress.trim() : '',
       storePhone: typeof receiptSettings?.storePhone === 'string' ? receiptSettings.storePhone.trim() : '',
+      title: typeof receiptSettings?.title === 'string' ? receiptSettings.title.trim() : '',
+      attentionNote: typeof receiptSettings?.attentionNote === 'string' ? receiptSettings.attentionNote.trim() : '',
       footerNote: typeof receiptSettings?.footerNote === 'string' ? receiptSettings.footerNote.trim() : '',
     };
   }
@@ -1771,6 +1773,10 @@ app.put('/api/workspace/theme', authenticate, requirePermission('themeManage'), 
     && receiptSettings.storeAddress.length <= 240
     && (receiptSettings.storePhone === undefined
       || (typeof receiptSettings.storePhone === 'string' && receiptSettings.storePhone.length <= 32))
+    && (receiptSettings.title === undefined
+      || (typeof receiptSettings.title === 'string' && receiptSettings.title.length <= 60))
+    && (receiptSettings.attentionNote === undefined
+      || (typeof receiptSettings.attentionNote === 'string' && receiptSettings.attentionNote.length <= 500))
     && typeof receiptSettings.footerNote === 'string'
     && receiptSettings.footerNote.length <= 240
   );

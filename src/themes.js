@@ -79,12 +79,14 @@ export const defaultThemeSettings = {
     accent: 'crimson',
     storeAddress: '',
     storePhone: '',
+    title: 'NOTA PEMBAYARAN',
+    attentionNote: '',
     footerNote: 'Terima kasih atas kepercayaan Anda.',
   },
 };
 
 const receiptAccentByBusinessType = {
-  laundry: 'emerald',
+  laundry: 'royal',
   dealer_motor: 'crimson',
   dealer_vehicle: 'crimson',
   retail: 'royal',
@@ -100,6 +102,10 @@ export function getDefaultReceiptSettings(businessType) {
   return {
     ...defaultThemeSettings.receiptSettings,
     accent: receiptAccentByBusinessType[businessType] || defaultThemeSettings.receiptSettings.accent,
+    title: businessType === 'laundry' ? 'NOTA LAUNDRY' : defaultThemeSettings.receiptSettings.title,
+    attentionNote: businessType === 'laundry'
+      ? 'Harap membawa nota ini saat pengambilan laundry.\nBarang yang tidak diambil dalam 30 hari bukan menjadi tanggung jawab kami.'
+      : defaultThemeSettings.receiptSettings.attentionNote,
   };
 }
 

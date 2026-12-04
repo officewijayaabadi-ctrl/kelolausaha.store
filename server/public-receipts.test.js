@@ -26,7 +26,10 @@ async function startReceiptApi() {
             expiresAt,
             receiptNumber: 'LDR-20261204-0001',
             customer: 'Ayu',
+            customerPhone: '081234567890',
             createdAt: '2026-12-04T04:00:00.000Z',
+            serviceName: 'Cuci reguler',
+            dueAt: '2026-12-05',
             total: 25000,
             paymentStatus: 'paid',
             businessName: 'Berkah Laundry',
@@ -102,12 +105,14 @@ test('issues a 30-day receipt link and serves only the receipt data to its beare
   expect(result.receipt).toMatchObject({
     receiptNumber: 'LDR-20261204-0001',
     customer: 'Ayu',
+    customerPhone: '081234567890',
+    serviceName: 'Cuci reguler',
+    dueAt: '2026-12-05',
     businessName: 'Berkah Laundry',
     paymentMethod: 'Tunai',
     receiptSettings: { mode: 'thermal', accent: 'emerald', logoUrl: '/uploads/company/logo.png' },
     items: [{ name: 'Cuci reguler', unit: 'kg', quantity: 2, price: 12500 }],
   });
-  expect(result.receipt).not.toHaveProperty('customerPhone');
   expect(result.receipt).not.toHaveProperty('payments');
   expect(pool.query).toHaveBeenCalledWith(
     expect.stringContaining('now() + interval \'30 days\''),
