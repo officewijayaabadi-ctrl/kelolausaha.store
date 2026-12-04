@@ -1926,6 +1926,37 @@ test('keeps bookkeeping visible after saving a note with a server date timestamp
 
 test('routes a restaurant digital order through cashier, kitchen, waiter, payment, and WhatsApp receipt', async () => {
   let createdRestaurantOrder;
+  let createdRestaurantProduct;
+  const downloadedQrFiles = [];
+  const brandedQrSvgs = [];
+  const readQrSvg = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('QR SVG cannot be read.'));
+    reader.readAsText(blob);
+  });
+  class QrDownloadUrl extends URL {
+    static createObjectURL(blob) {
+      brandedQrSvgs.push(blob);
+      return `blob:restaurant-qr-${brandedQrSvgs.length}`;
+    }
+
+    static revokeObjectURL() {}
+  }
+  vi.stubGlobal('URL', QrDownloadUrl);
+  vi.stubGlobal('Image', class {
+    set src(value) {
+      this.source = value;
+      this.onload?.();
+    }
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() });
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+    'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAkGBxAQEBUQEA8VFRUVFRUVFRUVFRUVFRUVFRUWFhUVFRUYHSggGBolGxUVITEhJSkrLi4uFx8zODMsNygtLisBCgoKDg0OGxAQGy0lICUtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLf/AABEIAAEAAgMBIgACEQEDEQH/xAAUAAEAAAAAAAAAAAAAAAAAAAAA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEAMQAAAB/wD/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/AV//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/AX//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAICAQE/AX//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAY/Al//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IX//2Q==',
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function downloadQr() {
+    downloadedQrFiles.push({ filename: this.download, href: this.href });
+  });
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/auth/session') return { ok: false, status: 401, json: async () => ({}) };
     if (url === '/api/auth/verify-otp') {
@@ -1951,6 +1982,20 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
           },
         }),
       };
+    }
+    if (url === '/api/operations/products' && options.method === 'POST') {
+      const request = JSON.parse(options.body);
+      createdRestaurantProduct = {
+        id: '55555555-5555-4555-8555-555555555555',
+        category: request.category,
+        stock: request.stock,
+      };
+      return { ok: true, json: async () => ({ product: createdRestaurantProduct }) };
+    }
+    if (url === `/api/operations/products/${createdRestaurantProduct?.id}/category` && options.method === 'PATCH') {
+      const category = JSON.parse(options.body).category;
+      createdRestaurantProduct = { ...createdRestaurantProduct, category };
+      return { ok: true, json: async () => ({ product: { id: createdRestaurantProduct.id, category } }) };
     }
     if (url === '/api/operations/orders' && options.method === 'POST') {
       const request = JSON.parse(options.body);
@@ -2006,36 +2051,67 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeDefined());
   await waitFor(() => expect(screen.queryByText('Memuat ringkasan operasional…')).toBeNull());
 
+  fireEvent.click(screen.getByRole('button', { name: 'Menu & Harga' }));
+  await screen.findByRole('heading', { name: 'Daftar Harga' });
+  fireEvent.change(screen.getByLabelText('Nama produk / jasa'), { target: { value: 'Pisang cokelat' } });
+  fireEvent.change(screen.getByLabelText('Satuan'), { target: { value: 'porsi' } });
+  fireEvent.change(screen.getByLabelText('Harga'), { target: { value: '16000' } });
+  fireEvent.change(screen.getByLabelText('Jenis menu'), { target: { value: 'Cemilan' } });
+  fireEvent.click(screen.getByRole('button', { name: /Tambah harga/ }));
+  const productCategory = await screen.findByRole('combobox', { name: 'Jenis menu Pisang cokelat' });
+  expect(productCategory.value).toBe('Cemilan');
+  expect(JSON.parse(fetchMock.mock.calls.find(([url, options]) => url === '/api/operations/products' && options?.method === 'POST')[1].body).category)
+    .toBe('Cemilan');
+  fireEvent.change(productCategory, { target: { value: 'Makanan' } });
+  await waitFor(() => expect(createdRestaurantProduct.category).toBe('Makanan'));
+
   fireEvent.click(screen.getByRole('button', { name: 'Menu Digital' }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Menu Digital' })).toBeDefined());
   fireEvent.click(screen.getByRole('button', { name: /Buat QR Code/ }));
   const generalQr = await screen.findByAltText('QR menu umum');
   expect(generalQr.getAttribute('src')).toContain('data:image/svg+xml');
   expect(new URL(screen.getByRole('link', { name: 'Buka menu' }).href).searchParams.get('menu')).toBe('restaurant');
-  const generalQrSvg = decodeURIComponent(
-    screen.getByRole('link', { name: 'Unduh SVG' }).getAttribute('href').split(',')[1],
-  );
-  expect(generalQrSvg).toContain('Kafe Rani');
-  expect(generalQrSvg).toContain('MENU DIGITAL');
-  expect(generalQrSvg).toContain('MENU UMUM');
+  expect(screen.getByRole('button', { name: 'Unduh JPG' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Unduh JPG' }));
+  expect(await screen.findByText('QR menu umum berhasil diunduh sebagai JPG.')).toBeDefined();
+  expect(downloadedQrFiles[0]).toMatchObject({ filename: 'menu-digital-umum.jpg' });
+  expect(downloadedQrFiles[0].href).toMatch(/^data:image\/jpeg;base64,/);
+  expect(await readQrSvg(brandedQrSvgs[0])).toContain('Kafe Rani');
+  fireEvent.click(screen.getByRole('button', { name: 'Unduh PDF' }));
+  expect(await screen.findByText('QR menu umum berhasil diunduh sebagai PDF.')).toBeDefined();
+  expect(downloadedQrFiles[1]).toMatchObject({ filename: 'menu-digital-umum.pdf' });
+  expect(downloadedQrFiles[1].href).toMatch(/^data:application\/pdf/);
   fireEvent.change(screen.getByRole('combobox', { name: 'Jenis QR menu' }), { target: { value: 'tables' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Jumlah meja' }), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: /Buat QR Code/ }));
   expect(await screen.findByAltText('QR menu meja 01')).toBeDefined();
   expect(await screen.findByAltText('QR menu meja 02')).toBeDefined();
+  const firstTableQr = document.querySelectorAll('.restaurant-qr-card')[0];
+  fireEvent.click(within(firstTableQr).getByRole('button', { name: 'Unduh JPG' }));
+  expect(await screen.findByText('QR meja 01 berhasil diunduh sebagai JPG.')).toBeDefined();
+  expect(downloadedQrFiles[2]).toMatchObject({ filename: 'menu-digital-meja-01.jpg' });
+  expect(await readQrSvg(brandedQrSvgs[2])).toContain('MEJA 01');
   const tableQrLink = screen.getAllByRole('link', { name: 'Buka menu' })[0];
   expect(new URL(tableQrLink.href).searchParams.get('table')).toBe('01');
-  const tableQrSvg = decodeURIComponent(
-    screen.getAllByRole('link', { name: 'Unduh SVG' })[0].getAttribute('href').split(',')[1],
-  );
-  expect(tableQrSvg).toContain('MEJA 01');
+  expect(screen.getAllByRole('button', { name: 'Unduh JPG' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Unduh PDF' })).toHaveLength(2);
 
   expect(screen.queryByLabelText('Nama pemesan')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Input Pesanan' }));
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Input Pesanan' })).toBeDefined());
   expect(screen.queryByRole('button', { name: /Buat QR Code/ })).toBeNull();
+  expect(screen.queryByLabelText('Nama pemesan')).toBeNull();
   expect(document.querySelector('.pos-product-image').getAttribute('src')).toBe('/menu/nasi-goreng.svg');
+  fireEvent.click(screen.getByRole('button', { name: 'Cari menu' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Cari menu' }), { target: { value: 'nasi' } });
+  expect(screen.queryByRole('button', { name: /Es teh manis/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Nasi goreng spesial/ }));
+  expect(screen.getByLabelText('Nama pemesan')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: /Tambah pesanan/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tutup pencarian' }));
+  fireEvent.click(screen.getByRole('button', { name: /2\. Pesanan/ }));
+  expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('1');
   fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Budi Santoso' } });
   fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Nomor meja'), { target: { value: '05' } });
@@ -2083,20 +2159,23 @@ test('opens a table QR as a public menu and stores the order with its automatic 
   expect(screen.getByAltText('Nasi goreng spesial').getAttribute('src')).toBe('/menu/nasi-goreng.svg');
   expect(screen.getByAltText('Es teh manis').getAttribute('src')).toBe('/menu/es-teh.svg');
   expect(screen.getByText(/28\.000/)).toBeDefined();
-  expect(screen.getByText('Nomor meja otomatis:')).toBeDefined();
-  expect(screen.getByText('05')).toBeDefined();
   expect(screen.queryByLabelText('Nomor meja')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Tambah Nasi goreng spesial' }));
+  expect(screen.getByText('Nomor meja otomatis:')).toBeDefined();
+  expect(screen.getByText('05')).toBeDefined();
   expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('1');
   fireEvent.click(screen.getByRole('button', { name: 'Tambah jumlah Nasi goreng spesial' }));
   fireEvent.click(screen.getByRole('button', { name: 'Tambah jumlah Nasi goreng spesial' }));
   expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('3');
   fireEvent.click(screen.getByRole('button', { name: 'Kurangi Nasi goreng spesial' }));
   expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('2');
+  fireEvent.click(screen.getByRole('button', { name: /Tambah pesanan/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tambah Es teh manis' }));
+  expect(screen.getByLabelText('Jumlah Nasi goreng spesial').textContent).toBe('2');
+  expect(screen.getByLabelText('Jumlah Es teh manis').textContent).toBe('1');
   fireEvent.click(screen.getByRole('button', { name: 'Hapus Nasi goreng spesial dari pesanan' }));
   expect(screen.queryByLabelText('Jumlah Nasi goreng spesial')).toBeNull();
-  expect(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Tambah Es teh manis' }));
+  expect(screen.getByLabelText('Jumlah Es teh manis').textContent).toBe('1');
   fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Budi Santoso' } });
   fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });
   fireEvent.change(screen.getByLabelText('Catatan khusus (opsional)'), { target: { value: 'Saus dipisah' } });
@@ -2137,6 +2216,43 @@ test('loads the workspace menu catalog and uploaded product images on the public
   expect(await screen.findByText('Kafe Sentosa')).toBeDefined();
   expect(screen.getByAltText('Kopi Susu Gula Aren').getAttribute('src')).toBe(`/uploads/${companyId}/kopi.jpg`);
   expect(screen.queryByAltText('Nasi goreng spesial')).toBeNull();
+});
+
+test('searches the public digital menu and clears the search when the search panel closes', async () => {
+  const companyId = '11111111-1111-4111-8111-111111111111';
+  window.history.pushState({}, '', `/?menu=restaurant&workspace=${companyId}`);
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (String(url).includes(`/api/public/restaurant/${companyId}/menu`)) {
+      return {
+        ok: true,
+        json: async () => ({
+          company: { name: 'Kafe Sentosa' },
+          products: [
+            { id: 'kopi-1', name: 'Kopi Susu Gula Aren', unit: 'gelas', price: 18000, category: 'Minuman' },
+            { id: 'teh-1', name: 'Es Teh Lemon', unit: 'gelas', price: 12000, category: 'Cemilan' },
+          ],
+        }),
+      };
+    }
+    return { ok: false, status: 401, json: async () => ({ message: 'Silakan masuk.' }) };
+  }));
+  render(<App />);
+
+  expect(await screen.findByRole('button', { name: 'Cari menu' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Cari menu' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Cari menu' }), { target: { value: 'teh' } });
+
+  expect(screen.getByAltText('Es Teh Lemon')).toBeDefined();
+  expect(screen.queryByAltText('Kopi Susu Gula Aren')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tutup pencarian' }));
+
+  expect(screen.getByAltText('Kopi Susu Gula Aren')).toBeDefined();
+  expect(screen.getByAltText('Es Teh Lemon')).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Filter jenis menu'), { target: { value: 'Cemilan' } });
+  expect(screen.getByAltText('Es Teh Lemon')).toBeDefined();
+  expect(screen.queryByAltText('Kopi Susu Gula Aren')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Filter jenis menu'), { target: { value: 'all' } });
+  expect(screen.getByAltText('Kopi Susu Gula Aren')).toBeDefined();
 });
 
 test('sends a public QR menu order to the cashier API and keeps the cart when the API fails', async () => {
@@ -2186,9 +2302,10 @@ test('sends a public QR menu order to the cashier API and keeps the cart when th
     specialNotes: '',
     items: [{ productId, quantity: 1 }],
   }]);
-  expect(screen.getByRole('button', { name: /kirim pesanan ke kasir/i }).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: /kirim pesanan ke kasir/i })).toBeNull();
 
   failOrderRequest = true;
+  fireEvent.click(screen.getByRole('button', { name: /Tambah pesanan/i }));
   fireEvent.click(screen.getByRole('button', { name: 'Tambah Kopi Susu' }));
   fireEvent.change(screen.getByLabelText('Nama pemesan'), { target: { value: 'Ayu' } });
   fireEvent.change(screen.getByLabelText('Nomor HP / WhatsApp'), { target: { value: '081234567890' } });

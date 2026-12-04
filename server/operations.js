@@ -5,6 +5,7 @@ import { businessTypes } from '../shared/business-modules.js';
 import { getIndustryWorkflow, nextIndustryStatus } from '../shared/industry-workflows.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const restaurantMenuCategories = new Set(['Makanan', 'Minuman', 'Cemilan']);
 const paymentMethods = new Set(['Tunai', 'Transfer', 'QRIS', 'Kartu', 'Hutang', 'Midtrans']);
 const purchaseMovements = new Set(['purchase', 'return']);
 const publicOrderLimits = new Map();
@@ -701,6 +702,27 @@ export function createOperationsRouter({
     } catch (error) {
       if (error.code === '23505') return res.status(409).json({ message: 'SKU sudah digunakan di workspace ini.' });
       if (error.status) return respondError(res, error);
+      next(error);
+    }
+  });
+
+  router.patch('/products/:id/category', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN'), async (req, res, next) => {
+    if (req.user.business_type !== 'restaurant') {
+      return res.status(404).json({ message: 'Produk restoran tidak ditemukan.' });
+    }
+    if (!uuidPattern.test(req.params.id) || !restaurantMenuCategories.has(req.body?.category)) {
+      return res.status(400).json({ message: 'Jenis menu tidak valid.' });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE business_products SET category = $1
+         WHERE id = $2 AND company_id = $3 AND active = true
+         RETURNING id, category`,
+        [req.body.category, req.params.id, req.user.company_id],
+      );
+      if (!result.rowCount) return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+      res.json({ product: result.rows[0] });
+    } catch (error) {
       next(error);
     }
   });

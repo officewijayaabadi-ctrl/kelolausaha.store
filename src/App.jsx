@@ -687,6 +687,13 @@ function getDateAfterDays(days) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+const restaurantMenuCategories = ['Makanan', 'Minuman', 'Cemilan'];
+
+function normalizeRestaurantMenuCategory(value) {
+  const category = typeof value === 'string' ? value.trim() : '';
+  return restaurantMenuCategories.find((item) => item.toLowerCase() === category.toLowerCase()) || '';
+}
+
 function normalizeRestaurantOrder(order) {
   const details = order.details && typeof order.details === 'object' ? order.details : {};
   const statusLabels = {
@@ -729,6 +736,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
   const [menuBusinessName, setMenuBusinessName] = useState('KelolaUsaha.store');
   const [menuLoading, setMenuLoading] = useState(isWorkspaceCatalog);
   const [menuError, setMenuError] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
   const [table, setTable] = useState(tableNumber || '');
@@ -736,6 +744,9 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
   const [paymentTiming, setPaymentTiming] = useState('Nanti di kasir');
   const [message, setMessage] = useState('');
   const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [activeStep, setActiveStep] = useState('menu');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
     if (!isWorkspaceCatalog) {
@@ -764,6 +775,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
             name: product.name,
             unit: product.unit,
             price,
+            category: normalizeRestaurantMenuCategory(product.category),
             imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
           };
         });
@@ -784,14 +796,17 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
     };
   }, [workspaceKey, isWorkspaceCatalog]);
 
-  const addItem = (item) => setCart((current) => {
-    const existing = current.find((cartItem) => cartItem.id === item.id);
-    return existing
-      ? current.map((cartItem) => cartItem.id === item.id
-        ? { ...cartItem, quantity: cartItem.quantity + 1 }
-        : cartItem)
-      : [...current, { ...item, quantity: 1 }];
-  });
+  const addItem = (item) => {
+    setCart((current) => {
+      const existing = current.find((cartItem) => cartItem.id === item.id);
+      return existing
+        ? current.map((cartItem) => cartItem.id === item.id
+          ? { ...cartItem, quantity: cartItem.quantity + 1 }
+          : cartItem)
+        : [...current, { ...item, quantity: 1 }];
+    });
+    setActiveStep('order');
+  };
   const adjustItemQuantity = (itemId, change) => setCart((current) => current
     .map((item) => item.id === itemId
       ? { ...item, quantity: item.quantity + change }
@@ -799,6 +814,12 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
     .filter((item) => item.quantity > 0));
   const removeItem = (itemId) => setCart((current) => current.filter((item) => item.id !== itemId));
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const visibleMenuItems = menuItems.filter((item) => (
+    (selectedCategory === 'all'
+      || (selectedCategory === 'uncategorized' ? !item.category : item.category === selectedCategory))
+    && item.name.toLowerCase().includes(searchTerm.trim().toLowerCase())
+  ));
 
   const submitOrder = async (event) => {
     event.preventDefault();
@@ -878,23 +899,47 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
     <main className="restaurant-public-menu">
       <header><img src="/kelolausaha-mark.svg" alt="" /><span><strong>Menu Digital</strong><small>{menuBusinessName}</small></span></header>
       <section className="restaurant-public-content">
-        <div className="restaurant-public-heading"><span>MENU RESTORAN / KAFE</span><h1>Pesan dari meja Anda</h1><p>Pilih menu, isi data pemesan, lalu kirim ke kasir.</p></div>
+        <div className="restaurant-public-heading"><span>MENU RESTORAN / KAFE</span><h1>{activeStep === 'menu' ? 'Pilih menu favorit Anda' : 'Lengkapi pemesanan Anda'}</h1><p>{activeStep === 'menu' ? 'Pilih menu untuk mulai membuat pesanan.' : 'Periksa pesanan, isi data, lalu kirim ke kasir.'}</p></div>
         {message && <div className="notice" role="status">{message}</div>}
         {menuError && <div className="notice" role="alert">{menuError}</div>}
-        <div className="restaurant-public-layout">
-          <section className="restaurant-public-products">
-            {menuLoading && <p className="restaurant-public-empty">Memuat katalog menu…</p>}
-            {!menuLoading && menuItems.map((item) => <article key={item.id}>
-              <img alt={item.name} src={getRestaurantMenuImage(item)} />
-              <div className="restaurant-public-product-info">
-                <div><h2>{item.name}</h2><p><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p></div>
-                <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button">＋</button>
-              </div>
-            </article>)}
-            {!menuLoading && !menuError && !menuItems.length && <p className="restaurant-public-empty">Menu belum tersedia. Silakan hubungi usaha ini.</p>}
-          </section>
-          <form className="restaurant-public-form" onSubmit={submitOrder}>
-            <h2>Pesanan Anda</h2>
+        <nav aria-label="Halaman menu dan pemesanan" className="restaurant-public-steps">
+          <button aria-current={activeStep === 'menu' ? 'step' : undefined} className={activeStep === 'menu' ? 'active' : ''} onClick={() => setActiveStep('menu')} type="button">1. Menu</button>
+          <button aria-current={activeStep === 'order' ? 'step' : undefined} className={activeStep === 'order' ? 'active' : ''} onClick={() => setActiveStep('order')} type="button">2. Pemesanan{cartItemCount > 0 ? ` (${cartItemCount})` : ''}</button>
+        </nav>
+        {activeStep === 'menu' ? (
+          <>
+            <div className="restaurant-public-menu-tools">
+              <button aria-expanded={searchOpen} className="restaurant-public-search-toggle" onClick={() => {
+                setSearchOpen((open) => !open);
+                if (searchOpen) setSearchTerm('');
+              }} type="button"><span aria-hidden="true">⌕</span>{searchOpen ? 'Tutup pencarian' : 'Cari menu'}</button>
+              {searchOpen && <input aria-label="Cari menu" autoFocus onChange={(event) => setSearchTerm(event.target.value)} placeholder="Ketik nama menu..." type="search" value={searchTerm} />}
+              <label className="restaurant-public-category-filter"><span>Jenis</span><select aria-label="Filter jenis menu" onChange={(event) => setSelectedCategory(event.target.value)} value={selectedCategory}>
+                <option value="all">Semua jenis</option>
+                {restaurantMenuCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                {menuItems.some((item) => !item.category) && <option value="uncategorized">Belum dikategorikan</option>}
+              </select></label>
+            </div>
+            <section aria-label="Daftar menu" className="restaurant-public-products">
+              {menuLoading && <p className="restaurant-public-empty">Memuat katalog menu…</p>}
+              {!menuLoading && visibleMenuItems.map((item) => <article key={item.id}>
+                <img alt={item.name} src={getRestaurantMenuImage(item)} />
+                <div className="restaurant-public-product-info">
+                  <div><h2>{item.name}</h2>{item.category && <small className="restaurant-public-product-category">{item.category}</small>}<p><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p></div>
+                  <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button">＋</button>
+                </div>
+              </article>)}
+              {!menuLoading && !menuError && !menuItems.length && <p className="restaurant-public-empty">Menu belum tersedia. Silakan hubungi usaha ini.</p>}
+              {!menuLoading && menuItems.length > 0 && !visibleMenuItems.length && <p className="restaurant-public-empty">Menu tidak ditemukan. Ubah pencarian atau filter jenis.</p>}
+            </section>
+          </>
+        ) : (
+          <form aria-label="Pemesanan menu" className="restaurant-public-form" onSubmit={submitOrder}>
+            <div className="restaurant-public-order-heading">
+              <h2>Pesanan Anda</h2>
+              <button className="restaurant-public-add-more" onClick={() => setActiveStep('menu')} type="button">＋ Tambah pesanan</button>
+            </div>
+            {!cart.length && <p className="restaurant-public-empty">Belum ada menu di pesanan. Pilih menu terlebih dahulu.</p>}
             {cart.map((item) => <div className="restaurant-public-cart-item" key={item.id}>
               <div className="restaurant-public-cart-info">
                 <span>{item.name}</span>
@@ -907,18 +952,20 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
               </div>
               <strong>{rupiah(item.price * item.quantity)}</strong>
             </div>)}
-            <label className="field"><span>Nama pemesan</span><input autoComplete="name" onChange={(event) => setCustomer(event.target.value)} required value={customer} /></label>
-            <label className="field"><span>Nomor HP / WhatsApp</span><input autoComplete="tel" onChange={(event) => setPhone(event.target.value)} required type="tel" value={phone} /></label>
-            <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang, level pedas sedang" rows="3" value={specialNotes} /></label>
-            {tableNumber
-              ? <p className="restaurant-qr-table">Nomor meja otomatis: <strong>{tableNumber}</strong></p>
-              : <label className="field"><span>Nomor meja</span><input onChange={(event) => setTable(event.target.value)} required value={table} /></label>}
-            <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setPaymentTiming(event.target.value)} value={paymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
-            <div className="restaurant-public-total"><span>Total</span><strong>{rupiah(total)}</strong></div>
-            <button className="button button-primary" disabled={!cart.length || orderSubmitting} type="submit">{orderSubmitting ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
-            <small>Demo: pesanan akan masuk ke perangkat yang membuka workspace ini di browser yang sama.</small>
+            {!!cart.length && <>
+              <label className="field"><span>Nama pemesan</span><input autoComplete="name" onChange={(event) => setCustomer(event.target.value)} required value={customer} /></label>
+              <label className="field"><span>Nomor HP / WhatsApp</span><input autoComplete="tel" onChange={(event) => setPhone(event.target.value)} required type="tel" value={phone} /></label>
+              <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang, level pedas sedang" rows="3" value={specialNotes} /></label>
+              {tableNumber
+                ? <p className="restaurant-qr-table">Nomor meja otomatis: <strong>{tableNumber}</strong></p>
+                : <label className="field"><span>Nomor meja</span><input onChange={(event) => setTable(event.target.value)} required value={table} /></label>}
+              <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setPaymentTiming(event.target.value)} value={paymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
+              <div className="restaurant-public-total"><span>Total</span><strong>{rupiah(total)}</strong></div>
+              <button className="button button-primary" disabled={!cart.length || orderSubmitting} type="submit">{orderSubmitting ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
+              <small>{isWorkspaceCatalog ? 'Pesanan akan dikirim langsung ke kasir usaha ini.' : 'Pesanan demo disimpan sementara di browser ini.'}</small>
+            </>}
           </form>
-        </div>
+        )}
       </section>
     </main>
   );
@@ -947,9 +994,9 @@ const priceCatalogs = {
     { id: 'retail-bundle', name: 'Paket produk', unit: 'paket', price: 50000 },
   ],
   restaurant: [
-    { id: 'food-menu', name: 'Nasi goreng spesial', unit: 'porsi', price: 28000, imageUrl: '/menu/nasi-goreng.svg' },
-    { id: 'drink-menu', name: 'Es teh manis', unit: 'gelas', price: 8000, imageUrl: '/menu/es-teh.svg' },
-    { id: 'snack-menu', name: 'Pisang goreng', unit: 'porsi', price: 15000, imageUrl: '/menu/pisang-goreng.svg' },
+    { id: 'food-menu', name: 'Nasi goreng spesial', category: 'Makanan', unit: 'porsi', price: 28000, imageUrl: '/menu/nasi-goreng.svg' },
+    { id: 'drink-menu', name: 'Es teh manis', category: 'Minuman', unit: 'gelas', price: 8000, imageUrl: '/menu/es-teh.svg' },
+    { id: 'snack-menu', name: 'Pisang goreng', category: 'Cemilan', unit: 'porsi', price: 15000, imageUrl: '/menu/pisang-goreng.svg' },
   ],
   services: [
     { id: 'service-basic', name: 'Jasa layanan', unit: 'layanan', price: 50000 },
@@ -1026,6 +1073,51 @@ function createBrandedRestaurantQrSvg(qrSvg, businessName, menuLabel, accentColo
     <path d="M160 1092h580" stroke="#e8ebf0" stroke-width="2"/>
     <text x="450" y="1125" text-anchor="middle" fill="#98a1ad" font-family="Arial, Helvetica, sans-serif" font-size="13">Dikelola dengan KelolaUsaha.store</text>
   </svg>`;
+}
+
+function restaurantQrSvgToJpeg(svg) {
+  return new Promise((resolve, reject) => {
+   const objectUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+   const image = new Image();
+   const releaseUrl = () => URL.revokeObjectURL(objectUrl);
+   image.onload = () => {
+     try {
+       const canvas = document.createElement('canvas');
+       canvas.width = 1800;
+       canvas.height = 2360;
+       const context = canvas.getContext('2d');
+       if (!context) throw new Error('Canvas tidak tersedia untuk membuat gambar JPG.');
+       context.drawImage(image, 0, 0, canvas.width, canvas.height);
+       const jpeg = canvas.toDataURL('image/jpeg', 0.94);
+       if (!jpeg.startsWith('data:image/jpeg;base64,')) throw new Error('Gambar JPG QR tidak dapat dibuat.');
+       resolve(jpeg);
+     } catch (error) {
+       reject(error);
+     } finally {
+       releaseUrl();
+     }
+   };
+   image.onerror = () => {
+     releaseUrl();
+     reject(new Error('Desain QR tidak dapat dibuka untuk dibuat menjadi JPG.'));
+   };
+   image.src = objectUrl;
+  });
+}
+
+async function restaurantQrJpegToPdf(jpeg) {
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const image = pdf.getImageProperties(jpeg);
+  const scale = Math.min(pageWidth / image.width, pageHeight / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  pdf.addImage(jpeg, 'JPEG', (pageWidth - width) / 2, (pageHeight - height) / 2, width, height);
+  const dataUrl = pdf.output('datauristring');
+  if (!dataUrl.startsWith('data:application/pdf')) throw new Error('File PDF QR tidak dapat dibuat.');
+  return dataUrl;
 }
 
 function normalizeWhatsAppNumber(value) {
@@ -1688,6 +1780,7 @@ function App() {
   const [priceDraft, setPriceDraft] = useState({
     name: '',
     unit: '',
+    category: restaurantMenuCategories[0],
     price: '',
     stock: '0',
     minimumStock: '0',
@@ -1696,7 +1789,12 @@ function App() {
     imagePreview: '',
   });
   const [priceSaving, setPriceSaving] = useState(false);
+  const [priceCategorySavingId, setPriceCategorySavingId] = useState('');
   const [cart, setCart] = useState([]);
+  const [restaurantInputStep, setRestaurantInputStep] = useState('menu');
+  const [restaurantInputSearchOpen, setRestaurantInputSearchOpen] = useState(false);
+  const [restaurantInputSearchTerm, setRestaurantInputSearchTerm] = useState('');
+  const [restaurantInputMenuCategory, setRestaurantInputMenuCategory] = useState('all');
   const [selectedLaundryPackageId, setSelectedLaundryPackageId] = useState('');
   const [laundryPackageQuantity, setLaundryPackageQuantity] = useState('1');
   const [laundryWeightKg, setLaundryWeightKg] = useState('');
@@ -1731,6 +1829,7 @@ function App() {
   const [restaurantQrMode, setRestaurantQrMode] = useState('general');
   const [restaurantQrTableCount, setRestaurantQrTableCount] = useState('10');
   const [restaurantQrBusy, setRestaurantQrBusy] = useState(false);
+  const [restaurantQrDownloadBusy, setRestaurantQrDownloadBusy] = useState('');
   const [orderPaymentTiming, setOrderPaymentTiming] = useState('Nanti di kasir');
   const [orderSpecialNotes, setOrderSpecialNotes] = useState('');
   const [countdownNow, setCountdownNow] = useState(Date.now());
@@ -1817,6 +1916,12 @@ function App() {
     complete: spks.filter((item) => item.status === 'SELESAI').length,
   }), [spks]);
   const cartTotal = cart.reduce((total, item) => total + item.price * item.quantity, 0);
+  const restaurantInputItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const restaurantInputMenuItems = priceItems.filter((item) => (
+    (restaurantInputMenuCategory === 'all'
+      || (restaurantInputMenuCategory === 'uncategorized' ? !item.category : item.category === restaurantInputMenuCategory))
+    && item.name.toLowerCase().includes(restaurantInputSearchTerm.trim().toLowerCase())
+  ));
   const amountPaid = Number(posAmountPaid) || 0;
   const changeDue = Math.max(0, amountPaid - cartTotal);
   const unreadBillingNotifications = billingData?.notifications?.filter((item) => !item.read_at) ?? [];
@@ -1854,6 +1959,12 @@ function App() {
   };
 
   const openPage = (page) => {
+    if (page === 'Input Pesanan') {
+      setRestaurantInputStep('menu');
+      setRestaurantInputSearchOpen(false);
+      setRestaurantInputSearchTerm('');
+      setRestaurantInputMenuCategory('all');
+    }
     setActivePage(page);
     if (stockSubmenuLabels.has(page) || page === 'Stok') setStockMenuExpanded(true);
     setWorkspaceMenuOpen(false);
@@ -2119,7 +2230,7 @@ function App() {
           tableNumber,
           url: url.toString(),
           dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-          downloadDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(brandedSvg)}`,
+          brandedSvg,
         };
       }));
       setRestaurantQrCodes(codes);
@@ -2128,6 +2239,28 @@ function App() {
       setNotice(`QR menu tidak dapat dibuat: ${error.message}`);
     } finally {
       setRestaurantQrBusy(false);
+    }
+  };
+
+  const downloadRestaurantQrCode = async (code, format) => {
+    const identity = code.tableNumber ? `meja ${code.tableNumber}` : 'menu umum';
+    const filename = `menu-digital-${code.tableNumber ? `meja-${code.tableNumber}` : 'umum'}`;
+    setRestaurantQrDownloadBusy(`${code.tableNumber || 'umum'}-${format}`);
+    setNotice('');
+    try {
+      const jpeg = await restaurantQrSvgToJpeg(code.brandedSvg);
+      const dataUrl = format === 'jpg' ? jpeg : await restaurantQrJpegToPdf(jpeg);
+      const download = document.createElement('a');
+      download.href = dataUrl;
+      download.download = `${filename}.${format}`;
+      document.body.appendChild(download);
+      download.click();
+      download.remove();
+      setNotice(`QR ${identity} berhasil diunduh sebagai ${format.toUpperCase()}.`);
+    } catch (error) {
+      setNotice(`QR ${identity} gagal diunduh: ${error.message}`);
+    } finally {
+      setRestaurantQrDownloadBusy('');
     }
   };
 
@@ -2141,6 +2274,11 @@ function App() {
           : item)
         : [...current, { ...priceItem, quantity: Number(quantity) }];
     });
+  };
+
+  const addRestaurantMenuItem = (item) => {
+    addToCart(item);
+    setRestaurantInputStep('order');
   };
 
   const updateCartQuantity = (itemId, quantity) => {
@@ -2199,6 +2337,7 @@ function App() {
       id: `price-${Date.now()}`,
       name: priceDraft.name.trim(),
       unit: priceDraft.unit.trim(),
+      category: businessType === 'restaurant' ? priceDraft.category : '',
       price: Number(priceDraft.price),
       stock: Number(priceDraft.stock) || 0,
       minimumStock: Number(priceDraft.minimumStock) || 0,
@@ -2207,7 +2346,8 @@ function App() {
       stockOut: 0,
     };
     if (!newItem.name || !newItem.unit || newItem.price <= 0
-      || newItem.stock < 0 || newItem.minimumStock < 0) {
+      || newItem.stock < 0 || newItem.minimumStock < 0
+      || (businessType === 'restaurant' && !restaurantMenuCategories.includes(newItem.category))) {
       setNotice('Lengkapi nama, satuan, harga, dan nilai stok dengan benar.');
       return;
     }
@@ -2231,6 +2371,7 @@ function App() {
           body: JSON.stringify({
             name: newItem.name,
             unit: newItem.unit,
+            category: newItem.category || undefined,
             costPrice: 0,
             sellingPrice: newItem.price,
             stock: newItem.stock,
@@ -2243,6 +2384,9 @@ function App() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'Produk tidak dapat disimpan.');
         if (!result.product || typeof result.product.id !== 'string') throw new Error('Data produk dari server tidak valid.');
+        if (businessType === 'restaurant' && result.product.category !== newItem.category) {
+          throw new Error('Jenis menu tersimpan di server tidak sesuai.');
+        }
         newItem.id = result.product.id;
         newItem.stock = Number(result.product.stock) || 0;
       }
@@ -2253,9 +2397,38 @@ function App() {
       setPriceSaving(false);
     }
     setPriceItems((current) => [...current, newItem]);
-    setPriceDraft({ name: '', unit: '', price: '', stock: '0', minimumStock: '0', stockTracked: false, imageFile: null, imagePreview: '' });
+    setPriceDraft({ name: '', unit: '', category: restaurantMenuCategories[0], price: '', stock: '0', minimumStock: '0', stockTracked: false, imageFile: null, imagePreview: '' });
     formElement.reset();
     setNotice(`${newItem.name} berhasil ditambahkan ke daftar harga.`);
+  };
+
+  const updateRestaurantProductCategory = async (product, category) => {
+    if (priceCategorySavingId || !restaurantMenuCategories.includes(category)) {
+      if (!restaurantMenuCategories.includes(category)) setNotice('Pilih jenis menu yang tersedia.');
+      return;
+    }
+    setPriceCategorySavingId(product.id);
+    setNotice('');
+    try {
+      if (isAuthenticated) {
+        const response = await fetch(`/api/operations/products/${encodeURIComponent(product.id)}/category`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Jenis menu tidak dapat diperbarui.');
+        if (result.product?.id !== product.id || result.product.category !== category) {
+          throw new Error('Data jenis menu dari server tidak valid.');
+        }
+      }
+      setPriceItems((current) => current.map((item) => (item.id === product.id ? { ...item, category } : item)));
+      setNotice(`${product.name} sekarang dikategorikan sebagai ${category}.`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setPriceCategorySavingId('');
+    }
   };
 
   const selectPriceImage = (event) => {
@@ -5107,6 +5280,7 @@ function App() {
             id: product.id,
             name: product.name,
             unit: product.unit,
+            category: normalizeRestaurantMenuCategory(product.category),
             price: Number(product.sellingPrice) || 0,
             imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
             stock: Number(product.stock) || 0,
@@ -6552,7 +6726,11 @@ function App() {
                 {restaurantQrCodes.map((code) => <article className="restaurant-qr-card" key={code.tableNumber || code.url}>
                   <img alt={code.tableNumber ? `QR menu meja ${code.tableNumber}` : 'QR menu umum'} src={code.dataUrl} />
                   <strong>{code.tableNumber ? `Meja ${code.tableNumber}` : 'Menu umum'}</strong>
-                  <div><a className="button button-quiet" download={`menu-digital-${code.tableNumber ? `meja-${code.tableNumber}` : 'umum'}.svg`} href={code.downloadDataUrl}>Unduh SVG</a><a href={code.url} rel="noreferrer" target="_blank">Buka menu</a></div>
+                  <div>
+                    <button className="button button-quiet" disabled={Boolean(restaurantQrDownloadBusy)} onClick={() => downloadRestaurantQrCode(code, 'jpg')} type="button">{restaurantQrDownloadBusy === `${code.tableNumber || 'umum'}-jpg` ? 'Menyiapkan JPG…' : 'Unduh JPG'}</button>
+                    <button className="button button-quiet" disabled={Boolean(restaurantQrDownloadBusy)} onClick={() => downloadRestaurantQrCode(code, 'pdf')} type="button">{restaurantQrDownloadBusy === `${code.tableNumber || 'umum'}-pdf` ? 'Menyiapkan PDF…' : 'Unduh PDF'}</button>
+                    <a href={code.url} rel="noreferrer" target="_blank">Buka menu</a>
+                  </div>
                 </article>)}
               </div>}
               <small className="restaurant-qr-demo-note">Pemesanan QR ini tersimpan lokal di browser demo. Untuk menerima pesanan lintas perangkat, hubungkan menu dan antrean ke penyimpanan server.</small>
@@ -6566,43 +6744,72 @@ function App() {
           <section className="content pos-page">
             <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Input Pesanan</h1><p>Catat pesanan pelanggan secara langsung. Pesanan yang dikirim akan masuk ke antrean kasir.</p></div></div>
             {notice && <div className="notice" role="status">{notice}</div>}
-            <div className="digital-order-layout">
-              <section className="pos-catalog">
-                <div className="table-heading"><div><h2>Daftar menu</h2><p>Pilih menu dan atur jumlah pesanan</p></div></div>
+            <nav aria-label="Halaman daftar menu dan pesanan" className="restaurant-input-steps">
+              <button aria-current={restaurantInputStep === 'menu' ? 'step' : undefined} className={restaurantInputStep === 'menu' ? 'active' : ''} onClick={() => setRestaurantInputStep('menu')} type="button">1. Daftar menu</button>
+              <button aria-current={restaurantInputStep === 'order' ? 'step' : undefined} className={restaurantInputStep === 'order' ? 'active' : ''} onClick={() => setRestaurantInputStep('order')} type="button">2. Pesanan{restaurantInputItemCount > 0 ? ` (${restaurantInputItemCount})` : ''}</button>
+            </nav>
+            {restaurantInputStep === 'menu' ? (
+              <>
+                <div className="restaurant-input-tools">
+                  <button aria-expanded={restaurantInputSearchOpen} className="restaurant-input-search-toggle" onClick={() => {
+                    setRestaurantInputSearchOpen((open) => !open);
+                    if (restaurantInputSearchOpen) setRestaurantInputSearchTerm('');
+                  }} type="button"><span aria-hidden="true">⌕</span>{restaurantInputSearchOpen ? 'Tutup pencarian' : 'Cari menu'}</button>
+                  {restaurantInputSearchOpen && <input aria-label="Cari menu" autoFocus onChange={(event) => setRestaurantInputSearchTerm(event.target.value)} placeholder="Ketik nama menu..." type="search" value={restaurantInputSearchTerm} />}
+                  <label><span>Jenis</span><select aria-label="Filter jenis menu" onChange={(event) => setRestaurantInputMenuCategory(event.target.value)} value={restaurantInputMenuCategory}>
+                    <option value="all">Semua jenis</option>
+                    {restaurantMenuCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                    {priceItems.some((item) => !item.category) && <option value="uncategorized">Belum dikategorikan</option>}
+                  </select></label>
+                </div>
+                <section className="pos-catalog restaurant-input-catalog">
+                  <div className="table-heading"><div><h2>Daftar menu</h2><p>Pilih menu untuk mulai membuat pesanan</p></div></div>
                 <div className="pos-product-grid">
-                  {priceItems.map((item) => (
-                    <button className="pos-product" key={item.id} onClick={() => addToCart(item)} type="button">
+                  {restaurantInputMenuItems.map((item) => (
+                    <button className="pos-product" key={item.id} onClick={() => addRestaurantMenuItem(item)} type="button">
                       <img alt="" className="pos-product-image" src={getRestaurantMenuImage(item)} />
                       <span className="pos-product-icon">+</span>
                       <strong>{item.name}</strong>
+                      {item.category && <small className="restaurant-input-product-category">{item.category}</small>}
                       <small>{rupiah(item.price)} / {item.unit}</small>
                     </button>
                   ))}
                   {!priceItems.length && <p className="pos-empty">Menu belum tersedia. Tambahkan produk melalui Daftar Harga.</p>}
+                  {!!priceItems.length && !restaurantInputMenuItems.length && <p className="pos-empty">Menu tidak ditemukan. Coba kata kunci lain.</p>}
                 </div>
-              </section>
-              <form className="pos-cart digital-order-form" onSubmit={submitRestaurantOrder}>
-                <div className="table-heading"><div><h2>Pesanan Anda</h2><p>{cart.length} jenis menu</p></div><button className="text-button" onClick={() => setCart([])} type="button">Kosongkan</button></div>
+                </section>
+              </>
+            ) : (
+              <form aria-label="Pesanan restoran" className="pos-cart digital-order-form restaurant-input-cart" onSubmit={submitRestaurantOrder}>
+                <div className="table-heading restaurant-input-order-heading">
+                  <div><h2>Pesanan Anda</h2><p>{cart.length} jenis menu · {restaurantInputItemCount} item</p></div>
+                  <div>
+                    <button className="text-button" onClick={() => setRestaurantInputStep('menu')} type="button">＋ Tambah pesanan</button>
+                    {!!cart.length && <button className="text-button" onClick={() => setCart([])} type="button">Kosongkan</button>}
+                  </div>
+                </div>
                 <div className="pos-cart-items">
                   {cart.map((item) => <div className="pos-cart-row" key={item.id}>
                     <div><strong>{item.name}</strong><small>{rupiah(item.price)} / {item.unit}</small></div>
-                    <div className="pos-quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity - 1)} type="button">−</button><span>{item.quantity}</span><button aria-label={`Tambah ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity + 1)} type="button">+</button></div>
+                    <div className="pos-quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity - 1)} type="button">−</button><output aria-label={`Jumlah ${item.name}`}>{item.quantity}</output><button aria-label={`Tambah ${item.name}`} onClick={() => updateCartQuantity(item.id, item.quantity + 1)} type="button">+</button></div>
                     <strong className="pos-line-total">{rupiah(item.price * item.quantity)}</strong>
                   </div>)}
                   {!cart.length && <p className="pos-empty">Pilih menu untuk mulai memesan.</p>}
                 </div>
-                <div className="pos-customer-fields">
-                  <label className="field"><span>Nama pemesan</span><input autoComplete="name" onChange={(event) => setPosCustomer(event.target.value)} placeholder="Nama Anda" required value={posCustomer} /></label>
-                  <label className="field"><span>Nomor HP / WhatsApp</span><input autoComplete="tel" onChange={(event) => setPosWhatsApp(event.target.value)} placeholder="08xxxxxxxxxx" required type="tel" value={posWhatsApp} /></label>
-                  <label className="field"><span>Nomor meja</span><input aria-label="Nomor meja" onChange={(event) => setPosTableNumber(event.target.value)} placeholder="Contoh: 05" required value={posTableNumber} /></label>
-                  <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setOrderPaymentTiming(event.target.value)} value={orderPaymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
-                  <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setOrderSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang" rows="3" value={orderSpecialNotes} /></label>
-                </div>
-                <div className="pos-total-row"><span>Total pesanan</span><strong>{rupiah(cartTotal)}</strong></div>
-                <button className="button button-primary pos-submit" disabled={!cart.length || restaurantOrderBusyId === 'new-order'} type="submit">{restaurantOrderBusyId === 'new-order' ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
-                <small className="pos-demo-note">{isAuthenticated ? 'Pesanan tersimpan di workspace dan akan muncul pada antrean kasir.' : 'Pembayaran dikonfirmasi oleh kasir. Pesanan demo tersimpan sementara di sesi ini.'}</small>
+                {!!cart.length && <>
+                  <div className="pos-customer-fields">
+                    <label className="field"><span>Nama pemesan</span><input autoComplete="name" onChange={(event) => setPosCustomer(event.target.value)} placeholder="Nama Anda" required value={posCustomer} /></label>
+                    <label className="field"><span>Nomor HP / WhatsApp</span><input autoComplete="tel" onChange={(event) => setPosWhatsApp(event.target.value)} placeholder="08xxxxxxxxxx" required type="tel" value={posWhatsApp} /></label>
+                    <label className="field"><span>Nomor meja</span><input aria-label="Nomor meja" onChange={(event) => setPosTableNumber(event.target.value)} placeholder="Contoh: 05" required value={posTableNumber} /></label>
+                    <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setOrderPaymentTiming(event.target.value)} value={orderPaymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
+                    <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setOrderSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang" rows="3" value={orderSpecialNotes} /></label>
+                  </div>
+                  <div className="pos-total-row"><span>Total pesanan</span><strong>{rupiah(cartTotal)}</strong></div>
+                  <button className="button button-primary pos-submit" disabled={restaurantOrderBusyId === 'new-order'} type="submit">{restaurantOrderBusyId === 'new-order' ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
+                  <small className="pos-demo-note">{isAuthenticated ? 'Pesanan tersimpan di workspace dan akan muncul pada antrean kasir.' : 'Pembayaran dikonfirmasi oleh kasir. Pesanan demo tersimpan sementara di sesi ini.'}</small>
+                </>}
               </form>
-            </div>
+            )}
           </section>
         ) : activePage === 'Pesanan' ? (
           <section className="content">
@@ -6878,6 +7085,9 @@ function App() {
               <label className="field"><span>Lacak stok</span><select aria-label="Lacak stok" onChange={(event) => setPriceDraft((current) => ({ ...current, stockTracked: event.target.value === 'true' }))} value={String(priceDraft.stockTracked)}><option value="false">Tidak</option><option value="true">Ya</option></select></label>
               {businessType === 'restaurant' && (
                 <>
+                  <label className="field"><span>Jenis menu</span><select aria-label="Jenis menu" onChange={(event) => setPriceDraft((current) => ({ ...current, category: event.target.value }))} value={priceDraft.category}>
+                    {restaurantMenuCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select></label>
                   <label className="field price-image-field"><span>Gambar menu</span><input accept="image/png,image/jpeg,image/webp" aria-label="Gambar menu" onChange={selectPriceImage} type="file" /><small>PNG, JPG, atau WebP · maksimal 2 MB</small></label>
                   {priceDraft.imagePreview && <img className="price-image-preview" alt="Pratinjau gambar menu" src={priceDraft.imagePreview} />}
                 </>
@@ -6886,9 +7096,21 @@ function App() {
             </form>
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>Produk &amp; jasa aktif</h2><p>{priceItems.length} item dalam katalog</p></div></div>
-              <div className="table-scroll"><table><thead><tr>{businessType === 'restaurant' && <th>GAMBAR</th>}<th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
+              <div className="table-scroll"><table><thead><tr>{businessType === 'restaurant' && <><th>GAMBAR</th><th>JENIS MENU</th></>}<th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
                 {priceItems.map((item) => <tr key={item.id}>
                   {businessType === 'restaurant' && <td><img className="price-item-thumbnail" alt={item.imageUrl ? `Gambar ${item.name}` : ''} src={getRestaurantMenuImage(item)} /></td>}
+                  {businessType === 'restaurant' && <td>{['OWNER', 'SUPER ADMIN'].includes(activeUser.role) ? (
+                    <select
+                      aria-label={`Jenis menu ${item.name}`}
+                      className="price-category-select"
+                      disabled={Boolean(priceCategorySavingId)}
+                      onChange={(event) => updateRestaurantProductCategory(item, event.target.value)}
+                      value={item.category || ''}
+                    >
+                      {!item.category && <option value="">Belum dikategorikan</option>}
+                      {restaurantMenuCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                    </select>
+                  ) : item.category || 'Belum dikategorikan'}</td>}
                   <td><strong>{item.name}</strong></td>
                   <td>{item.unit}</td>
                   <td className="amount">{rupiah(item.price)}</td>
@@ -6896,7 +7118,7 @@ function App() {
                   <td>{item.stockTracked ? Number(item.stockOut || 0).toLocaleString('id-ID') : '—'}</td>
                   <td><strong>{item.stockTracked ? Number(item.stock || 0).toLocaleString('id-ID') : 'Tidak dilacak'}</strong></td>
                 </tr>)}
-                {!priceItems.length && <tr><td colSpan={businessType === 'restaurant' ? '7' : '6'}>Belum ada produk atau jasa.</td></tr>}
+                {!priceItems.length && <tr><td colSpan={businessType === 'restaurant' ? '8' : '6'}>Belum ada produk atau jasa.</td></tr>}
               </tbody></table></div>
             </section>
             <p className="pos-demo-note">{isAuthenticated ? 'Produk dan stok dilacak serta tersimpan di database workspace.' : 'Katalog demo ini disimpan sementara di browser dan belum tersinkron ke database.'}</p>

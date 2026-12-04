@@ -83,37 +83,44 @@ async function startApi({
   };
   const pool = {
     connect: vi.fn(async () => client),
-    query: vi.fn(async (sql) => (sql.includes("o.business_type = 'restaurant'")
-      ? {
-        rowCount: 1,
-        rows: [{
-          id: '77777777-7777-4777-8777-777777777777',
-          orderNumber: 'RES-20261204-ABC123',
-          status: 'awaiting_cashier',
-          paymentStatus: 'unpaid',
-          paymentTiming: 'Bayar di kasir',
-          customerName: 'Ayu',
-          customerPhone: '081234567890',
-          total: 18000,
-          details: { tableNumber: '05', orderChannel: 'Menu QR' },
-          createdAt: '2026-12-04T04:30:00.000Z',
-          items: [{ productId: '66666666-6666-4666-8666-666666666666', name: 'Kopi Susu', unit: 'gelas', quantity: 1, unitPrice: 18000, total: 18000 }],
-        }],
+    query: vi.fn(async (sql, parameters) => {
+      if (sql.includes('UPDATE business_products SET category = $1')) {
+        return { rowCount: 1, rows: [{ id: parameters[1], category: parameters[0] }] };
       }
-      : sql.includes('WITH paid AS')
-        ? {
-        rowCount: 1,
-        rows: [{
-          ordersToday: 0,
-          salesToday: 0,
-          salesMonth: 0,
-          unpaidOrders: 0,
-          receivables: 0,
-          activeOrders: 0,
-          lowStockProducts: 0,
-        }],
+      if (sql.includes("o.business_type = 'restaurant'")) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '77777777-7777-4777-8777-777777777777',
+            orderNumber: 'RES-20261204-ABC123',
+            status: 'awaiting_cashier',
+            paymentStatus: 'unpaid',
+            paymentTiming: 'Bayar di kasir',
+            customerName: 'Ayu',
+            customerPhone: '081234567890',
+            total: 18000,
+            details: { tableNumber: '05', orderChannel: 'Menu QR' },
+            createdAt: '2026-12-04T04:30:00.000Z',
+            items: [{ productId: '66666666-6666-4666-8666-666666666666', name: 'Kopi Susu', unit: 'gelas', quantity: 1, unitPrice: 18000, total: 18000 }],
+          }],
+        };
       }
-        : { rowCount: 0, rows: [] })),
+      if (sql.includes('WITH paid AS')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            ordersToday: 0,
+            salesToday: 0,
+            salesMonth: 0,
+            unpaidOrders: 0,
+            receivables: 0,
+            activeOrders: 0,
+            lowStockProducts: 0,
+          }],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    }),
   };
   const passthrough = (_req, _res, next) => next();
   const authenticate = (req, _res, next) => {
@@ -192,6 +199,66 @@ test('serves persisted restaurant orders to the cashier within the active branch
     expect.stringContaining("o.business_type = 'restaurant'"),
     ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
   );
+});
+
+test('allows workspace owners to set a supported restaurant menu category', async () => {
+  const { baseUrl, pool, orderId } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
+  const updateResponse = await fetch(`${baseUrl}/api/operations/products/${orderId}/category`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Minuman' }),
+  });
+  const updateResult = await updateResponse.json();
+
+  expect(updateResponse.status).toBe(200);
+  expect(updateResult.product).toEqual({ id: orderId, category: 'Minuman' });
+  expect(pool.query).toHaveBeenCalledWith(
+    expect.stringContaining('UPDATE business_products SET category = $1'),
+    ['Minuman', orderId, '11111111-1111-4111-8111-111111111111'],
+  );
+
+  const invalidResponse = await fetch(`${baseUrl}/api/operations/products/${orderId}/category`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Peralatan' }),
+  });
+  expect(invalidResponse.status).toBe(400);
+});
+
+test('rejects other roles from changing restaurant menu categories', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'ADMIN', businessType: 'restaurant' });
+  const forbiddenResponse = await fetch(`${baseUrl}/api/operations/products/${orderId}/category`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Minuman' }),
+  });
+  expect(forbiddenResponse.status).toBe(403);
+  expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('allows Super Admin to set a supported restaurant menu category', async () => {
+  const { baseUrl, orderId } = await startApi({ role: 'SUPER ADMIN', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/category`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Cemilan' }),
+  });
+
+  expect(response.status).toBe(200);
+  expect((await response.json()).product).toEqual({ id: orderId, category: 'Cemilan' });
+});
+
+test('reports when the product is not in the workspace catalog', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
+  pool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/category`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Makanan' }),
+  });
+
+  expect(response.status).toBe(404);
+  expect((await response.json()).message).toBe('Produk tidak ditemukan.');
 });
 
 test('stores a workspace-owned product image URL and rejects images from another workspace', async () => {
