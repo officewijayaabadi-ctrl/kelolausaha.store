@@ -145,7 +145,71 @@ test('records an outstanding payment for a laundry order', () => {
     target: { value: '15000' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
-  expect(onRecordPayment).toHaveBeenCalledWith(unpaidOrder, 15000, 'Tunai');
+  expect(onRecordPayment).toHaveBeenCalledWith(unpaidOrder, 15000, 'Tunai', 0);
+});
+
+test('accepts cash above the remaining laundry balance and shows change', () => {
+  const unpaidOrder = {
+    ...order,
+    paymentStatus: 'unpaid',
+    total: 12900,
+    paymentTiming: 'after_completion',
+    status: 'ready',
+    payments: [],
+  };
+  const onRecordPayment = vi.fn();
+  render(
+    <LaundryOrdersWorkspace
+      orders={[unpaidOrder]}
+      workspaceName="Laundry Contoh"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={onRecordPayment}
+      onOpenCashier={vi.fn()}
+    />,
+  );
+
+  fireEvent.change(screen.getByRole('spinbutton', { name: `Jumlah pembayaran ${order.orderNumber}` }), {
+    target: { value: '20000' },
+  });
+  expect(screen.getByText(/Kembalian Rp\s?7\.100/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
+  expect(onRecordPayment).toHaveBeenCalledWith(unpaidOrder, 12900, 'Tunai', 7100);
+});
+
+test('keeps non-cash payments capped at the remaining balance', () => {
+  const unpaidOrder = {
+    ...order,
+    paymentStatus: 'unpaid',
+    total: 12900,
+    paymentTiming: 'after_completion',
+    status: 'ready',
+    payments: [],
+  };
+  const onRecordPayment = vi.fn();
+  render(
+    <LaundryOrdersWorkspace
+      orders={[unpaidOrder]}
+      workspaceName="Laundry Contoh"
+      notice=""
+      busyOrderId=""
+      onAdvanceStatus={vi.fn()}
+      onRecordPayment={onRecordPayment}
+      onOpenCashier={vi.fn()}
+    />,
+  );
+  const amountInput = screen.getByRole('spinbutton', {
+    name: `Jumlah pembayaran ${order.orderNumber}`,
+  });
+  fireEvent.change(screen.getByRole('combobox', {
+    name: `Metode pembayaran ${order.orderNumber}`,
+  }), { target: { value: 'QRIS' } });
+  fireEvent.change(amountInput, { target: { value: '20000' } });
+
+  expect(amountInput.max).toBe('12900');
+  fireEvent.submit(amountInput.closest('form'));
+  expect(onRecordPayment).not.toHaveBeenCalled();
 });
 
 test('routes outstanding direct-pay laundry orders to the cashier', () => {

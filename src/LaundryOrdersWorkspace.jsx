@@ -83,11 +83,15 @@ export default function LaundryOrdersWorkspace({
     window.print();
   };
 
-  const submitPayment = (event, order) => {
+  const submitPayment = (event, order, remaining) => {
     event.preventDefault();
-    const amount = Number(paymentDrafts[order.id] || 0);
-    if (!Number.isSafeInteger(amount) || amount <= 0) return;
-    onRecordPayment(order, amount, paymentMethods[order.id] || 'Tunai');
+    const tenderedAmount = Number(paymentDrafts[order.id] || 0);
+    const method = paymentMethods[order.id] || 'Tunai';
+    if (!Number.isSafeInteger(tenderedAmount) || tenderedAmount <= 0
+      || (method !== 'Tunai' && tenderedAmount > remaining)) return;
+    const amount = Math.min(tenderedAmount, remaining);
+    const changeDue = method === 'Tunai' ? tenderedAmount - amount : 0;
+    onRecordPayment(order, amount, method, changeDue);
   };
 
   return (
@@ -113,6 +117,10 @@ export default function LaundryOrdersWorkspace({
           const totalPaid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
           const remaining = Math.max(0, Number(order.total) - totalPaid);
           const isPaid = order.paymentStatus === 'paid' || remaining === 0;
+          const paymentMethod = paymentMethods[order.id] || 'Tunai';
+          const tenderedAmount = Number(paymentDrafts[order.id] || 0);
+          const cashChange = paymentMethod === 'Tunai'
+            ? Math.max(0, tenderedAmount - remaining) : 0;
           const paymentWaitsForCompletion = order.paymentTiming === 'after_completion'
             && !['ready', 'picked_up'].includes(order.status);
           const paymentInCashier = order.paymentTiming !== 'after_completion';
@@ -178,12 +186,12 @@ export default function LaundryOrdersWorkspace({
                   <button className="button button-secondary" onClick={onOpenCashier} type="button">Buka kasir untuk bayar</button>
                 </div>
               ) : (
-                <form className="laundry-payment-form" onSubmit={(event) => submitPayment(event, order)}>
+                <form className="laundry-payment-form" onSubmit={(event) => submitPayment(event, order, remaining)}>
                   <label className="field">
-                    <span>Catat pembayaran</span>
+                    <span>{paymentMethod === 'Tunai' ? 'Uang diterima' : 'Catat pembayaran'}</span>
                     <input
                       aria-label={`Jumlah pembayaran ${order.orderNumber}`}
-                      max={remaining}
+                      max={paymentMethod === 'Tunai' ? undefined : remaining}
                       min="1"
                       onChange={(event) => setPaymentDrafts((current) => ({ ...current, [order.id]: event.target.value }))}
                       placeholder={String(remaining)}
@@ -197,11 +205,14 @@ export default function LaundryOrdersWorkspace({
                     <select
                       aria-label={`Metode pembayaran ${order.orderNumber}`}
                       onChange={(event) => setPaymentMethods((current) => ({ ...current, [order.id]: event.target.value }))}
-                      value={paymentMethods[order.id] || 'Tunai'}
+                      value={paymentMethod}
                     >
                       {['Tunai', 'Transfer', 'QRIS', 'Kartu'].map((method) => <option key={method}>{method}</option>)}
                     </select>
                   </label>
+                  {cashChange > 0 && <p className="laundry-cash-change-preview">
+                    Dibayar {currency.format(tenderedAmount)} · Kembalian {currency.format(cashChange)}
+                  </p>}
                   <button className="button button-secondary" disabled={busyOrderId === order.id} type="submit">
                     {busyOrderId === order.id ? 'Menyimpan…' : 'Simpan pembayaran'}
                   </button>

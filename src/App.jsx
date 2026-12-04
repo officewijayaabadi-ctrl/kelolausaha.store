@@ -2127,8 +2127,13 @@ function App() {
     if (businessType === 'laundry') {
       const customerName = posCustomer.trim();
       const isCashierCheckout = activePage === 'Kasir' && laundryCheckoutPending;
-      const amountToPay = isCashierCheckout ? Math.round(amountPaid) : 0;
       const total = cart.reduce((sum, item) => sum + Math.round(item.price * item.quantity), 0);
+      const amountReceived = Math.round(amountPaid);
+      const amountToPay = isCashierCheckout
+        ? posPaymentMethod === 'Tunai' ? Math.min(amountReceived, total) : amountReceived
+        : 0;
+      const changeDue = isCashierCheckout && posPaymentMethod === 'Tunai'
+        ? Math.max(0, amountReceived - total) : 0;
       const weight = Number(laundryWeightKg);
       const clothingItems = laundryClothingItems.map((item) => ({
         name: item.name.trim(),
@@ -2147,8 +2152,11 @@ function App() {
         return;
       }
       if (isCashierCheckout
-        && (!Number.isSafeInteger(amountPaid) || amountToPay <= 0 || amountToPay > total)) {
-        setNotice('Jumlah pembayaran harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
+        && (!Number.isSafeInteger(amountPaid) || amountToPay <= 0
+          || (posPaymentMethod !== 'Tunai' && amountToPay > total))) {
+        setNotice(posPaymentMethod === 'Tunai'
+          ? 'Masukkan jumlah uang tunai yang valid.'
+          : 'Jumlah pembayaran non-tunai harus berupa angka bulat dan tidak boleh melebihi total pesanan.');
         return;
       }
       if (!laundryDueDate) {
@@ -2295,9 +2303,10 @@ function App() {
         setLaundryPaymentTiming('immediate');
         setLaundryPackageQuantity('1');
         setLaundryDueDate(getDateAfterDays(1));
+        const changeMessage = changeDue > 0 ? ` Kembalian ${rupiah(changeDue)}.` : '';
         setNotice(laundryPaymentTiming === 'after_completion'
           ? `${normalizedOrder.orderNumber} diterima dan masuk antrean menunggu proses. Pembayaran setelah cucian siap diambil.`
-          : `${normalizedOrder.orderNumber} diterima setelah pembayaran dan masuk antrean menunggu proses.`);
+          : `${normalizedOrder.orderNumber} diterima setelah pembayaran dan masuk antrean menunggu proses.${changeMessage}`);
         setActivePage('Status Cucian');
       } catch (error) {
         setNotice(error.message);
@@ -2371,7 +2380,7 @@ function App() {
     }
   };
 
-  const recordLaundryPayment = async (order, amount, method) => {
+  const recordLaundryPayment = async (order, amount, method, changeDue = 0) => {
     const paid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const remaining = Math.max(0, Number(order.total) - paid);
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) {
@@ -2412,9 +2421,10 @@ function App() {
           paymentStatus: newPaidTotal >= Number(order.total) ? 'LUNAS' : 'BELUM LUNAS',
         }
         : transaction));
+      const changeMessage = changeDue > 0 ? ` Kembalian ${rupiah(changeDue)}.` : '';
       setNotice(newPaidTotal >= Number(order.total)
-        ? `${order.orderNumber} lunas. Nota siap dibagikan melalui WhatsApp.`
-        : `Pembayaran ${order.orderNumber} dicatat. Sisa tagihan ${rupiah(Number(order.total) - newPaidTotal)}.`);
+        ? `${order.orderNumber} lunas. Nota siap dibagikan melalui WhatsApp.${changeMessage}`
+        : `Pembayaran ${order.orderNumber} dicatat. Sisa tagihan ${rupiah(Number(order.total) - newPaidTotal)}.${changeMessage}`);
     } catch (error) {
       setNotice(error.message);
     } finally {

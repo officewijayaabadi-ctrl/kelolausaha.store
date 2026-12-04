@@ -800,9 +800,22 @@ test('loads the Owner receipt settings in a cashier workspace without giving the
   expect(screen.queryByLabelText('Jumlah dibayar langsung')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Lanjut ke kasir untuk bayar/ }));
   expect(await screen.findByRole('heading', { name: 'Kasir' })).toBeDefined();
-  expect(screen.getByLabelText('Jumlah dibayar langsung').value).toBe('30000');
+  const amountInput = screen.getByLabelText('Jumlah dibayar langsung');
+  const paymentMethodInput = screen.getByLabelText('Metode pembayaran langsung');
+  expect(amountInput.value).toBe('30000');
+  fireEvent.change(paymentMethodInput, { target: { value: 'Transfer' } });
+  fireEvent.change(amountInput, {
+    target: { value: '40000' },
+  });
+  fireEvent.submit(amountInput.closest('form'));
+  expect(screen.getByRole('status').textContent).toContain('pembayaran non-tunai');
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/operations/orders')).toHaveLength(0);
+
+  fireEvent.change(paymentMethodInput, { target: { value: 'Tunai' } });
+  expect(screen.getByText(/Kembalian Rp\s?10\.000/)).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: /Bayar & masuk antrean proses/ }));
   expect(await screen.findByRole('heading', { name: 'Status cucian' })).toBeDefined();
+  expect(screen.getByRole('status').textContent).toContain('Kembalian');
   expect(screen.getByText('LDR-20261202-0001')).toBeDefined();
   expect(screen.getByRole('link', { name: /Buka WhatsApp · Nota lunas/ })).toBeDefined();
   const createOrderRequest = fetchMock.mock.calls.find(([url]) => url === '/api/operations/orders');

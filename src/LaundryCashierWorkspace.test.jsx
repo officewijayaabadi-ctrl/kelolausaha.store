@@ -78,5 +78,42 @@ test('lets the cashier collect the remaining payment for a direct-pay order', ()
     name: `Jumlah pembayaran kasir ${order.orderNumber}`,
   }), { target: { value: '15000' } });
   fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
-  expect(onRecordPayment).toHaveBeenCalledWith(order, 15000, 'Tunai');
+  expect(onRecordPayment).toHaveBeenCalledWith(order, 15000, 'Tunai', 0);
+});
+
+test('accepts cash above the remaining cashier balance and previews change', () => {
+  const order = {
+    id: 'laundry-order-3',
+    orderNumber: 'LDR-20261204-0003',
+    customerName: 'Budi',
+    customerPhone: '081234567890',
+    total: 25000,
+    paymentStatus: 'partial',
+    paymentTiming: 'immediate',
+    payments: [{ amount: 10000 }],
+  };
+  const onRecordPayment = vi.fn();
+  render(
+    <LaundryCashierWorkspace
+      draft={null}
+      unpaidOrders={[order]}
+      notice=""
+      busyOrderId=""
+      saving={false}
+      paymentAmount=""
+      paymentMethod="Tunai"
+      onPaymentAmountChange={vi.fn()}
+      onPaymentMethodChange={vi.fn()}
+      onSubmitDraft={vi.fn()}
+      onRecordPayment={onRecordPayment}
+      onStartNew={vi.fn()}
+    />,
+  );
+
+  fireEvent.change(screen.getByRole('spinbutton', {
+    name: `Jumlah pembayaran kasir ${order.orderNumber}`,
+  }), { target: { value: '20000' } });
+  expect(screen.getByText(/Kembalian Rp\s?5\.000/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan pembayaran' }));
+  expect(onRecordPayment).toHaveBeenCalledWith(order, 15000, 'Tunai', 5000);
 });

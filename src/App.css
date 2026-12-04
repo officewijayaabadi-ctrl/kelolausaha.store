@@ -905,6 +905,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .laundry-payment-form { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(120px, .7fr) auto; align-items: end; gap: 10px; margin-bottom: 13px; padding: 13px; border: 1px solid #e8eee9; border-radius: 11px; background: #f8faf8; }
 .laundry-payment-form .field { display: grid; gap: 5px; color: #6b7b71; font-size: 9px; }
 .laundry-payment-form .field input, .laundry-payment-form .field select { min-height: 36px; padding: 0 9px; border: 1px solid #e0e8e2; border-radius: 7px; color: #384b3f; background: #fff; font: inherit; }
+.laundry-cash-change-preview { grid-column: 1 / -1; margin: 0; color: #258151; font-size: 10px; font-weight: 700; }
 .laundry-cashier-payment-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; padding: 12px; border: 1px solid #e8eee9; border-radius: 10px; background: #f8faf8; }
 .laundry-cashier-payment-note p { color: #6b7b71; font-size: 9px; }
 .laundry-pickup-payment-note { margin: 8px 0 0; color: #966018; font-size: 10px; font-weight: 700; }
@@ -1455,6 +1456,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .app-shell[data-dashboard-mode="dark"] .laundry-orders-empty { color: #a2b3aa; }
 .app-shell[data-dashboard-mode="dark"] .laundry-orders-summary,
 .app-shell[data-dashboard-mode="dark"] .laundry-payment-form { border-color: #31483e; background: #1c2c38; }
+.app-shell[data-dashboard-mode="dark"] .laundry-cash-change-preview { color: #7bd49d; }
 .app-shell[data-dashboard-mode="dark"] .laundry-orders-summary strong { color: #9cddba; }
 .app-shell[data-dashboard-mode="dark"] .laundry-order-card { border-color: #29394a; background: #172432; }
 .app-shell[data-dashboard-mode="dark"] .laundry-progress li > span { border-color: #40534a; color: #afbeb5; background: #172432; }

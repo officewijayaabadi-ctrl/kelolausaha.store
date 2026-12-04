@@ -29,9 +29,13 @@ export default function LaundryCashierWorkspace({
 
   const submitPayment = (event, order, remaining) => {
     event.preventDefault();
-    const amount = Number(paymentDrafts[order.id] || 0);
-    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) return;
-    onRecordPayment(order, amount, paymentMethods[order.id] || 'Tunai');
+    const tenderedAmount = Number(paymentDrafts[order.id] || 0);
+    const method = paymentMethods[order.id] || 'Tunai';
+    if (!Number.isSafeInteger(tenderedAmount) || tenderedAmount <= 0
+      || (method !== 'Tunai' && tenderedAmount > remaining)) return;
+    const amount = Math.min(tenderedAmount, remaining);
+    const changeDue = method === 'Tunai' ? tenderedAmount - amount : 0;
+    onRecordPayment(order, amount, method, changeDue);
   };
 
   return (
@@ -79,10 +83,10 @@ export default function LaundryCashierWorkspace({
 
           <form className="laundry-payment-form" onSubmit={onSubmitDraft}>
             <label className="field">
-              <span>Jumlah dibayar</span>
+              <span>{paymentMethod === 'Tunai' ? 'Uang diterima' : 'Jumlah dibayar'}</span>
               <input
                 aria-label="Jumlah dibayar langsung"
-                max={draft.total}
+                max={paymentMethod === 'Tunai' ? undefined : draft.total}
                 min="1"
                 onChange={(event) => onPaymentAmountChange(event.target.value)}
                 required
@@ -100,6 +104,11 @@ export default function LaundryCashierWorkspace({
                 {['Tunai', 'Transfer', 'QRIS', 'Kartu'].map((method) => <option key={method}>{method}</option>)}
               </select>
             </label>
+            {paymentMethod === 'Tunai' && Number(paymentAmount) > draft.total && (
+              <p className="laundry-cash-change-preview">
+                Dibayar {currency.format(Number(paymentAmount))} · Kembalian {currency.format(Number(paymentAmount) - draft.total)}
+              </p>
+            )}
             <button className="button button-primary" disabled={saving} type="submit">
               {saving ? 'Menyimpan pembayaran…' : 'Bayar & masuk antrean proses'} <span>→</span>
             </button>
@@ -110,6 +119,9 @@ export default function LaundryCashierWorkspace({
       {unpaidOrders.map((order) => {
         const totalPaid = (order.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
         const remaining = Math.max(0, Number(order.total) - totalPaid);
+        const method = paymentMethods[order.id] || 'Tunai';
+        const tenderedAmount = Number(paymentDrafts[order.id] || 0);
+        const cashChange = method === 'Tunai' ? Math.max(0, tenderedAmount - remaining) : 0;
         return (
           <article className="laundry-order-card" key={order.id}>
             <div className="laundry-order-card-heading">
@@ -122,10 +134,10 @@ export default function LaundryCashierWorkspace({
             </div>
             <form className="laundry-payment-form" onSubmit={(event) => submitPayment(event, order, remaining)}>
               <label className="field">
-                <span>Jumlah dibayar</span>
+                <span>{method === 'Tunai' ? 'Uang diterima' : 'Jumlah dibayar'}</span>
                 <input
                   aria-label={`Jumlah pembayaran kasir ${order.orderNumber}`}
-                  max={remaining}
+                  max={method === 'Tunai' ? undefined : remaining}
                   min="1"
                   onChange={(event) => setPaymentDrafts((current) => ({ ...current, [order.id]: event.target.value }))}
                   placeholder={String(remaining)}
@@ -139,11 +151,14 @@ export default function LaundryCashierWorkspace({
                 <select
                   aria-label={`Metode pembayaran kasir ${order.orderNumber}`}
                   onChange={(event) => setPaymentMethods((current) => ({ ...current, [order.id]: event.target.value }))}
-                  value={paymentMethods[order.id] || 'Tunai'}
+                  value={method}
                 >
                   {['Tunai', 'Transfer', 'QRIS', 'Kartu'].map((method) => <option key={method}>{method}</option>)}
                 </select>
               </label>
+              {cashChange > 0 && <p className="laundry-cash-change-preview">
+                Dibayar {currency.format(tenderedAmount)} · Kembalian {currency.format(cashChange)}
+              </p>}
               <button className="button button-primary" disabled={busyOrderId === order.id} type="submit">
                 {busyOrderId === order.id ? 'Menyimpan…' : 'Simpan pembayaran'}
               </button>
