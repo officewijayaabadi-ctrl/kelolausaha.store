@@ -11,6 +11,7 @@ async function startApi({
   permissions = ['dashboard', 'attendanceView'],
   businessType = 'laundry',
   notifyCashiers,
+  notifyWaiters,
 }) {
   const orderId = '33333333-3333-4333-8333-333333333333';
   let mutableOrderStatus = orderStatus;
@@ -18,6 +19,36 @@ async function startApi({
     query: vi.fn(async (sql, parameters) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
         return { rowCount: 0, rows: [] };
+      }
+      if (sql.includes('SELECT id FROM business_branches')) {
+        return { rowCount: 1, rows: [{ id: '22222222-2222-4222-8222-222222222222' }] };
+      }
+      if (sql.includes('SELECT id, name, unit, selling_price, stock, stock_tracked, item_type')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            name: 'Kopi Susu',
+            unit: 'gelas',
+            selling_price: 17500,
+            stock: 0,
+            stock_tracked: false,
+          }],
+        };
+      }
+      if (sql.includes('INSERT INTO business_orders')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: orderId,
+            order_number: 'RES-20261204-ABC123',
+            status: parameters[6],
+            payment_status: 'unpaid',
+            paymentTiming: parameters[7],
+            total: 17500,
+            created_at: '2026-12-04T04:30:00.000Z',
+          }],
+        };
       }
       if (sql.includes('SELECT id, business_type, status, stock_reserved, payment_status')) {
         return {
@@ -172,6 +203,7 @@ async function startApi({
     requirePermission,
     requireRole,
     notifyCashiers,
+    notifyWaiters,
   }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -218,6 +250,43 @@ test('serves persisted restaurant orders to the cashier within the active branch
     expect.stringContaining("o.business_type = 'restaurant'"),
     ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
   );
+});
+
+test('creates restaurant staff orders for waiter verification before cashier handoff', async () => {
+  const notifyWaiters = vi.fn();
+  const { baseUrl, client } = await startApi({
+    role: 'OWNER',
+    businessType: 'restaurant',
+    notifyWaiters,
+  });
+  const response = await fetch(`${baseUrl}/api/operations/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      customerName: 'Ayu',
+      items: [{ productId: '66666666-6666-4666-8666-666666666666', quantity: 1 }],
+      paymentTiming: 'Bayar di kasir',
+      details: {
+        tableNumber: '05',
+        orderChannel: 'Meja',
+        paymentTiming: 'Bayar di kasir',
+      },
+    }),
+  });
+  const result = await response.json();
+
+  expect(response.status).toBe(201);
+  expect(result.order.status).toBe('awaiting_waiter');
+  expect(client.query).toHaveBeenCalledWith(
+    expect.stringContaining('INSERT INTO business_orders'),
+    expect.arrayContaining(['awaiting_waiter']),
+  );
+  expect(notifyWaiters).toHaveBeenCalledWith({
+    companyId: '11111111-1111-4111-8111-111111111111',
+    branchId: '22222222-2222-4222-8222-222222222222',
+    orderNumber: 'RES-20261204-ABC123',
+    tableNumber: '05',
+  });
 });
 
 test('requires waiter confirmation before cashier handoff and notifies the cashier after handoff', async () => {

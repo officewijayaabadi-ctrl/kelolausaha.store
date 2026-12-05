@@ -339,7 +339,7 @@ function operationalBranchScope(req) {
 
 export function createOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, getAppOrigin,
-  notifyCashiers,
+  notifyCashiers, notifyWaiters,
 }) {
   const router = express.Router();
   const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', 'DAPUR', 'WAITER', ...dealerSalesRoles];
@@ -971,7 +971,16 @@ export function createOperationsRouter({
         userId: req.user.id,
         businessType: req.user.business_type,
         body: req.body,
+        initialStatus: req.user.business_type === 'restaurant' ? 'awaiting_waiter' : undefined,
       }));
+      if (order.status === 'awaiting_waiter' && notifyWaiters) {
+        Promise.resolve(notifyWaiters({
+          companyId: req.user.company_id,
+          branchId: req.user.branch_id,
+          orderNumber: order.order_number,
+          tableNumber: order.details?.tableNumber || '',
+        })).catch((error) => console.error('Waiter order notification failed:', error.message));
+      }
       res.status(201).json({ order });
     } catch (error) {
       if (error.code === '23505') return res.status(409).json({ message: 'Nomor transaksi berbenturan. Silakan coba kembali.' });

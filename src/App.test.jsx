@@ -2031,7 +2031,7 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
       createdRestaurantOrder = {
         id: '33333333-3333-4333-8333-333333333333',
         orderNumber: 'RES-20261204-ABC123',
-        status: 'awaiting_cashier',
+        status: 'awaiting_waiter',
         paymentStatus: 'unpaid',
         paymentTiming: request.paymentTiming,
         customerName: request.customerName,
@@ -2162,11 +2162,16 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   fireEvent.change(screen.getByLabelText('Nomor meja'), { target: { value: '05' } });
   fireEvent.change(screen.getByLabelText('Waktu pembayaran'), { target: { value: 'Bayar di awal' } });
   fireEvent.change(screen.getByLabelText('Catatan khusus (opsional)'), { target: { value: 'Tanpa bawang' } });
-  fireEvent.click(screen.getByRole('button', { name: /Kirim pesanan ke kasir/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pesan →' }));
 
   expect(await screen.findByText('Budi Santoso · Meja 05')).toBeDefined();
   expect(screen.getByText('Tanpa bawang')).toBeDefined();
-  expect(screen.getByText('MENUNGGU APPROVAL KASIR')).toBeDefined();
+  expect(screen.getByText('MENUNGGU VALIDASI WAITER')).toBeDefined();
+  expect(await screen.findByRole('button', { name: 'Konfirmasi ke pelanggan' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Konfirmasi ke pelanggan' }));
+  expect(await screen.findByText('TERKONFIRMASI WAITER')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Kirim ke kasir' }));
+  expect(await screen.findByText('MENUNGGU APPROVAL KASIR')).toBeDefined();
   const cashierOrderBell = screen.getByRole('button', { name: 'Pesanan masuk, 1 perlu ditangani' });
   fireEvent.click(cashierOrderBell);
   await screen.findByRole('heading', { name: 'Pesanan' });

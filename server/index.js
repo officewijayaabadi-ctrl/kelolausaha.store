@@ -565,6 +565,16 @@ app.use('/api/operations', createOperationsRouter({
     body: `${orderNumber} · Meja ${tableNumber || '—'} menunggu persetujuan kasir.`,
     tag: `cashier:${orderNumber}`,
   }),
+  notifyWaiters: ({ companyId, branchId, orderNumber, tableNumber }) => sendOrderPushNotification({
+    pool,
+    webPush: webPushConfigured ? webPush : null,
+    companyId,
+    branchId,
+    eventType: 'waiterOrders',
+    title: 'Pesanan baru menunggu waiter',
+    body: `${orderNumber} · Meja ${tableNumber || '—'} perlu dikonfirmasi.`,
+    tag: `waiter:${orderNumber}`,
+  }),
 }));
 app.use('/api/public', createPublicOperationsRouter({
   pool,

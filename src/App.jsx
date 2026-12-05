@@ -897,7 +897,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
           }),
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dikirim ke kasir.');
+        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dibuat.');
         if (typeof result.order?.order_number !== 'string') throw new Error('Nomor pesanan dari server tidak valid.');
         setCart([]);
         setCustomer('');
@@ -3096,7 +3096,7 @@ function App() {
           }),
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dikirim ke kasir.');
+        if (!response.ok) throw new Error(result.message || 'Pesanan tidak dapat dibuat.');
         if (!result.order) throw new Error('Data pesanan dari server tidak valid.');
         const order = normalizeRestaurantOrder({
           ...result.order,
@@ -3112,7 +3112,7 @@ function App() {
         setPosTableNumber('');
         setOrderPaymentTiming('Nanti di kasir');
         setOrderSpecialNotes('');
-        setNotice(`${order.receiptNumber} dikirim ke kasir. Silakan tunggu konfirmasi pesanan.`);
+        setNotice(`${order.receiptNumber} menunggu verifikasi waiter sebelum diteruskan ke kasir.`);
         setActivePage('Pesanan');
       } catch (error) {
         setNotice(error.message);
@@ -3137,7 +3137,8 @@ function App() {
       total: cartTotal,
       paymentTiming: orderPaymentTiming,
       paymentStatus: 'BELUM LUNAS',
-      orderStatus: 'MENUNGGU APPROVAL KASIR',
+      status: 'awaiting_waiter',
+      orderStatus: 'MENUNGGU VALIDASI WAITER',
       createdAt: new Date().toISOString(),
     };
     if (!persistRestaurantOrders([order, ...restaurantOrders])) return;
@@ -3147,7 +3148,7 @@ function App() {
     setPosTableNumber('');
     setOrderPaymentTiming('Nanti di kasir');
     setOrderSpecialNotes('');
-    setNotice(`${order.receiptNumber} dikirim ke kasir. Silakan tunggu konfirmasi pesanan.`);
+    setNotice(`${order.receiptNumber} menunggu verifikasi waiter sebelum diteruskan ke kasir.`);
     setActivePage('Pesanan');
   };
 
@@ -7395,8 +7396,8 @@ function App() {
                     <label className="field"><span>Catatan khusus (opsional)</span><textarea maxLength="500" onChange={(event) => setOrderSpecialNotes(event.target.value)} placeholder="Contoh: tanpa bawang" rows="3" value={orderSpecialNotes} /></label>
                   </div>
                   <div className="pos-total-row"><span>Total pesanan</span><strong>{rupiah(cartTotal)}</strong></div>
-                  <button className="button button-primary pos-submit" disabled={restaurantOrderBusyId === 'new-order'} type="submit">{restaurantOrderBusyId === 'new-order' ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
-                  <small className="pos-demo-note">{isAuthenticated ? 'Pesanan tersimpan di workspace dan akan muncul pada antrean kasir.' : 'Pembayaran dikonfirmasi oleh kasir. Pesanan demo tersimpan sementara di sesi ini.'}</small>
+                  <button className="button button-primary pos-submit" disabled={restaurantOrderBusyId === 'new-order'} type="submit">{restaurantOrderBusyId === 'new-order' ? 'Menyimpan pesanan…' : 'Pesan'} <span>→</span></button>
+                  <small className="pos-demo-note">{isAuthenticated ? 'Pesanan menunggu verifikasi waiter sebelum diteruskan ke kasir.' : 'Pesanan demo tersimpan sementara dan menunggu verifikasi waiter.'}</small>
                 </>}
               </form>
             )}
