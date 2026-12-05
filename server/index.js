@@ -11,7 +11,7 @@ import { ImapFlow } from 'imapflow';
 import { Server as SocketIOServer } from 'socket.io';
 import { simpleParser } from 'mailparser';
 import pg from 'pg';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import { fileTypeFromBuffer } from 'file-type';
 import {
   businessTypes,
