@@ -6,6 +6,23 @@ export const defaultOrderNotificationSettings = Object.freeze({
   soundEnabled: true,
 });
 
+export function configureWebPush({ webPush, publicKey = '', privateKey = '', contact }) {
+  const hasPublicKey = Boolean(publicKey);
+  const hasPrivateKey = Boolean(privateKey);
+  if (!hasPublicKey && !hasPrivateKey) return false;
+  if (hasPublicKey !== hasPrivateKey) {
+    console.error('Web Push keys must be configured together; background notifications are disabled.');
+    return false;
+  }
+  try {
+    webPush.setVapidDetails(contact, publicKey, privateKey);
+    return true;
+  } catch (error) {
+    console.error(`Web Push configuration is invalid; background notifications are disabled: ${error.message}`);
+    return false;
+  }
+}
+
 function isRestaurantOrderUser(user) {
   return user?.business_type === 'restaurant'
     && (user.permissions?.includes('waiterAccess') || user.permissions?.includes('posAccess'));

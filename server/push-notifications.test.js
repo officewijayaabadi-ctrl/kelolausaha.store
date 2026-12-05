@@ -1,6 +1,7 @@
 import express from 'express';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+  configureWebPush,
   createPushNotificationRouter,
   defaultOrderNotificationSettings,
   sendOrderPushNotification,
@@ -48,6 +49,35 @@ afterEach(async () => {
   if (!server) return;
   await new Promise((resolve) => server.close(resolve));
   server = undefined;
+});
+
+test('keeps background push optional and disables invalid VAPID configuration without throwing', () => {
+  const setVapidDetails = vi.fn();
+  const webPush = { setVapidDetails };
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  expect(configureWebPush({ webPush })).toBe(false);
+  expect(configureWebPush({ webPush, publicKey: 'public' })).toBe(false);
+  setVapidDetails.mockImplementation(() => {
+    throw new Error('Invalid public key.');
+  });
+  expect(configureWebPush({
+    webPush,
+    publicKey: 'public',
+    privateKey: 'private',
+    contact: 'mailto:owner@example.test',
+  })).toBe(false);
+
+  setVapidDetails.mockImplementation(() => {});
+  expect(configureWebPush({
+    webPush,
+    publicKey: 'public',
+    privateKey: 'private',
+    contact: 'mailto:owner@example.test',
+  })).toBe(true);
+  expect(setVapidDetails).toHaveBeenCalledTimes(2);
+  expect(errorSpy).toHaveBeenCalledTimes(2);
+  errorSpy.mockRestore();
 });
 
 test('returns account-specific order notification settings and push capability', async () => {

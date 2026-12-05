@@ -33,6 +33,7 @@ import { createWorkspaceOperationsRouter } from './workspace-operations.js';
 import { createWhatsAppRouter } from './whatsapp/routes/index.js';
 import { processInboundSupportEmail } from './support-email.js';
 import {
+  configureWebPush,
   createPushNotificationRouter,
   sendOrderPushNotification,
 } from './push-notifications.js';
@@ -59,17 +60,12 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const PORT = Number(process.env.API_PORT) || 4000;
 const webPushPublicKey = String(process.env.WEB_PUSH_PUBLIC_KEY || '').trim();
 const webPushPrivateKey = String(process.env.WEB_PUSH_PRIVATE_KEY || '').trim();
-const webPushConfigured = Boolean(webPushPublicKey && webPushPrivateKey);
-if (Boolean(webPushPublicKey) !== Boolean(webPushPrivateKey)) {
-  throw new Error('WEB_PUSH_PUBLIC_KEY dan WEB_PUSH_PRIVATE_KEY harus dikonfigurasi bersamaan.');
-}
-if (webPushConfigured) {
-  webPush.setVapidDetails(
-    String(process.env.WEB_PUSH_CONTACT || 'mailto:kelolausaha.store@gmail.com').trim(),
-    webPushPublicKey,
-    webPushPrivateKey,
-  );
-}
+const webPushConfigured = configureWebPush({
+  webPush,
+  publicKey: webPushPublicKey,
+  privateKey: webPushPrivateKey,
+  contact: String(process.env.WEB_PUSH_CONTACT || 'mailto:kelolausaha.store@gmail.com').trim(),
+});
 const SESSION_HOURS = 5;
 const uploadDirectory = resolve(process.env.UPLOAD_DIR || 'uploads');
 const privateAttendanceDirectory = process.env.PRIVATE_ATTENDANCE_DIR
