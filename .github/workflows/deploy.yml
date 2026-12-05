@@ -519,6 +519,28 @@ jobs:
             done
             if [ "$socket_ready" -ne 1 ]; then
               echo "Socket.IO API did not become ready after restart."
+              echo "Backend service exit details:"
+              systemctl show kelolausaha --property=ActiveState --property=SubState --property=Result --property=ExecMainCode --property=ExecMainStatus
+              echo "Sanitized backend startup errors:"
+              journalctl -u kelolausaha -n 120 --no-pager -o cat | python3 -c '
+            import re
+            import sys
+
+            secret_patterns = [
+                (re.compile(r"(?i)(DATABASE_URL|SESSION_SECRET|SMTP_PASSWORD|IMAP_PASSWORD|WEB_PUSH_PRIVATE_KEY|MIDTRANS_SERVER_KEY)\s*[=:]\s*[^\s,;]+"), r"\1=[REDACTED]"),
+                (re.compile(r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s/]+@"), r"\1[REDACTED]@"),
+                (re.compile(r"(?i)(password|token|secret|authorization|private.?key)\s*[=:]\s*[^,\s]+"), r"\1=[REDACTED]"),
+            ]
+            remaining = 0
+            for line in sys.stdin:
+                if re.search(r"API startup failed|Error(?:\s*\[|:)|ERR_[A-Z_]+|Cannot find|SyntaxError|ReferenceError|TypeError|FATAL", line):
+                    remaining = 12
+                if remaining:
+                    for pattern, replacement in secret_patterns:
+                        line = pattern.sub(replacement, line)
+                    print(line.rstrip())
+                    remaining -= 1
+            '
               exit 1
             fi
 
