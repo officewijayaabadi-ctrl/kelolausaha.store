@@ -3162,6 +3162,7 @@ td .spk-id { color: #316d50; font-size: 9px; }
 .restaurant-kitchen-ticket { display: grid; gap: 10px; padding: 14px; border: 1px solid #eadfce; border-radius: 11px; background: #fffdf8; box-shadow: 0 3px 12px #3d291f0d; }
 .restaurant-kitchen-ticket-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #60442f; font-size: 10px; }
 .restaurant-kitchen-timer { padding: 5px 7px; border-radius: 7px; color: #60442f; background: #f4ebdb; font-variant-numeric: tabular-nums; font-weight: 800; }
+.restaurant-kitchen-customer { margin: -4px 0 0; color: #60442f; font-size: 12px; }
 .restaurant-kitchen-ticket h3 { color: #39291f; font-family: Georgia, serif; font-size: 18px; }
 .restaurant-kitchen-ticket ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .restaurant-kitchen-ticket li { color: #514638; font-size: 12px; line-height: 1.4; }

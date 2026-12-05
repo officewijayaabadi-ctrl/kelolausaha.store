@@ -7437,6 +7437,7 @@ function App() {
                               {formatRestaurantOrderDuration(order.createdAt, restaurantKitchenNow)}
                             </span>
                           </div>
+                          <p className="restaurant-kitchen-customer"><strong>Pemesan:</strong> {order.customer || '—'}</p>
                           <h3>Meja {order.tableNumber || '—'}</h3>
                           <ul>
                             {order.items.map((item) => (

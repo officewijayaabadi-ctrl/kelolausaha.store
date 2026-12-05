@@ -2185,6 +2185,10 @@ test('routes a restaurant digital order through cashier, kitchen, waiter, paymen
   await waitFor(() => expect(
     fetchMock.mock.calls.filter(([url]) => url === '/api/operations/restaurant/orders'),
   ).toHaveLength(restaurantPollCount + 1));
+  expect(screen.getByText((_, element) => (
+    element.classList.contains('restaurant-kitchen-customer')
+      && element.textContent.includes('Budi Santoso')
+  ))).toBeDefined();
   fireEvent.click(await screen.findByRole('button', { name: /Mulai memasak/ }));
   await screen.findByRole('button', { name: /Siap disajikan/ });
   fireEvent.click(screen.getByRole('button', { name: /Siap disajikan/ }));
