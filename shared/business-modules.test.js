@@ -99,6 +99,15 @@ describe('business access permissions', () => {
     }
   });
 
+  test('limits waiter access to restaurant order workspaces', () => {
+    expect(filterPermissionsForBusiness(['waiterAccess'], 'restaurant', ['orders']))
+      .toEqual(['waiterAccess']);
+    expect(filterPermissionsForBusiness(['waiterAccess'], 'restaurant', []))
+      .toEqual([]);
+    expect(filterPermissionsForBusiness(['waiterAccess'], 'laundry', ['orders']))
+      .toEqual([]);
+  });
+
   test('restores required ADH and PDI permissions when stored permissions are empty', () => {
     for (const businessType of ['dealer_motor', 'dealer_vehicle']) {
       expect(filterPermissionsForRole([], 'ADH', businessType, ['dashboard']))

@@ -11,6 +11,7 @@ import { ImapFlow } from 'imapflow';
 import { Server as SocketIOServer } from 'socket.io';
 import { simpleParser } from 'mailparser';
 import pg from 'pg';
+import webPush from 'web-push';
 import { fileTypeFromBuffer } from 'file-type';
 import {
   businessTypes,
@@ -31,6 +32,10 @@ import { resolveTenantSlug, slugifyBusinessName, workspaceUrlFor } from './tenan
 import { createWorkspaceOperationsRouter } from './workspace-operations.js';
 import { createWhatsAppRouter } from './whatsapp/routes/index.js';
 import { processInboundSupportEmail } from './support-email.js';
+import {
+  createPushNotificationRouter,
+  sendOrderPushNotification,
+} from './push-notifications.js';
 import { hashPassword, isValidPassword, verifyPassword } from './passwords.js';
 import {
   notifySupportTicketCreated,
@@ -52,6 +57,19 @@ const { Pool } = pg;
 const app = express();
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const PORT = Number(process.env.API_PORT) || 4000;
+const webPushPublicKey = String(process.env.WEB_PUSH_PUBLIC_KEY || '').trim();
+const webPushPrivateKey = String(process.env.WEB_PUSH_PRIVATE_KEY || '').trim();
+const webPushConfigured = Boolean(webPushPublicKey && webPushPrivateKey);
+if (Boolean(webPushPublicKey) !== Boolean(webPushPrivateKey)) {
+  throw new Error('WEB_PUSH_PUBLIC_KEY dan WEB_PUSH_PRIVATE_KEY harus dikonfigurasi bersamaan.');
+}
+if (webPushConfigured) {
+  webPush.setVapidDetails(
+    String(process.env.WEB_PUSH_CONTACT || 'mailto:kelolausaha.store@gmail.com').trim(),
+    webPushPublicKey,
+    webPushPrivateKey,
+  );
+}
 const SESSION_HOURS = 5;
 const uploadDirectory = resolve(process.env.UPLOAD_DIR || 'uploads');
 const privateAttendanceDirectory = process.env.PRIVATE_ATTENDANCE_DIR
@@ -87,11 +105,13 @@ const permissionSets = {
   'DIGITAL MARKETING': salesPermissions,
   'SALES POS': salesPermissions,
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
+  DAPUR: ['kitchenAccess', 'attendanceView'],
+  WAITER: ['waiterAccess', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
   PLATFORM_OWNER: ['dashboard', 'platformBusinesses', 'platformBilling'],
   'Customer': ['dashboard', 'spkCreate', 'spkViewAll', 'spkVerify', 'customerManage', 'salesManage', 'unitManage', 'leasingManage', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView']
 };
-const operationalTeamRoles = ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
+const operationalTeamRoles = ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DAPUR', 'WAITER', 'DRIVER'];
 const platformPermissionIds = new Set(['platformBusinesses', 'platformBilling', 'supportManage']);
 const superAdminRestrictedPermissions = new Set([
   'reportsView', 'targetManage', 'financeView', 'financeManage', 'activationManage',
@@ -299,7 +319,7 @@ function requireTenant(req, res, next) {
 }
 
 function requireActiveTenant(req, res, next) {
-  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'ADH', 'PDI', ...dealerSalesRoles, 'KASIR', 'DRIVER'].includes(req.user.role)) {
+  if (!['SUPER ADMIN', 'OWNER', 'ADMIN', 'SVP', 'SPV', 'KEPALA TOKO', 'HRD', 'ADH', 'PDI', ...dealerSalesRoles, 'KASIR', 'DAPUR', 'WAITER', 'DRIVER'].includes(req.user.role)) {
     return res.status(403).json({ message: 'Hanya pengelola workspace yang dapat melanjutkan.' });
   }
   const status = subscriptionStatus({
@@ -539,8 +559,36 @@ app.use('/api/dealer-motor', createDealerMotorRouter({
 }));
 app.use('/api/operations', createOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, getAppOrigin: appRootOrigin,
+  notifyCashiers: ({ companyId, branchId, orderNumber, tableNumber }) => sendOrderPushNotification({
+    pool,
+    webPush: webPushConfigured ? webPush : null,
+    companyId,
+    branchId,
+    eventType: 'cashierOrders',
+    title: 'Pesanan baru untuk kasir',
+    body: `${orderNumber} · Meja ${tableNumber || '—'} menunggu persetujuan kasir.`,
+    tag: `cashier:${orderNumber}`,
+  }),
 }));
-app.use('/api/public', createPublicOperationsRouter({ pool }));
+app.use('/api/public', createPublicOperationsRouter({
+  pool,
+  notifyWaiters: ({ companyId, branchId, orderNumber, tableNumber }) => sendOrderPushNotification({
+    pool,
+    webPush: webPushConfigured ? webPush : null,
+    companyId,
+    branchId,
+    eventType: 'waiterOrders',
+    title: 'Pesanan baru menunggu waiter',
+    body: `${orderNumber} · Meja ${tableNumber || '—'} perlu dikonfirmasi.`,
+    tag: `waiter:${orderNumber}`,
+  }),
+}));
+app.use('/api/notifications', createPushNotificationRouter({
+  pool,
+  authenticate,
+  publicKey: webPushPublicKey,
+  pushConfigured: webPushConfigured,
+}));
 app.use('/api/workspace/operations', createWorkspaceOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, upload,
   privateAttendanceDirectory, fileTypeFromBuffer,
@@ -1194,6 +1242,7 @@ app.post('/api/team/members', authenticate, requireRole('OWNER', 'ADMIN', 'SUPER
     || !allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['DAPUR', 'WAITER'].includes(role) && req.user.business_type !== 'restaurant')
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Data pengguna, peran, atau password tidak valid.' });
   }
@@ -1268,9 +1317,10 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   const role = String(req.body.role || '');
   const industryRole = String(req.body.industryRole || '').trim();
   const industryRoles = getIndustryRoles(req.user.business_type);
+  const restaurantRoles = req.user.business_type === 'restaurant' ? ['DAPUR', 'WAITER'] : [];
   const legacyRoles = req.user.role === 'OWNER'
-    ? ['SUPER ADMIN', 'HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER']
-    : ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', 'DRIVER'];
+    ? ['SUPER ADMIN', 'HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', ...restaurantRoles, 'DRIVER']
+    : ['HRD', 'ADH', 'PDI', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', ...dealerSalesRoles, 'KASIR', ...restaurantRoles, 'DRIVER'];
   const allowedRoles = [...new Set([...legacyRoles, ...industryRoles])];
   const industryPermissions = industryRole
     ? flattenRolePermissions(req.user.business_type, industryRole)
@@ -1285,6 +1335,7 @@ app.post('/api/team/invites', authenticate, requireRole('OWNER', 'SUPER ADMIN'),
   if (!allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['DAPUR', 'WAITER'].includes(role) && req.user.business_type !== 'restaurant')
     || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
     return res.status(400).json({ message: 'Peran undangan tidak valid.' });
   }
@@ -1369,6 +1420,7 @@ app.patch('/api/team/members/:id/access', authenticate, requireRole('OWNER', 'SU
     || !allowedRoles.includes(role)
     || (isDealerSalesRole(role) && role !== 'SALES' && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
     || (['PDI', 'ADH'].includes(role) && !['dealer_motor', 'dealer_vehicle'].includes(req.user.business_type))
+    || (['DAPUR', 'WAITER'].includes(role) && req.user.business_type !== 'restaurant')
     || !Array.isArray(permissions)
     || permissions.length > editablePermissionIds.size
     || permissions.some((permission) => typeof permission !== 'string' || !editablePermissionIds.has(permission))

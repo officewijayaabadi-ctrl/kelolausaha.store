@@ -10,8 +10,10 @@ async function startApi({
   role = 'KASIR',
   permissions = ['dashboard', 'attendanceView'],
   businessType = 'laundry',
+  notifyCashiers,
 }) {
   const orderId = '33333333-3333-4333-8333-333333333333';
+  let mutableOrderStatus = orderStatus;
   const client = {
     query: vi.fn(async (sql, parameters) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
@@ -22,8 +24,9 @@ async function startApi({
           rowCount: 1,
           rows: [{
             id: orderId,
-            business_type: 'laundry',
-            status: orderStatus,
+            business_type: businessType,
+            status: mutableOrderStatus,
+            branchId: '22222222-2222-4222-8222-222222222222',
             stock_reserved: false,
             payment_status: paymentStatus,
           }],
@@ -36,8 +39,8 @@ async function startApi({
             id: orderId,
             total: 17500,
             payment_status: paymentStatus,
-            status: orderStatus,
-            business_type: 'laundry',
+            status: mutableOrderStatus,
+            business_type: businessType,
             payment_timing: 'after_completion',
           }],
         };
@@ -65,14 +68,16 @@ async function startApi({
         };
       }
       if (sql.includes('SET status = $1')) {
+        mutableOrderStatus = parameters[0];
         return {
           rowCount: 1,
           rows: [{
             id: orderId,
-            orderNumber: 'LDR-0001',
-            status: 'picked_up',
+            orderNumber: 'RES-20261204-ABC123',
+            status: mutableOrderStatus,
             paymentStatus,
             total: 17500,
+            details: { tableNumber: '05' },
             updatedAt: '2026-12-04T04:30:00.000Z',
           }],
         };
@@ -84,6 +89,9 @@ async function startApi({
   const pool = {
     connect: vi.fn(async () => client),
     query: vi.fn(async (sql, parameters) => {
+      if (sql.includes("'{menuDescription}'")) {
+        return { rowCount: 1, rows: [{ id: parameters[1], description: parameters[0] }] };
+      }
       if (sql.includes('SET details = jsonb_set')) {
         return {
           rowCount: 1,
@@ -163,6 +171,7 @@ async function startApi({
     requireActiveTenant: passthrough,
     requirePermission,
     requireRole,
+    notifyCashiers,
   }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -209,6 +218,52 @@ test('serves persisted restaurant orders to the cashier within the active branch
     expect.stringContaining("o.business_type = 'restaurant'"),
     ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
   );
+});
+
+test('requires waiter confirmation before cashier handoff and notifies the cashier after handoff', async () => {
+  const notifyCashiers = vi.fn();
+  const { baseUrl, orderId } = await startApi({
+    role: 'WAITER',
+    permissions: ['waiterAccess'],
+    businessType: 'restaurant',
+    orderStatus: 'awaiting_waiter',
+    notifyCashiers,
+  });
+  const patchStatus = (status) => fetch(`${baseUrl}/api/operations/orders/${orderId}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+
+  const skippedConfirmation = await patchStatus('awaiting_cashier');
+  expect(skippedConfirmation.status).toBe(403);
+  expect(notifyCashiers).not.toHaveBeenCalled();
+
+  const confirmation = await patchStatus('waiter_confirmed');
+  expect(confirmation.status).toBe(200);
+  expect((await confirmation.json()).order.status).toBe('waiter_confirmed');
+  expect(notifyCashiers).not.toHaveBeenCalled();
+
+  const cashierHandoff = await patchStatus('awaiting_cashier');
+  expect(cashierHandoff.status).toBe(200);
+  expect(notifyCashiers).toHaveBeenCalledWith({
+    companyId: '11111111-1111-4111-8111-111111111111',
+    branchId: '22222222-2222-4222-8222-222222222222',
+    orderNumber: 'RES-20261204-ABC123',
+    tableNumber: '05',
+  });
+});
+
+test('denies restaurant order access to a waiter without waiter permission', async () => {
+  const { baseUrl, pool } = await startApi({
+    role: 'WAITER',
+    permissions: [],
+    businessType: 'restaurant',
+  });
+  const response = await fetch(`${baseUrl}/api/operations/restaurant/orders`);
+
+  expect(response.status).toBe(403);
+  expect(pool.query).not.toHaveBeenCalled();
 });
 
 test('allows workspace owners to set a supported restaurant menu category', async () => {
@@ -289,6 +344,53 @@ test('rejects invalid menu highlight labels and roles without product changes', 
   expect(pool.query).not.toHaveBeenCalled();
 });
 
+test('allows workspace owners to set and clear a restaurant menu description', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-description`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description: '  Dimasak dengan bumbu khas.  ' }),
+  });
+
+  expect(response.status).toBe(200);
+  expect((await response.json()).product).toEqual({ id: orderId, description: 'Dimasak dengan bumbu khas.' });
+  expect(pool.query).toHaveBeenCalledWith(
+    expect.stringContaining("'{menuDescription}'"),
+    ['Dimasak dengan bumbu khas.', orderId, '11111111-1111-4111-8111-111111111111'],
+  );
+
+  const clearResponse = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-description`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description: '' }),
+  });
+  expect(clearResponse.status).toBe(200);
+});
+
+test('rejects restaurant menu descriptions longer than 500 characters', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-description`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description: 'A'.repeat(501) }),
+  });
+
+  expect(response.status).toBe(400);
+  expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('rejects unauthorized roles from changing restaurant menu descriptions', async () => {
+  const { baseUrl, orderId, pool } = await startApi({ role: 'ADMIN', businessType: 'restaurant' });
+  const response = await fetch(`${baseUrl}/api/operations/products/${orderId}/menu-description`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description: 'Keterangan menu.' }),
+  });
+
+  expect(response.status).toBe(403);
+  expect(pool.query).not.toHaveBeenCalled();
+});
+
 test('reports when the product is not in the workspace catalog', async () => {
   const { baseUrl, orderId, pool } = await startApi({ role: 'OWNER', businessType: 'restaurant' });
   pool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
@@ -312,6 +414,7 @@ test('stores a workspace-owned product image URL and rejects images from another
       unit: 'gelas',
       costPrice: 0,
       sellingPrice: 18000,
+      description: 'Kopi susu dengan gula aren.',
       imageUrl: '/uploads/11111111-1111-4111-8111-111111111111/menu.jpg',
     }),
   });
@@ -323,6 +426,8 @@ test('stores a workspace-owned product image URL and rejects images from another
     expect.stringContaining('image_url, details'),
     expect.arrayContaining(['/uploads/11111111-1111-4111-8111-111111111111/menu.jpg']),
   );
+  const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO business_products'));
+  expect(JSON.parse(insertCall[1][12])).toMatchObject({ menuDescription: 'Kopi susu dengan gula aren.' });
 
   const rejectedResponse = await fetch(`${baseUrl}/api/operations/products`, {
     method: 'POST',

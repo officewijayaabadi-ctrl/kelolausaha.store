@@ -90,6 +90,7 @@ function normalizeProduct(body, companyId) {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const unit = typeof body.unit === 'string' ? body.unit.trim() : '';
   const sku = typeof body.sku === 'string' ? body.sku.trim() : '';
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
   const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
   const itemType = body.itemType === 'service' ? 'service' : 'product';
   const costPrice = Number(body.costPrice);
@@ -98,6 +99,7 @@ function normalizeProduct(body, companyId) {
   const minimumStock = Number(body.minimumStock ?? 0);
   if (!name || name.length > 160 || !unit || unit.length > 30
     || sku.length > 80
+    || (body.description !== undefined && (typeof body.description !== 'string' || description.length > 500))
     || (body.imageUrl !== undefined && body.imageUrl !== null && typeof body.imageUrl !== 'string')
     || (imageUrl && !new RegExp(`^/uploads/${companyId}/[A-Za-z0-9-]+\\.(png|jpg|webp)$`).test(imageUrl))
     || !Number.isSafeInteger(costPrice) || costPrice < 0
@@ -106,6 +108,10 @@ function normalizeProduct(body, companyId) {
     || !Number.isFinite(minimumStock) || minimumStock < 0) {
     throw invalid('Nama, satuan, harga, dan stok produk tidak valid.');
   }
+  const details = body.details && typeof body.details === 'object' && !Array.isArray(body.details)
+    ? { ...body.details }
+    : {};
+  if (body.description !== undefined) details.menuDescription = description;
   return {
     name,
     unit,
@@ -118,7 +124,7 @@ function normalizeProduct(body, companyId) {
     minimumStock,
     stockTracked: itemType === 'product' && body.stockTracked !== false,
     imageUrl: imageUrl || null,
-    details: body.details && typeof body.details === 'object' && !Array.isArray(body.details) ? body.details : {},
+    details,
   };
 }
 
@@ -194,7 +200,15 @@ async function adjustProductStock(client, companyId, userId, product, quantity, 
   );
 }
 
-async function createOrder(client, { companyId, branchId, userId, businessType, body, defaultDetails = {} }) {
+async function createOrder(client, {
+  companyId,
+  branchId,
+  userId,
+  businessType,
+  body,
+  defaultDetails = {},
+  initialStatus,
+}) {
   const workflow = getIndustryWorkflow(businessType);
   if (!workflow) throw invalid('Jenis usaha workspace tidak didukung.', 403);
   if (!uuidPattern.test(String(branchId || ''))) throw invalid('Akun belum ditetapkan ke cabang.', 403);
@@ -229,7 +243,10 @@ async function createOrder(client, { companyId, branchId, userId, businessType, 
   }
   const customerId = await insertCustomer(client, companyId, customerName, customerPhone);
   const reference = orderNumber(businessType);
-  const status = workflow.initialStatus;
+  const status = initialStatus || workflow.initialStatus;
+  if (!workflow.statuses.some(([workflowStatus]) => workflowStatus === status)) {
+    throw invalid('Status awal pesanan tidak valid.');
+  }
   const orderResult = await client.query(
     `INSERT INTO business_orders
        (company_id, branch_id, created_by, business_type, order_number, order_type, status,
@@ -322,9 +339,10 @@ function operationalBranchScope(req) {
 
 export function createOperationsRouter({
   pool, authenticate, requireTenant, requireActiveTenant, requirePermission, requireRole, getAppOrigin,
+  notifyCashiers,
 }) {
   const router = express.Router();
-  const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', ...dealerSalesRoles];
+  const staffRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'SVP', 'SPV', 'KEPALA TOKO', 'ADMIN', 'KASIR', 'DAPUR', 'WAITER', ...dealerSalesRoles];
   const managerRoles = ['OWNER', 'SUPER ADMIN', 'HRD', 'ADMIN'];
   const workspaceStructureRoles = ['OWNER', 'SUPER ADMIN'];
 
@@ -648,6 +666,10 @@ export function createOperationsRouter({
     if (req.user.business_type !== 'restaurant') {
       return res.status(404).json({ message: 'Antrean pesanan restoran tidak ditemukan.' });
     }
+    if (['DAPUR', 'WAITER'].includes(req.user.role)
+      && !req.user.permissions.includes(req.user.role === 'DAPUR' ? 'kitchenAccess' : 'waiterAccess')) {
+      return res.status(403).json({ message: 'Akses antrean pesanan tidak diizinkan.' });
+    }
     try {
       const orders = await pool.query(
         `SELECT o.id, o.order_number AS "orderNumber", o.status,
@@ -751,6 +773,34 @@ export function createOperationsRouter({
            COALESCE(details #>> '{menuBadges,isFavorite}', 'false') = 'true' AS "isFavorite",
            COALESCE(details #>> '{menuBadges,isBestSeller}', 'false') = 'true' AS "isBestSeller"`,
         [isFavorite, isBestSeller, req.params.id, req.user.company_id],
+      );
+      if (!result.rowCount) return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+      res.json({ product: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch('/products/:id/menu-description', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN'), async (req, res, next) => {
+    if (req.user.business_type !== 'restaurant') {
+      return res.status(404).json({ message: 'Produk restoran tidak ditemukan.' });
+    }
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : null;
+    if (!uuidPattern.test(req.params.id) || description === null || description.length > 500) {
+      return res.status(400).json({ message: 'Keterangan menu tidak valid.' });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE business_products
+         SET details = jsonb_set(
+           COALESCE(details, '{}'::jsonb),
+           '{menuDescription}',
+           to_jsonb($1::text),
+           true
+         )
+         WHERE id = $2 AND company_id = $3 AND active = true
+         RETURNING id, COALESCE(details #>> '{menuDescription}', '') AS description`,
+        [description, req.params.id, req.user.company_id],
       );
       if (!result.rowCount) return res.status(404).json({ message: 'Produk tidak ditemukan.' });
       res.json({ product: result.rows[0] });
@@ -931,13 +981,13 @@ export function createOperationsRouter({
     }
   });
 
-  router.patch('/orders/:id/status', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN', 'ADMIN', 'KASIR', 'SVP'), async (req, res, next) => {
+  router.patch('/orders/:id/status', authenticate, requireTenant, requireActiveTenant, requireRole('OWNER', 'SUPER ADMIN', 'ADMIN', 'KASIR', 'DAPUR', 'WAITER', 'SVP'), async (req, res, next) => {
     try {
       if (!uuidPattern.test(req.params.id) || typeof req.body.status !== 'string') throw invalid('Status transaksi tidak valid.');
       const branchId = operationalBranchScope(req);
-      const order = await withTransaction(pool, async (client) => {
+      const { order, orderBranchId } = await withTransaction(pool, async (client) => {
         const currentResult = await client.query(
-          `SELECT id, business_type, status, stock_reserved, payment_status
+          `SELECT id, business_type, status, stock_reserved, payment_status, branch_id AS "branchId"
            FROM business_orders WHERE id = $1 AND company_id = $2
              AND ($3::uuid IS NULL OR branch_id = $3) FOR UPDATE`,
           [req.params.id, req.user.company_id, branchId],
@@ -946,6 +996,20 @@ export function createOperationsRouter({
         const current = currentResult.rows[0];
         const nextStatus = nextIndustryStatus(current.business_type, current.status);
         const workflow = getIndustryWorkflow(current.business_type);
+        if (req.user.role === 'DAPUR'
+          && (!req.user.permissions.includes('kitchenAccess')
+            || current.business_type !== 'restaurant'
+            || !['in_kitchen', 'ready'].includes(req.body.status)
+            || req.body.status !== nextStatus)) {
+          throw invalid('Peran DAPUR hanya dapat memulai memasak atau menandai pesanan siap disajikan.', 403);
+        }
+        if (req.user.role === 'WAITER'
+          && (!req.user.permissions.includes('waiterAccess')
+            || current.business_type !== 'restaurant'
+            || !['waiter_confirmed', 'awaiting_cashier', 'served'].includes(req.body.status)
+            || req.body.status !== nextStatus)) {
+          throw invalid('Peran WAITER hanya dapat mengonfirmasi pesanan, mengirimnya ke kasir, atau menandai pesanan telah diantar.', 403);
+        }
         const terminal = ['delivered', 'picked_up', 'served', 'completed', 'returned', 'cancelled'];
         const isCancellation = req.body.status === 'cancelled' && !terminal.includes(current.status);
         const isReturn = req.body.status === 'returned'
@@ -981,11 +1045,19 @@ export function createOperationsRouter({
            SET status = $1, stock_reserved = CASE WHEN $2 THEN false ELSE stock_reserved END, updated_at = now()
            WHERE id = $3 AND company_id = $4
            RETURNING id, order_number AS "orderNumber", status, payment_status AS "paymentStatus",
-                     total, updated_at AS "updatedAt"`,
+                     customer_name AS "customerName", details, total, updated_at AS "updatedAt"`,
           [req.body.status, isCancellation || isReturn, current.id, req.user.company_id],
         );
-        return updated.rows[0];
+        return { order: updated.rows[0], orderBranchId: current.branchId };
       });
+      if (order.status === 'awaiting_cashier' && notifyCashiers) {
+        Promise.resolve(notifyCashiers({
+          companyId: req.user.company_id,
+          branchId: orderBranchId,
+          orderNumber: order.orderNumber,
+          tableNumber: order.details?.tableNumber || '',
+        })).catch((error) => console.error('Cashier order notification failed:', error.message));
+      }
       res.json({ order });
     } catch (error) {
       if (error.status) return respondError(res, error);
@@ -1090,7 +1162,7 @@ export function createOperationsRouter({
   return router;
 }
 
-export function createPublicOperationsRouter({ pool }) {
+export function createPublicOperationsRouter({ pool, notifyWaiters }) {
   const router = express.Router();
 
   router.get('/receipts/:token', async (req, res, next) => {
@@ -1182,6 +1254,7 @@ export function createPublicOperationsRouter({ pool }) {
       }
       const products = await pool.query(
         `SELECT id, name, category, unit, selling_price AS price, image_url AS "imageUrl",
+                COALESCE(details #>> '{menuDescription}', '') AS description,
                 COALESCE(details #>> '{menuBadges,isFavorite}', 'false') = 'true' AS "isFavorite",
                 COALESCE(details #>> '{menuBadges,isBestSeller}', 'false') = 'true' AS "isBestSeller"
          FROM business_products
@@ -1245,6 +1318,7 @@ export function createPublicOperationsRouter({ pool }) {
         companyId: business.id,
         userId: business.owner_id,
         businessType: business.business_type,
+        initialStatus: 'awaiting_waiter',
         body: {
           customerName: req.body.customerName,
           customerPhone: req.body.customerPhone,
@@ -1255,6 +1329,14 @@ export function createPublicOperationsRouter({ pool }) {
         branchId: business.primary_branch_id,
         defaultDetails: { ...details },
       }));
+      if (notifyWaiters) {
+        Promise.resolve(notifyWaiters({
+          companyId: business.id,
+          branchId: business.primary_branch_id,
+          orderNumber: order.orderNumber || order.order_number,
+          tableNumber: details.tableNumber,
+        })).catch((error) => console.error('Waiter order notification failed:', error.message));
+      }
       res.status(201).json({ order });
     } catch (error) {
       if (error.code === '23503') return res.status(400).json({ message: 'Produk menu tidak valid.' });

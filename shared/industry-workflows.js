@@ -88,7 +88,10 @@ export const industryWorkflows = {
     orderLabel: 'Pesanan meja / menu',
     initialStatus: 'awaiting_cashier',
     statuses: [
+      ['awaiting_waiter', 'Menunggu validasi waiter'],
+      ['waiter_confirmed', 'Dikonfirmasi waiter'],
       ['awaiting_cashier', 'Menunggu persetujuan kasir'],
+      ['queued', 'Dalam antrean dapur'],
       ['in_kitchen', 'Diproses dapur'],
       ['ready', 'Siap diantar'],
       ['served', 'Diantar waiter'],

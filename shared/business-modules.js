@@ -251,6 +251,8 @@ const permissionBusinessModules = {
   reportsView: 'sales_reports',
   targetManage: 'targets',
   posAccess: 'pos',
+  kitchenAccess: 'orders',
+  waiterAccess: 'orders',
   priceManage: 'prices',
   transactionsView: 'transactions',
   receiptsView: 'digital_receipts',

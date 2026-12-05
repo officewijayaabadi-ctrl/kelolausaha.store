@@ -38,6 +38,7 @@ test('serves active restaurant products with their uploaded image URLs', async (
             unit: 'gelas',
             price: 18000,
             imageUrl: `/uploads/${companyId}/kopi.jpg`,
+            description: 'Kopi dengan gula aren.',
             isFavorite: true,
             isBestSeller: false,
           }],
@@ -58,8 +59,14 @@ test('serves active restaurant products with their uploaded image URLs', async (
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(result.company.name).toBe('Kafe Sentosa');
   expect(result.company.logoUrl).toBe(`/uploads/${companyId}/logo.png`);
-  expect(result.products).toMatchObject([{ name: 'Kopi Susu', price: 18000, imageUrl: `/uploads/${companyId}/kopi.jpg` }]);
+  expect(result.products).toMatchObject([{
+    name: 'Kopi Susu',
+    price: 18000,
+    imageUrl: `/uploads/${companyId}/kopi.jpg`,
+    description: 'Kopi dengan gula aren.',
+  }]);
   expect(result.products[0]).toMatchObject({ isFavorite: true, isBestSeller: false });
   expect(pool.query.mock.calls[1][0]).toContain('image_url AS "imageUrl"');
   expect(pool.query.mock.calls[1][0]).toContain("details #>> '{menuBadges,isFavorite}'");
+  expect(pool.query.mock.calls[1][0]).toContain("details #>> '{menuDescription}'");
 });

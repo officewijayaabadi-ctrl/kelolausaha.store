@@ -107,6 +107,7 @@ const roleMenus = {
     ['Tampilan Dashboard', '⚙'],
     ['Pengaturan Nota', '▧'],
     ['Log Aktivitas', '▤'],
+    ['Pengaturan Notifikasi', '♧'],
   ],
   OWNER: [
     ['Dashboard', '▦'],
@@ -130,9 +131,11 @@ const roleMenus = {
     ['Laporan Penjualan', '▥'],
     ['Target', '◎'],
     ['User Management', '♙'],
+    ['Pengaturan Notifikasi', '♧'],
     ['Tampilan Dashboard', '⚙'],
     ['Pengaturan Nota', '▧'],
     ['WhatsApp', '☏'],
+    ['Pengaturan Notifikasi', '♧'],
   ],
   SVP: [
     ['Dashboard', '▦'],
@@ -179,6 +182,16 @@ const roleMenus = {
     ['Menu Digital', '☷'],
     ['Input Pesanan', '＋'],
     ['Pesanan', '☷'],
+    ['Pengaturan Notifikasi', '♧'],
+  ],
+  DAPUR: [
+    ['Layar Dapur', '◷'],
+    ['Absensi', '◷'],
+  ],
+  WAITER: [
+    ['Pesanan', '☷'],
+    ['Absensi', '◷'],
+    ['Pengaturan Notifikasi', '♧'],
   ],
   DRIVER: [
     ['Dashboard', '▦'],
@@ -237,6 +250,8 @@ const accessModules = [
   { id: 'financeView', label: 'Lihat pembukuan & laba rugi', group: 'Keuangan' },
   { id: 'financeManage', label: 'Kelola pembukuan', group: 'Keuangan' },
   { id: 'posAccess', label: 'Kasir / POS', group: 'Operasional' },
+  { id: 'kitchenAccess', label: 'Layar Dapur', group: 'Operasional' },
+  { id: 'waiterAccess', label: 'Validasi pesanan waiter', group: 'Operasional' },
   { id: 'priceManage', label: 'Daftar harga', group: 'Operasional' },
   { id: 'transactionsView', label: 'Transaksi', group: 'Operasional' },
   { id: 'receiptsView', label: 'Nota digital', group: 'Operasional' },
@@ -269,11 +284,13 @@ const rolePermissions = {
   'DIGITAL MARKETING': salesRolePermissions,
   'SALES POS': salesRolePermissions,
   KASIR: ['dashboard', 'posAccess', 'priceManage', 'transactionsView', 'receiptsView', 'attendanceView'],
+  DAPUR: ['kitchenAccess', 'attendanceView'],
+  WAITER: ['waiterAccess', 'attendanceView'],
   DRIVER: ['dashboard', 'deliveryManage', 'attendanceView'],
   PLATFORM_OWNER: ['platformBusinesses', 'platformBilling', 'supportManage'],
 };
 
-function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
+export function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
   const isDealerWorkspace = ['dealer_motor', 'dealer_vehicle'].includes(businessType);
   const roles = [
     ...(includeSuperAdmin ? ['SUPER ADMIN'] : []),
@@ -285,6 +302,7 @@ function getTeamRoleOptions(businessType, includeSuperAdmin, currentRole = '') {
     'ADMIN',
     ...(isDealerWorkspace ? dealerSalesRoles : ['SALES']),
     'KASIR',
+    ...(businessType === 'restaurant' ? ['DAPUR', 'WAITER'] : []),
     'DRIVER',
   ];
   if (currentRole === 'SUPER ADMIN' && !roles.includes('SUPER ADMIN')) roles.push('SUPER ADMIN');
@@ -360,6 +378,8 @@ function menuPermission(label) {
   if (label === 'Transaksi') return 'transactionsView';
   if (label === 'Status Cucian') return 'transactionsView';
   if (label === 'Nota Digital') return 'receiptsView';
+  if (label === 'Layar Dapur') return 'kitchenAccess';
+  if (label === 'Pengaturan Notifikasi') return 'posAccess';
   if (['Menu Digital', 'Input Pesanan', 'Pesanan'].includes(label)) return 'posAccess';
   if (label === 'Aktivasi') return 'activationManage';
   if (label === 'Semua Usaha') return 'platformBusinesses';
@@ -379,7 +399,9 @@ function getUserMenus(user) {
   const baseMenus = (roleMenus[user?.role] ?? []).filter(([label]) => {
     const permission = menuPermission(label);
     return permission && (
-      (label === 'Data Inden' ? canViewIndentData : permissions.includes(permission))
+      (label === 'Data Inden' ? canViewIndentData : permissions.includes(permission)
+        || (['Pesanan', 'Pengaturan Notifikasi'].includes(label)
+          && permissions.includes('waiterAccess')))
       || (['Tampilan Dashboard', 'Pengaturan Nota', 'Struktur Workspace'].includes(label)
         && ['OWNER', 'SUPER ADMIN'].includes(user?.role))
     );
@@ -423,6 +445,8 @@ const menuModules = {
   'Menu Digital': 'menu',
   'Input Pesanan': 'orders',
   Pesanan: 'orders',
+  'Layar Dapur': 'orders',
+  'Pengaturan Notifikasi': 'orders',
   Customer: 'customers',
   Sales: 'sales_team',
   Leasing: 'financing',
@@ -458,6 +482,13 @@ export function getMenusForWorkspaceModules(user, workspaceModules, businessType
     (label !== 'WhatsApp' || isWhatsAppAvailableForBusiness(businessType))
     && (!menuModules[label] || workspaceModules.includes(menuModules[label]))
   ));
+  if (businessType === 'restaurant'
+    && workspaceModules.includes('orders')
+    && (user?.permissions?.includes('posAccess')
+      || user?.permissions?.includes('kitchenAccess'))
+    && !menus.some(([label]) => label === 'Layar Dapur')) {
+    menus.push(['Layar Dapur', '◷']);
+  }
   if (businessType !== 'laundry' || !menus.some(([label]) => label === 'Kasir')) return menus;
   return menus.flatMap(([label, icon]) => (
     label === 'Kasir' ? [['Transaksi Baru', '＋'], [label, icon]] : [[label, icon]]
@@ -479,7 +510,7 @@ const businessMenuLabels = {
   laundry: { 'Transaksi Baru': 'Transaksi Baru', Kasir: 'Kasir Laundry', 'Daftar Harga': 'Layanan & Harga', Transaksi: 'Transaksi Laundry', 'Status Cucian': 'Status Cucian & Pengambilan', 'Nota Digital': 'Nota Laundry', Customer: 'Pelanggan' },
   dealer_motor: {},
   retail: { Kasir: 'Kasir Toko', 'Daftar Harga': 'Produk & Harga', Transaksi: 'Transaksi Toko', 'Nota Digital': 'Nota Toko', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
-  restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', 'Input Pesanan': 'Input Pesanan', Pesanan: 'Antrean Pesanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
+  restaurant: { Kasir: 'Kasir Restoran', 'Daftar Harga': 'Menu & Harga', Transaksi: 'Transaksi Restoran', 'Nota Digital': 'Nota Restoran', 'Input Pesanan': 'Input Pesanan', Pesanan: 'Antrean Pesanan', 'Layar Dapur': 'Layar Dapur', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   services: { Kasir: 'Kasir Layanan', 'Daftar Harga': 'Layanan & Tarif', Transaksi: 'Transaksi Layanan', 'Nota Digital': 'Nota Layanan', 'Laporan Penjualan': 'Laporan Usaha', Customer: 'Pelanggan' },
   workshop: { Kasir: 'Kasir Bengkel', 'Daftar Harga': 'Jasa & Sparepart', Transaksi: 'Transaksi Bengkel', 'Nota Digital': 'Nota Bengkel', Customer: 'Pelanggan' },
   salon: { Kasir: 'Kasir Salon', 'Daftar Harga': 'Layanan & Tarif', Transaksi: 'Transaksi Salon', 'Nota Digital': 'Nota Salon', Customer: 'Pelanggan' },
@@ -697,7 +728,10 @@ function normalizeRestaurantMenuCategory(value) {
 function normalizeRestaurantOrder(order) {
   const details = order.details && typeof order.details === 'object' ? order.details : {};
   const statusLabels = {
+    awaiting_waiter: 'MENUNGGU VALIDASI WAITER',
+    waiter_confirmed: 'TERKONFIRMASI WAITER',
     awaiting_cashier: 'MENUNGGU APPROVAL KASIR',
+    queued: 'DALAM ANTREAN DAPUR',
     in_kitchen: 'DIPROSES DAPUR',
     ready: 'SIAP DIANTAR',
     served: 'SELESAI',
@@ -724,7 +758,15 @@ function normalizeRestaurantOrder(order) {
       : 'Nanti di kasir',
     paymentStatus: (order.paymentStatus || order.payment_status) === 'paid' ? 'LUNAS' : 'BELUM LUNAS',
     orderStatus: statusLabels[order.status] || order.status || 'MENUNGGU APPROVAL KASIR',
-    status: order.status,
+    status: order.status || ({
+      'MENUNGGU APPROVAL KASIR': 'awaiting_cashier',
+      'MENUNGGU VALIDASI WAITER': 'awaiting_waiter',
+      'TERKONFIRMASI WAITER': 'waiter_confirmed',
+      'DALAM ANTREAN DAPUR': 'queued',
+      'DIPROSES DAPUR': 'in_kitchen',
+      'SIAP DIANTAR': 'ready',
+      SELESAI: 'served',
+    }[order.orderStatus] || ''),
     createdAt: order.createdAt || order.created_at || new Date().toISOString(),
   };
 }
@@ -777,6 +819,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
             unit: product.unit,
             price,
             category: normalizeRestaurantMenuCategory(product.category),
+            description: typeof product.description === 'string' ? product.description : '',
             imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
             isFavorite: product.isFavorite === true,
             isBestSeller: product.isBestSeller === true,
@@ -861,7 +904,7 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
         setPhone('');
         setSpecialNotes('');
         setPaymentTiming('Nanti di kasir');
-        setMessage(`Pesanan ${result.order.order_number} berhasil dikirim ke kasir.`);
+          setMessage(`Pesanan ${result.order.order_number} berhasil dibuat. Waiter akan mengonfirmasi pesanan Anda sebelum diteruskan ke kasir.`);
       } catch (error) {
         setMessage(`Pesanan belum terkirim: ${error.message}`);
       } finally {
@@ -892,12 +935,13 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
         total,
         paymentTiming,
         paymentStatus: 'BELUM LUNAS',
-        orderStatus: 'MENUNGGU APPROVAL KASIR',
+        orderStatus: 'MENUNGGU VALIDASI WAITER',
+        status: 'awaiting_waiter',
         createdAt: new Date().toISOString(),
       };
       localStorage.setItem(key, JSON.stringify([order, ...savedOrders]));
       setCart([]);
-      setMessage(`Pesanan ${order.receiptNumber} sudah dikirim ke kasir. Silakan tunggu konfirmasi.`);
+      setMessage(`Pesanan ${order.receiptNumber} berhasil dibuat. Waiter akan mengonfirmasi pesanan Anda sebelum diteruskan ke kasir.`);
     } catch (error) {
       setMessage(`Pesanan tidak dapat disimpan di browser ini: ${error.message}`);
     }
@@ -980,8 +1024,13 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
                   </div>
                 </div>
                 <div className="restaurant-public-product-info">
-                  <div className="restaurant-public-product-copy"><small className="restaurant-public-product-category">{item.category || 'Menu pilihan'}</small><h2>{item.name}</h2><p><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p></div>
-                  <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button"><span>Tambah</span><strong aria-hidden="true">＋</strong></button>
+                  <small className="restaurant-public-product-category">{item.category || 'Menu pilihan'}</small>
+                  <div className="restaurant-public-product-main">
+                    <h2>{item.name}</h2>
+                    <button aria-label={`Tambah ${item.name}`} onClick={() => addItem(item)} type="button"><span>Tambah</span><strong aria-hidden="true">＋</strong></button>
+                  </div>
+                  {item.description && <p className="restaurant-public-product-description">{item.description}</p>}
+                  <p className="restaurant-public-product-price"><strong>{rupiah(item.price)}</strong><span> / {item.unit}</span></p>
                 </div>
               </article>)}
               {!menuLoading && !menuError && !menuItems.length && <p className="restaurant-public-empty">Menu belum tersedia. Silakan hubungi usaha ini.</p>}
@@ -1016,8 +1065,8 @@ function RestaurantCustomerMenu({ workspaceKey, tableNumber }) {
                 : <label className="field"><span>Nomor meja</span><input onChange={(event) => setTable(event.target.value)} required value={table} /></label>}
               <label className="field"><span>Waktu pembayaran</span><select onChange={(event) => setPaymentTiming(event.target.value)} value={paymentTiming}><option>Bayar di awal</option><option>Nanti di kasir</option></select></label>
               <div className="restaurant-public-total"><span>Total</span><strong>{rupiah(total)}</strong></div>
-              <button className="button button-primary" disabled={!cart.length || orderSubmitting} type="submit">{orderSubmitting ? 'Mengirim pesanan…' : 'Kirim pesanan ke kasir'} <span>→</span></button>
-              <small>{isWorkspaceCatalog ? 'Pesanan akan dikirim langsung ke kasir usaha ini.' : 'Pesanan demo disimpan sementara di browser ini.'}</small>
+              <button aria-label="Pesan" className="button button-primary" disabled={!cart.length || orderSubmitting} type="submit">{orderSubmitting ? 'Menyimpan pesanan…' : 'Pesan'} <span>→</span></button>
+              <small>Waiter akan memeriksa dan mengonfirmasi pesanan sebelum meneruskannya ke kasir.</small>
             </>}
           </form>
         )}
@@ -1074,6 +1123,31 @@ const priceCatalogs = {
   ],
 };
 
+function getRestaurantKitchenStage(order) {
+  if (['queued', 'in_kitchen', 'ready'].includes(order.status)) return order.status;
+  return {
+    'DALAM ANTREAN DAPUR': 'queued',
+    'DIPROSES DAPUR': 'in_kitchen',
+    'SIAP DIANTAR': 'ready',
+  }[order.orderStatus] || '';
+}
+
+const restaurantKitchenStages = [
+  { status: 'queued', title: 'Dalam Antrean', action: 'Mulai memasak', nextStatus: 'in_kitchen' },
+  { status: 'in_kitchen', title: 'Sedang Dimasak', action: 'Siap disajikan', nextStatus: 'ready' },
+  { status: 'ready', title: 'Siap Disajikan', action: '' },
+];
+
+function formatRestaurantOrderDuration(createdAt, now) {
+  const createdTime = Date.parse(createdAt);
+  if (!Number.isFinite(createdTime)) return '--:--:--';
+  const elapsedSeconds = Math.max(0, Math.floor((now - createdTime) / 1000));
+  const hours = Math.floor(elapsedSeconds / 3600);
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+  const seconds = elapsedSeconds % 60;
+  return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
+}
+
 function getRestaurantMenuImage(item) {
   if (typeof item?.imageUrl === 'string' && item.imageUrl.startsWith('/')) return item.imageUrl;
   const name = String(item?.name || '').toLowerCase();
@@ -1102,31 +1176,48 @@ function escapeXml(value) {
   })[character]);
 }
 
-function createBrandedRestaurantQrSvg(qrSvg, businessName, menuLabel, accentColor) {
+function createBrandedRestaurantQrSvg(qrSvg, businessName, menuLabel, accentColor, businessType = 'restaurant') {
   const viewBoxMatch = qrSvg.match(/viewBox="0 0 (\d+) (\d+)"/);
   const qrContent = qrSvg.replace(/^\s*<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim();
   if (!viewBoxMatch || !qrContent) throw new Error('Format QR SVG tidak valid.');
 
   const plainName = String(businessName || 'Menu Digital').trim();
   const name = escapeXml(plainName);
-  const fittedName = plainName.length > 32 ? 'textLength="760" lengthAdjust="spacingAndGlyphs"' : '';
+  const fittedName = plainName.length > 22 ? 'textLength="750" lengthAdjust="spacingAndGlyphs"' : '';
   const initials = escapeXml(initialsFor(businessName));
-  const accent = /^#[\da-f]{6}$/i.test(accentColor) ? accentColor : '#bd424e';
+  const palette = {
+    restaurant: { primary: '#157354', paper: '#f5f2e9', ink: '#29382f', gold: '#c4a36a' },
+  }[businessType] || { primary: '#157354', paper: '#f5f2e9', ink: '#29382f', gold: '#c4a36a' };
+  const primary = /^#[\da-f]{6}$/i.test(accentColor) ? accentColor : palette.primary;
+  const titleSize = plainName.length > 34 ? 29 : plainName.length > 22 ? 34 : 39;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1180" viewBox="0 0 900 1180">
-    <rect width="900" height="1180" rx="40" fill="#f3f5f8"/>
-    <rect x="20" y="20" width="860" height="1140" rx="34" fill="#fff" stroke="#e1e6ed" stroke-width="2"/>
-    <path d="M54 20h792a34 34 0 0 1 34 34v12H20V54a34 34 0 0 1 34-34Z" fill="${accent}"/>
-    <circle cx="450" cy="122" r="34" fill="${accent}" opacity=".12"/>
-    <text x="450" y="133" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700">${initials}</text>
-    <text x="450" y="194" text-anchor="middle" fill="#263244" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" ${fittedName}>${name}</text>
-    <text x="450" y="230" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="3">MENU DIGITAL</text>
-    <rect x="105" y="258" width="690" height="690" rx="30" fill="#fff" stroke="#e8ebf0" stroke-width="2"/>
-    <svg x="160" y="313" width="580" height="580" viewBox="0 0 ${viewBoxMatch[1]} ${viewBoxMatch[2]}" shape-rendering="crispEdges">${qrContent}</svg>
-    <rect x="322" y="978" width="256" height="50" rx="25" fill="${accent}" opacity=".1"/>
-    <text x="450" y="1010" text-anchor="middle" fill="${accent}" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700">${escapeXml(menuLabel)}</text>
-    <text x="450" y="1062" text-anchor="middle" fill="#5f6b7a" font-family="Arial, Helvetica, sans-serif" font-size="17">Scan untuk melihat menu dan memesan</text>
-    <path d="M160 1092h580" stroke="#e8ebf0" stroke-width="2"/>
-    <text x="450" y="1125" text-anchor="middle" fill="#98a1ad" font-family="Arial, Helvetica, sans-serif" font-size="13">Dikelola dengan KelolaUsaha.store</text>
+    <defs>
+      <linearGradient id="poster-paper" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stop-color="${palette.paper}"/>
+        <stop offset="1" stop-color="#fffdf8"/>
+      </linearGradient>
+      <filter id="poster-shadow" x="-10%" y="-10%" width="120%" height="130%">
+        <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#21352c" flood-opacity=".08"/>
+      </filter>
+    </defs>
+    <rect width="900" height="1180" rx="40" fill="url(#poster-paper)"/>
+    <rect x="20" y="20" width="860" height="1140" rx="34" fill="#fff" stroke="#e9e4d8" stroke-width="2"/>
+    <path d="M54 20h792a34 34 0 0 1 34 34v12H20V54a34 34 0 0 1 34-34Z" fill="${primary}"/>
+    <circle cx="450" cy="120" r="36" fill="${primary}" opacity=".1"/>
+    <circle cx="450" cy="120" r="27" fill="#fff"/>
+    <text x="450" y="129" text-anchor="middle" fill="${primary}" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700">${initials}</text>
+    <text x="450" y="193" text-anchor="middle" fill="${palette.ink}" font-family="Arial, Helvetica, sans-serif" font-size="${titleSize}" font-weight="700" ${fittedName}>${name}</text>
+    <path d="M405 215h90" stroke="${palette.gold}" stroke-linecap="round" stroke-width="3"/>
+    <text x="450" y="246" text-anchor="middle" fill="${primary}" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="3">MENU DIGITAL</text>
+    <rect x="112" y="278" width="676" height="676" rx="30" fill="#fff" stroke="#e9e4d8" stroke-width="2" filter="url(#poster-shadow)"/>
+    <rect x="143" y="309" width="614" height="614" rx="20" fill="#fff"/>
+    <svg x="165" y="331" width="570" height="570" viewBox="0 0 ${viewBoxMatch[1]} ${viewBoxMatch[2]}" shape-rendering="crispEdges">${qrContent}</svg>
+    <rect x="310" y="984" width="280" height="52" rx="26" fill="${primary}" opacity=".1"/>
+    <text x="450" y="1018" text-anchor="middle" fill="${primary}" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" letter-spacing="1">${escapeXml(menuLabel)}</text>
+    <text x="450" y="1072" text-anchor="middle" fill="${palette.ink}" font-family="Arial, Helvetica, sans-serif" font-size="17">Arahkan kamera untuk melihat menu</text>
+    <text x="450" y="1098" text-anchor="middle" fill="#7d877f" font-family="Arial, Helvetica, sans-serif" font-size="15">dan memesan langsung dari meja</text>
+    <path d="M160 1120h580" stroke="#e9e4d8" stroke-width="2"/>
+    <text x="450" y="1143" text-anchor="middle" fill="#8b948d" font-family="Arial, Helvetica, sans-serif" font-size="12">Dikelola dengan KelolaUsaha.store</text>
   </svg>`;
 }
 
@@ -1836,6 +1927,7 @@ function App() {
     name: '',
     unit: '',
     category: restaurantMenuCategories[0],
+    description: '',
     isFavorite: false,
     isBestSeller: false,
     price: '',
@@ -1848,6 +1940,8 @@ function App() {
   const [priceSaving, setPriceSaving] = useState(false);
   const [priceCategorySavingId, setPriceCategorySavingId] = useState('');
   const [priceBadgesSavingId, setPriceBadgesSavingId] = useState('');
+  const [priceDescriptionDrafts, setPriceDescriptionDrafts] = useState({});
+  const [priceDescriptionSavingId, setPriceDescriptionSavingId] = useState('');
   const [cart, setCart] = useState([]);
   const [restaurantInputStep, setRestaurantInputStep] = useState('menu');
   const [restaurantInputSearchOpen, setRestaurantInputSearchOpen] = useState(false);
@@ -1879,6 +1973,19 @@ function App() {
   const [scheduleSavingId, setScheduleSavingId] = useState('');
   const [restaurantOrders, setRestaurantOrders] = useState([]);
   const [restaurantOrderBusyId, setRestaurantOrderBusyId] = useState('');
+  const [restaurantOrdersLastUpdated, setRestaurantOrdersLastUpdated] = useState(null);
+  const [orderNotificationSettings, setOrderNotificationSettings] = useState({
+    orderNotificationsEnabled: true,
+    desktopPushEnabled: false,
+    soundEnabled: true,
+  });
+  const [orderNotificationPushAvailable, setOrderNotificationPushAvailable] = useState(false);
+  const [orderNotificationPublicKey, setOrderNotificationPublicKey] = useState('');
+  const [orderNotificationSettingsLoading, setOrderNotificationSettingsLoading] = useState(false);
+  const [orderNotificationSettingsSaving, setOrderNotificationSettingsSaving] = useState(false);
+  const [orderNotificationSettingsError, setOrderNotificationSettingsError] = useState('');
+  const [orderNotificationSettingsNotice, setOrderNotificationSettingsNotice] = useState('');
+  const [restaurantKitchenNow, setRestaurantKitchenNow] = useState(() => Date.now());
   const [restaurantOrderWorkspaceKey, setRestaurantOrderWorkspaceKey] = useState('KelolaUsaha.store');
   const [printerSettings, setPrinterSettings] = useState(defaultPrinterSettings);
   const [printerSetupError, setPrinterSetupError] = useState('');
@@ -1983,6 +2090,8 @@ function App() {
   const amountPaid = Number(posAmountPaid) || 0;
   const changeDue = Math.max(0, amountPaid - cartTotal);
   const unreadBillingNotifications = billingData?.notifications?.filter((item) => !item.read_at) ?? [];
+  const isServerBackedRestaurantWorkspace = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    .test(restaurantOrderWorkspaceKey);
   const unreadSupportMessageCount = supportUnreadTickets.reduce(
     (total, ticket) => total + (Number(ticket.unread_owner_count) || 0),
     0,
@@ -2249,6 +2358,24 @@ function App() {
     return () => window.removeEventListener('afterprint', clearPrintingReceipt);
   }, []);
 
+  useEffect(() => {
+    const key = `ku:restaurant-qr-codes:${restaurantOrderWorkspaceKey}`;
+    try {
+      const savedCodes = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!Array.isArray(savedCodes)) throw new Error('Format QR menu tidak valid.');
+      const validCodes = savedCodes.filter((code) => (
+        code
+        && typeof code.url === 'string'
+        && typeof code.dataUrl === 'string'
+        && (code.tableNumber === null || (typeof code.tableNumber === 'string' && /^\d{2}$/.test(code.tableNumber)))
+      ));
+      setRestaurantQrCodes(validCodes);
+    } catch (error) {
+      setRestaurantQrCodes([]);
+      setNotice(`QR menu tidak dapat dimuat: ${error.message}`);
+    }
+  }, [restaurantOrderWorkspaceKey]);
+
   const generateRestaurantQrCodes = async (event) => {
     event.preventDefault();
     const tableCount = Number(restaurantQrTableCount);
@@ -2283,15 +2410,25 @@ function App() {
           workspaceName,
           tableNumber ? `MEJA ${tableNumber}` : 'MENU UMUM',
           activeReceiptAccent.color,
+          businessType,
         );
         return {
           tableNumber,
           url: url.toString(),
-          dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+          dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(brandedSvg)}`,
           brandedSvg,
         };
       }));
       setRestaurantQrCodes(codes);
+      try {
+        localStorage.setItem(
+          `ku:restaurant-qr-codes:${restaurantOrderWorkspaceKey}`,
+          JSON.stringify(codes.map(({ tableNumber, url, dataUrl }) => ({ tableNumber, url, dataUrl }))),
+        );
+      } catch (error) {
+        setNotice(`${codes.length} QR menu dibuat, tetapi tidak dapat disimpan: ${error.message}`);
+        return;
+      }
       setNotice(`${codes.length} QR menu berhasil dibuat dan siap diunduh.`);
     } catch (error) {
       setNotice(`QR menu tidak dapat dibuat: ${error.message}`);
@@ -2396,6 +2533,7 @@ function App() {
       name: priceDraft.name.trim(),
       unit: priceDraft.unit.trim(),
       category: businessType === 'restaurant' ? priceDraft.category : '',
+      description: businessType === 'restaurant' ? priceDraft.description.trim() : '',
       isFavorite: businessType === 'restaurant' && priceDraft.isFavorite,
       isBestSeller: businessType === 'restaurant' && priceDraft.isBestSeller,
       price: Number(priceDraft.price),
@@ -2407,6 +2545,7 @@ function App() {
     };
     if (!newItem.name || !newItem.unit || newItem.price <= 0
       || newItem.stock < 0 || newItem.minimumStock < 0
+      || newItem.description.length > 500
       || (businessType === 'restaurant' && !restaurantMenuCategories.includes(newItem.category))) {
       setNotice('Lengkapi nama, satuan, harga, dan nilai stok dengan benar.');
       return;
@@ -2438,6 +2577,7 @@ function App() {
             minimumStock: newItem.minimumStock,
             stockTracked: newItem.stockTracked,
             itemType: newItem.stockTracked ? 'product' : 'service',
+            description: businessType === 'restaurant' ? newItem.description : undefined,
             imageUrl,
             details: businessType === 'restaurant' ? {
               menuBadges: {
@@ -2467,6 +2607,7 @@ function App() {
       name: '',
       unit: '',
       category: restaurantMenuCategories[0],
+      description: '',
       isFavorite: false,
       isBestSeller: false,
       price: '',
@@ -2540,6 +2681,44 @@ function App() {
       setNotice(error.message);
     } finally {
       setPriceBadgesSavingId('');
+    }
+  };
+
+  const updateRestaurantProductDescription = async (product) => {
+    if (priceDescriptionSavingId) return;
+    const description = String(priceDescriptionDrafts[product.id] ?? product.description ?? '').trim();
+    if (description.length > 500) {
+      setNotice('Keterangan menu maksimal 500 karakter.');
+      return;
+    }
+    setPriceDescriptionSavingId(product.id);
+    setNotice('');
+    try {
+      if (isAuthenticated) {
+        const response = await fetch(`/api/operations/products/${encodeURIComponent(product.id)}/menu-description`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ description }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Keterangan menu tidak dapat diperbarui.');
+        if (result.product?.id !== product.id || result.product.description !== description) {
+          throw new Error('Data keterangan menu dari server tidak valid.');
+        }
+      }
+      setPriceItems((current) => current.map((item) => (
+        item.id === product.id ? { ...item, description } : item
+      )));
+      setPriceDescriptionDrafts((current) => {
+        const next = { ...current };
+        delete next[product.id];
+        return next;
+      });
+      setNotice(`Keterangan menu ${product.name} berhasil diperbarui.`);
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setPriceDescriptionSavingId('');
     }
   };
 
@@ -2972,6 +3151,141 @@ function App() {
     setActivePage('Pesanan');
   };
 
+  const saveOrderNotificationSettings = async (nextSettings) => {
+    setOrderNotificationSettingsSaving(true);
+    setOrderNotificationSettingsError('');
+    setOrderNotificationSettingsNotice('');
+    try {
+      const response = await fetch('/api/notifications/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: nextSettings }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Pengaturan notifikasi tidak dapat disimpan.');
+      if (!result.settings || typeof result.settings !== 'object') {
+        throw new Error('Data pengaturan notifikasi yang disimpan tidak valid.');
+      }
+      setOrderNotificationSettings(result.settings);
+      setOrderNotificationSettingsNotice('Pengaturan notifikasi berhasil disimpan untuk akun Anda.');
+      return true;
+    } catch (error) {
+      setOrderNotificationSettingsError(error.message);
+      return false;
+    } finally {
+      setOrderNotificationSettingsSaving(false);
+    }
+  };
+
+  const enableOrderPushNotifications = async () => {
+    setOrderNotificationSettingsSaving(true);
+    setOrderNotificationSettingsError('');
+    setOrderNotificationSettingsNotice('');
+    try {
+      if (!orderNotificationPushAvailable || !orderNotificationPublicKey) {
+        throw new Error('Notifikasi latar belakang belum dikonfigurasi pada server.');
+      }
+      if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+        throw new Error('Browser ini tidak mendukung notifikasi push.');
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Izin notifikasi browser belum diberikan.');
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        const padding = '='.repeat((4 - (orderNotificationPublicKey.length % 4)) % 4);
+        const decoded = window.atob(`${orderNotificationPublicKey.replace(/-/g, '+').replace(/_/g, '/')}${padding}`);
+        const applicationServerKey = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+      }
+      const subscriptionResponse = await fetch('/api/notifications/subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscription: subscription.toJSON() }),
+      });
+      const subscriptionResult = await subscriptionResponse.json();
+      if (!subscriptionResponse.ok) {
+        throw new Error(subscriptionResult.message || 'Perangkat ini gagal didaftarkan untuk notifikasi.');
+      }
+      const nextSettings = { ...orderNotificationSettings, desktopPushEnabled: true };
+      const settingsResponse = await fetch('/api/notifications/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: nextSettings }),
+      });
+      const settingsResult = await settingsResponse.json();
+      if (!settingsResponse.ok) {
+        throw new Error(settingsResult.message || 'Pengaturan notifikasi tidak dapat disimpan.');
+      }
+      setOrderNotificationSettings(settingsResult.settings);
+      setOrderNotificationSettingsNotice('Notifikasi pesanan aktif di perangkat ini, termasuk saat halaman ditutup selama sesi akun masih aktif.');
+    } catch (error) {
+      setOrderNotificationSettingsError(error.message);
+    } finally {
+      setOrderNotificationSettingsSaving(false);
+    }
+  };
+
+  const disableOrderPushNotifications = async () => {
+    const nextSettings = { ...orderNotificationSettings, desktopPushEnabled: false };
+    if (!await saveOrderNotificationSettings(nextSettings)) return;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('/');
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) return;
+      const response = await fetch('/api/notifications/subscriptions', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Perangkat tidak dapat dilepas dari notifikasi.');
+      await subscription.unsubscribe();
+    } catch (error) {
+      setOrderNotificationSettingsError(`Notifikasi telah dinonaktifkan, tetapi perangkat belum berhasil dilepas: ${error.message}`);
+    }
+  };
+
+  const updateOrderNotificationSetting = (key, value) => {
+    if (key === 'desktopPushEnabled') {
+      if (value) {
+        enableOrderPushNotifications();
+      } else {
+        disableOrderPushNotifications();
+      }
+      return;
+    }
+    saveOrderNotificationSettings({ ...orderNotificationSettings, [key]: value });
+  };
+
+  const updateRestaurantWaiterStatus = async (order, status) => {
+    const labels = {
+      waiter_confirmed: 'TERKONFIRMASI WAITER',
+      awaiting_cashier: 'MENUNGGU APPROVAL KASIR',
+    };
+    const successMessages = {
+      waiter_confirmed: `${order.receiptNumber} telah dikonfirmasi kepada pelanggan.`,
+      awaiting_cashier: `${order.receiptNumber} diteruskan ke kasir.`,
+    };
+    if (!labels[status]) {
+      setNotice('Status konfirmasi waiter tidak valid.');
+      return;
+    }
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
+      await updatePersistedRestaurantOrder(order, status, labels[status], successMessages[status]);
+      return;
+    }
+    const updatedOrders = restaurantOrders.map((item) => item.receiptNumber === order.receiptNumber
+      ? { ...item, status, orderStatus: labels[status] }
+      : item);
+    if (!persistRestaurantOrders(updatedOrders)) return;
+    setNotice(successMessages[status]);
+  };
+
   const updatePersistedRestaurantOrder = async (order, status, orderStatus, successMessage) => {
     setRestaurantOrderBusyId(order.id);
     try {
@@ -2986,7 +3300,7 @@ function App() {
       setRestaurantOrders((current) => current.map((item) => item.id === order.id
         ? { ...item, status: result.order.status, orderStatus, updatedAt: result.order.updatedAt }
         : item));
-      if (status === 'in_kitchen') {
+      if (status === 'queued') {
         setPosTransactions((current) => current.some((item) => item.receiptNumber === order.receiptNumber)
           ? current
           : [{ ...order, paymentMethod: 'Tunai / kasir', amountPaid: 0 }, ...current]);
@@ -3003,14 +3317,14 @@ function App() {
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
       await updatePersistedRestaurantOrder(
         order,
-        'in_kitchen',
-        'DIPROSES DAPUR',
+        'queued',
+        'DALAM ANTREAN DAPUR',
         `${order.receiptNumber} disetujui dan diteruskan ke dapur.`,
       );
       return;
     }
     const updatedOrders = restaurantOrders.map((item) => item.receiptNumber === order.receiptNumber
-      ? { ...item, orderStatus: 'DIPROSES DAPUR' }
+      ? { ...item, status: 'queued', orderStatus: 'DALAM ANTREAN DAPUR' }
       : item);
     if (!persistRestaurantOrders(updatedOrders)) return;
     setPosTransactions((current) => current.some((item) => item.receiptNumber === order.receiptNumber)
@@ -3156,6 +3470,32 @@ function App() {
       setBillingError(error.message);
     } finally {
       setPlatformBranchLimitSaving('');
+    }
+  };
+
+  const updateRestaurantKitchenStatus = async (order, status) => {
+    const nextOrderStatus = {
+      in_kitchen: 'DIPROSES DAPUR',
+      ready: 'SIAP DIANTAR',
+    }[status];
+    if (!nextOrderStatus) {
+      setNotice('Status dapur tidak valid.');
+      return;
+    }
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || '')) {
+      await updatePersistedRestaurantOrder(
+        order,
+        status,
+        nextOrderStatus,
+        `${order.receiptNumber}: ${nextOrderStatus.toLowerCase()}.`,
+      );
+      return;
+    }
+    const updatedOrders = restaurantOrders.map((item) => item.receiptNumber === order.receiptNumber
+      ? { ...item, status, orderStatus: nextOrderStatus }
+      : item);
+    if (persistRestaurantOrders(updatedOrders)) {
+      setNotice(`${order.receiptNumber}: ${nextOrderStatus.toLowerCase()}.`);
     }
   };
 
@@ -4674,6 +5014,31 @@ function App() {
   const canManagePdi = ['dealer_motor', 'dealer_vehicle'].includes(businessType)
     && workspaceModules.includes('pdi')
     && activeUser.permissions.includes('pdiManage');
+  const canReceiveRestaurantOrders = isAuthenticated
+    && !demoMode
+    && businessType === 'restaurant'
+    && workspaceModules.includes('orders')
+    && (activeUser.permissions.includes('posAccess')
+      || activeUser.permissions.includes('waiterAccess'));
+  const waiterPendingStatuses = new Set(['awaiting_waiter', 'waiter_confirmed', 'ready']);
+  const pendingWaiterOrderCount = canReceiveRestaurantOrders
+    ? restaurantOrders.filter((order) => waiterPendingStatuses.has(order.status)).length
+    : 0;
+  const pendingCashierOrderCount = canReceiveRestaurantOrders
+    ? restaurantOrders.filter((order) => order.status === 'awaiting_cashier'
+      || order.orderStatus === 'MENUNGGU APPROVAL KASIR').length
+    : 0;
+  const pendingRestaurantOrderCount = canReceiveRestaurantOrders
+    ? (activeUser.permissions.includes('waiterAccess') ? pendingWaiterOrderCount : 0)
+      + (activeUser.permissions.includes('posAccess') ? pendingCashierOrderCount : 0)
+    : 0;
+  const isWaiterOnly = activeUser.permissions.includes('waiterAccess')
+    && !activeUser.permissions.includes('posAccess');
+  const canConfirmWaiterOrders = activeUser.permissions.includes('waiterAccess')
+    || ['OWNER', 'ADMIN', 'SUPER ADMIN'].includes(activeUser.role);
+  const visibleRestaurantOrders = isWaiterOnly
+    ? restaurantOrders.filter((order) => waiterPendingStatuses.has(order.status))
+    : restaurantOrders;
   const canViewDealerMotorStock = workspaceModules.includes('vehicles')
     && ['unitManage', 'spkCreate', 'pdiManage'].some((permission) => (
       activeUser.permissions.includes(permission)
@@ -4685,6 +5050,7 @@ function App() {
     (['dealer_motor', 'dealer_vehicle'].includes(businessType) || !dealerOnlyMenus.has(label))
     && (label !== 'Verifikasi SPK' || canVerifySpk)
     && (label !== 'Pesanan' || businessType === 'restaurant')
+    && (label !== 'Layar Dapur' || businessType === 'restaurant')
     && (!['Pengiriman', 'Map Konsumen'].includes(label) || activeUser.role === 'DRIVER')
   )).filter(([label]) => label !== 'Aktivasi' || activeUser.role === 'OWNER')
     .filter(([label]) => !billingData?.business?.subscription
@@ -4695,14 +5061,14 @@ function App() {
     || window.location.hostname.toLowerCase().split('.')[0] === 'wijaya-abadi-mulia';
   const menuSections = [
     { title: 'UTAMA', labels: ['Dashboard'] },
-    { title: 'OPERASIONAL', labels: ['Transaksi Baru', 'Kasir', 'Menu Digital', 'Input Pesanan', 'Pesanan', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
+    { title: 'OPERASIONAL', labels: ['Transaksi Baru', 'Kasir', 'Menu Digital', 'Input Pesanan', 'Pesanan', 'Layar Dapur', 'Daftar Harga', 'Transaksi', 'Status Cucian', 'Nota Digital', 'Aktivasi', 'Input SPK', 'SPK', 'Semua SPK', 'SPK Saya', 'Data Inden', 'Pengajuan', 'Follow Up', 'Verifikasi SPK', 'Approval', 'Approval Surat Jalan', 'Kumpulan Surat Jalan', 'Surat Jalan', 'Jadwal Pengiriman', 'Pengiriman', 'Map Konsumen'] },
     { title: 'KEUANGAN', labels: ['Pembukuan'] },
     { title: 'PENGELOLAAN STOK', labels: [stockManagementMenu, ...stockSubmenuItems.map(({ label }) => label)] },
     { title: 'ORGANISASI', labels: ['Semua Unit', 'Unit Dealer', 'Unit & Motor', 'Motor', 'PDI', 'Customer', 'Sales', 'Leasing', 'Dokumen', 'User Management', 'Pengelolaan Akses', 'Log Aktivitas', 'Cabang'] },
     { title: 'KARYAWAN', labels: ['Absensi'] },
     { title: 'LAPORAN', labels: ['Laporan Penjualan', 'Performance', 'Target'] },
     { title: 'PLATFORM', labels: ['Semua Usaha', 'Pusat Bantuan'] },
-    { title: 'PENGATURAN', labels: ['Profil Usaha', 'Struktur Workspace', 'Tampilan Dashboard', 'Pengaturan Nota', 'WhatsApp'] },
+    { title: 'PENGATURAN', labels: ['Profil Usaha', 'Struktur Workspace', 'Tampilan Dashboard', 'Pengaturan Nota', 'Pengaturan Notifikasi', 'WhatsApp'] },
   ].map((section) => ({
     ...section,
     items: menus.filter(([label]) => section.labels.includes(label)),
@@ -4710,8 +5076,9 @@ function App() {
   const workspaceQuickLinks = [
     { page: 'Struktur Workspace', label: 'Struktur Workspace', description: 'Modul dan pengaturan workspace', icon: '☷' },
     { page: 'Profil Usaha', label: 'Pengaturan Usaha', description: 'Nama, alamat, kontak, logo, dan QRIS', icon: '⌂' },
-    { page: 'Pengaturan Nota', label: 'Pengaturan Nota & Printer', description: 'Atur nota, printer thermal, dan koneksi Bluetooth', icon: '▧' },
+    { page: 'Pengaturan Nota', label: 'Pengaturan POS', description: 'Atur nota, printer thermal, dan koneksi Bluetooth', icon: '▧' },
     { page: 'Tampilan Dashboard', label: 'Tampilan Dashboard', description: 'Tema, warna, dan layout dashboard', icon: '◐' },
+    { page: 'Pengaturan Notifikasi', label: 'Pengaturan Notifikasi', description: 'Atur peringatan pesanan untuk akun ini', icon: '♧' },
     { page: newTransactionPage, label: businessType === 'laundry' ? 'Transaksi Baru' : 'Buka POS / Kasir', description: 'Catat penjualan dan transaksi', icon: '＋' },
     { page: 'Stok', label: 'Stok Unit', description: 'Lihat dan kelola stok barang atau unit', icon: '▦' },
     { page: 'User Management', label: 'Pengguna & Tim', description: 'Anggota, undangan, dan peran tim', icon: '♧' },
@@ -5030,6 +5397,39 @@ function App() {
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [activeUser.id, businessType, demoMode, isAuthenticated, workspaceModules]);
+
+  useEffect(() => {
+    if (!isAuthenticated || demoMode || businessType !== 'restaurant'
+      || !activeUser.permissions.some((permission) => ['posAccess', 'waiterAccess'].includes(permission))) {
+      return undefined;
+    }
+    let cancelled = false;
+    setOrderNotificationSettingsLoading(true);
+    setOrderNotificationSettingsError('');
+    const loadOrderNotificationSettings = async () => {
+      try {
+        const response = await fetch('/api/notifications/settings');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Pengaturan notifikasi tidak dapat dimuat.');
+        if (!result.settings || typeof result.settings !== 'object') {
+          throw new Error('Data pengaturan notifikasi dari server tidak valid.');
+        }
+        if (!cancelled) {
+          setOrderNotificationSettings(result.settings);
+          setOrderNotificationPushAvailable(result.pushAvailable === true);
+          setOrderNotificationPublicKey(typeof result.publicKey === 'string' ? result.publicKey : '');
+        }
+      } catch (error) {
+        if (!cancelled) setOrderNotificationSettingsError(error.message);
+      } finally {
+        if (!cancelled) setOrderNotificationSettingsLoading(false);
+      }
+    };
+    loadOrderNotificationSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUser.id, activeUser.permissions, businessType, demoMode, isAuthenticated]);
 
   useEffect(() => {
     if (!accountMenuOpen && !accountProfileOpen && !workspaceMenuOpen) return undefined;
@@ -5394,6 +5794,7 @@ function App() {
             unit: product.unit,
             category: normalizeRestaurantMenuCategory(product.category),
             price: Number(product.sellingPrice) || 0,
+            description: typeof product.details?.menuDescription === 'string' ? product.details.menuDescription : '',
             imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
             isFavorite: product.details?.menuBadges?.isFavorite === true,
             isBestSeller: product.details?.menuBadges?.isBestSeller === true,
@@ -5415,7 +5816,9 @@ function App() {
   }, [activeUser.id, isAuthenticated, needsBusinessSetup]);
 
   useEffect(() => {
-    if (!isAuthenticated || needsBusinessSetup || businessType !== 'restaurant' || activePage !== 'Pesanan') {
+    if (!isAuthenticated || needsBusinessSetup || businessType !== 'restaurant'
+      || !workspaceModules.includes('orders')
+      || !activeUser.permissions.some((permission) => ['posAccess', 'waiterAccess', 'kitchenAccess'].includes(permission))) {
       return undefined;
     }
     let cancelled = false;
@@ -5430,6 +5833,7 @@ function App() {
         if (!Array.isArray(result.orders)) throw new Error('Data antrean pesanan dari server tidak valid.');
         const serverOrders = result.orders.map(normalizeRestaurantOrder);
         if (!cancelled) {
+          setRestaurantOrdersLastUpdated(new Date());
           setRestaurantOrders((current) => {
             const localOrders = current.filter((order) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.id || ''));
             return [
@@ -5445,12 +5849,18 @@ function App() {
       }
     };
     loadRestaurantOrders();
-    const intervalId = window.setInterval(loadRestaurantOrders, 10000);
+    const intervalId = window.setInterval(loadRestaurantOrders, activePage === 'Pesanan' ? 10000 : 30000);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [activePage, businessType, isAuthenticated, needsBusinessSetup]);
+  }, [activePage, activeUser.id, activeUser.permissions, businessType, isAuthenticated, needsBusinessSetup, workspaceModules]);
+
+  useEffect(() => {
+    if (activePage !== 'Layar Dapur' || businessType !== 'restaurant') return undefined;
+    const intervalId = window.setInterval(() => setRestaurantKitchenNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [activePage, businessType]);
 
   useEffect(() => {
     const canManageBranches = activeUser.permissions.includes('branchManage');
@@ -6403,6 +6813,8 @@ function App() {
                 ? `Notifikasi persetujuan${pendingApprovalCount ? `, ${pendingApprovalCount} menunggu` : ''}`
                 : canApproveWaybill
                   ? `Persetujuan Surat Jalan${pendingWaybillCount ? `, ${pendingWaybillCount} menunggu` : ''}`
+                : canReceiveRestaurantOrders
+                  ? `Pesanan masuk${pendingRestaurantOrderCount ? `, ${pendingRestaurantOrderCount} perlu ditangani` : ''}`
                 : `Notifikasi${unreadBillingNotifications.length ? `, ${unreadBillingNotifications.length} belum dibaca` : ''}`}
               className="icon-button notification-button"
               onClick={() => openPage(canManagePdi
@@ -6411,6 +6823,8 @@ function App() {
                   ? 'Approval'
                   : canApproveWaybill
                     ? 'Approval Surat Jalan'
+                      : canReceiveRestaurantOrders
+                        ? 'Pesanan'
                     : activeUser.role === 'PLATFORM_OWNER' ? 'Semua Usaha' : activeUser.role === 'OWNER' ? 'Aktivasi' : 'Dashboard')}
               type="button"
             >
@@ -6421,6 +6835,8 @@ function App() {
                 ? pendingApprovalCount > 0 && <span className="notification-count">{pendingApprovalCount}</span>
                 : canApproveWaybill
                   ? pendingWaybillCount > 0 && <span className="notification-count">{pendingWaybillCount}</span>
+                : canReceiveRestaurantOrders
+                  ? pendingRestaurantOrderCount > 0 && <span className="notification-count">{pendingRestaurantOrderCount}</span>
                 : unreadBillingNotifications.length > 0 && <span className="notification-dot" />}
             </button>}
             <UserManual
@@ -6647,6 +7063,53 @@ function App() {
               || workspaceBranches.find((branch) => branch.isPrimary)?.id
               || ''}
           />
+        ) : activePage === 'Pengaturan Notifikasi' ? (
+          <section className="content theme-settings-page">
+            <div className="page-heading"><div><div className="eyebrow">PENGATURAN <span>/</span> NOTIFIKASI</div><h1>Notifikasi Pesanan</h1><p>Pengaturan ini berlaku untuk akun {activeUser.name} dan tersimpan di workspace {workspaceName}.</p></div></div>
+            {orderNotificationSettingsError && <div className="notice error-notice" role="alert">{orderNotificationSettingsError}</div>}
+            {orderNotificationSettingsNotice && <div className="notice" role="status">{orderNotificationSettingsNotice}</div>}
+            <section className="theme-settings-card">
+              <div className="table-heading"><div><h2>Peringatan pesanan masuk</h2><p>Atur pemberitahuan pribadi untuk alur pesanan restoran.</p></div></div>
+              {orderNotificationSettingsLoading ? <p className="pos-empty">Memuat pengaturan…</p> : <>
+                <div className="access-user-settings">
+                  <label className="field"><span>Notifikasi pesanan</span><select
+                    aria-label="Notifikasi pesanan"
+                    disabled={orderNotificationSettingsSaving}
+                    onChange={(event) => updateOrderNotificationSetting('orderNotificationsEnabled', event.target.value === 'on')}
+                    value={orderNotificationSettings.orderNotificationsEnabled ? 'on' : 'off'}
+                  ><option value="on">Aktif</option><option value="off">Nonaktif</option></select></label>
+                  <label className="field"><span>Bunyi notifikasi</span><select
+                    aria-label="Bunyi notifikasi"
+                    disabled={orderNotificationSettingsSaving || !orderNotificationSettings.orderNotificationsEnabled}
+                    onChange={(event) => updateOrderNotificationSetting('soundEnabled', event.target.value === 'on')}
+                    value={orderNotificationSettings.soundEnabled ? 'on' : 'off'}
+                  ><option value="on">Aktif</option><option value="off">Senyap</option></select></label>
+                </div>
+                <div className="access-user-settings">
+                  <div className="field"><span>Notifikasi saat halaman ditutup</span><p className="field-hint">Kirim notifikasi ke perangkat ini meskipun halaman aplikasi tidak terbuka, selama sesi login akun masih aktif.</p></div>
+                  <div>
+                    <button
+                      className={orderNotificationSettings.desktopPushEnabled ? 'button button-quiet' : 'button button-primary'}
+                      disabled={orderNotificationSettingsSaving || !orderNotificationPushAvailable}
+                      onClick={() => updateOrderNotificationSetting('desktopPushEnabled', !orderNotificationSettings.desktopPushEnabled)}
+                      type="button"
+                    >
+                      {orderNotificationSettingsSaving
+                        ? 'Menyimpan…'
+                        : orderNotificationSettings.desktopPushEnabled
+                          ? 'Nonaktifkan perangkat ini'
+                          : 'Aktifkan di perangkat ini'}
+                    </button>
+                    <small className="receipt-help-note">
+                      {orderNotificationPushAvailable
+                        ? `Izin browser: ${typeof Notification === 'undefined' ? 'tidak didukung' : Notification.permission}.`
+                        : 'Notifikasi latar belakang belum dikonfigurasi pada server.'}
+                    </small>
+                  </div>
+                </div>
+              </>}
+            </section>
+          </section>
         ) : activePage === 'Profil Usaha' ? (
           <BusinessProfileSettings
             canEdit={['OWNER', 'SUPER ADMIN'].includes(activeUser.role)
@@ -6840,14 +7303,18 @@ function App() {
                 {restaurantQrCodes.map((code) => <article className="restaurant-qr-card" key={code.tableNumber || code.url}>
                   <img alt={code.tableNumber ? `QR menu meja ${code.tableNumber}` : 'QR menu umum'} src={code.dataUrl} />
                   <strong>{code.tableNumber ? `Meja ${code.tableNumber}` : 'Menu umum'}</strong>
-                  <div>
+                  <div className="restaurant-qr-actions">
                     <button className="button button-quiet" disabled={Boolean(restaurantQrDownloadBusy)} onClick={() => downloadRestaurantQrCode(code, 'jpg')} type="button">{restaurantQrDownloadBusy === `${code.tableNumber || 'umum'}-jpg` ? 'Menyiapkan JPG…' : 'Unduh JPG'}</button>
                     <button className="button button-quiet" disabled={Boolean(restaurantQrDownloadBusy)} onClick={() => downloadRestaurantQrCode(code, 'pdf')} type="button">{restaurantQrDownloadBusy === `${code.tableNumber || 'umum'}-pdf` ? 'Menyiapkan PDF…' : 'Unduh PDF'}</button>
                     <a href={code.url} rel="noreferrer" target="_blank">Buka menu</a>
                   </div>
                 </article>)}
               </div>}
-              <small className="restaurant-qr-demo-note">Pemesanan QR ini tersimpan lokal di browser demo. Untuk menerima pesanan lintas perangkat, hubungkan menu dan antrean ke penyimpanan server.</small>
+              <small className="restaurant-qr-demo-note">
+                {isServerBackedRestaurantWorkspace
+                  ? 'Pesanan QR tersimpan di server, masuk ke antrean waiter, lalu diteruskan ke kasir setelah dikonfirmasi.'
+                  : 'Pemesanan QR ini tersimpan lokal di browser demo. Hubungkan workspace ke server untuk menerima pesanan lintas perangkat.'}
+              </small>
             </section>}
             {!['OWNER', 'SUPER ADMIN'].includes(activeUser.role) && <section className="table-card receipt-empty">
               <h2>QR Menu Digital</h2>
@@ -6934,12 +7401,74 @@ function App() {
               </form>
             )}
           </section>
+        ) : activePage === 'Layar Dapur' && businessType === 'restaurant' ? (
+          <section className="content restaurant-kitchen-page">
+            <div className="page-heading restaurant-kitchen-heading">
+              <div>
+                <div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div>
+                <h1>Layar Dapur</h1>
+                <p>Pesanan yang sudah disetujui kasir akan muncul di antrean dapur.</p>
+              </div>
+              <div className="restaurant-kitchen-refresh">
+                <strong>Otomatis diperbarui setiap 30 detik</strong>
+                <span>Terakhir diperbarui: {restaurantOrdersLastUpdated
+                  ? new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(restaurantOrdersLastUpdated)
+                  : 'menunggu data'}</span>
+              </div>
+            </div>
+            {notice && <div className="notice" role="status">{notice}</div>}
+            <div className="restaurant-kitchen-columns">
+              {restaurantKitchenStages.map((stage) => {
+                const stageOrders = restaurantOrders
+                  .filter((order) => getRestaurantKitchenStage(order) === stage.status)
+                  .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+                return (
+                  <section aria-label={stage.title} className={`restaurant-kitchen-column kitchen-${stage.status}`} key={stage.status}>
+                    <header>
+                      <h2>{stage.title}</h2>
+                      <span>{stageOrders.length}</span>
+                    </header>
+                    <div className="restaurant-kitchen-tickets">
+                      {stageOrders.map((order) => (
+                        <article className="restaurant-kitchen-ticket" key={order.receiptNumber}>
+                          <div className="restaurant-kitchen-ticket-heading">
+                            <strong>{order.receiptNumber}</strong>
+                            <span aria-label="Lama pesanan" className="restaurant-kitchen-timer">
+                              {formatRestaurantOrderDuration(order.createdAt, restaurantKitchenNow)}
+                            </span>
+                          </div>
+                          <h3>Meja {order.tableNumber || '—'}</h3>
+                          <ul>
+                            {order.items.map((item) => (
+                              <li key={item.id}><strong>{item.quantity}×</strong> {item.name}</li>
+                            ))}
+                          </ul>
+                          {order.specialNotes && <p className="restaurant-kitchen-notes"><strong>Catatan:</strong> {order.specialNotes}</p>}
+                          {stage.action
+                            ? <button
+                              className="button button-primary"
+                              disabled={restaurantOrderBusyId === order.id}
+                              onClick={() => updateRestaurantKitchenStatus(order, stage.nextStatus)}
+                              type="button"
+                            >
+                              {restaurantOrderBusyId === order.id ? 'Memperbarui…' : stage.action}
+                            </button>
+                            : <span className="restaurant-kitchen-waiter">Menunggu waiter mengambil</span>}
+                        </article>
+                      ))}
+                      {!stageOrders.length && <p className="restaurant-kitchen-empty">Tidak ada pesanan di tahap ini.</p>}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </section>
         ) : activePage === 'Pesanan' ? (
           <section className="content">
-            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Pesanan</h1><p>Alur: persetujuan kasir → dapur → siap diantar waiter → selesai.</p></div><button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">＋ Input pesanan</button></div>
+            <div className="page-heading"><div><div className="eyebrow">RESTORAN / KAFE <span>/</span> OPERASIONAL</div><h1>Pesanan</h1><p>Alur pesanan QR: waiter mengonfirmasi ke pelanggan → kirim ke kasir → dapur → diantar.</p></div>{activeUser.permissions.includes('posAccess') && <button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">＋ Input pesanan</button>}</div>
             {notice && <div className="notice" role="status">{notice}</div>}
             <div className="restaurant-order-list">
-              {restaurantOrders.map((order) => <article className="restaurant-order-card" key={order.receiptNumber}>
+              {visibleRestaurantOrders.map((order) => <article className="restaurant-order-card" key={order.receiptNumber}>
                 <div className="restaurant-order-heading">
                   <div><span className="spk-id">{order.receiptNumber}</span><h2>{order.customer} · Meja {order.tableNumber}</h2><p>{order.whatsapp} · {new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(order.createdAt))}</p></div>
                   <div className="restaurant-order-badges"><span className="order-status-badge">{order.orderStatus}</span><span className={`order-payment-badge ${order.paymentStatus === 'LUNAS' ? 'paid' : ''}`}>{order.paymentStatus}</span></div>
@@ -6947,13 +7476,14 @@ function App() {
                 <div className="restaurant-order-items">{order.items.map((item) => <span key={item.id}>{item.name} × {item.quantity}</span>)}</div>
                 {order.specialNotes && <p className="restaurant-order-note"><strong>Catatan khusus:</strong> {order.specialNotes}</p>}
                 <div className="restaurant-order-footer"><span>{order.paymentTiming} · <strong>{rupiah(order.total)}</strong></span><div className="restaurant-order-actions">
+                  {order.status === 'awaiting_waiter' && canConfirmWaiterOrders && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantWaiterStatus(order, 'waiter_confirmed')} type="button">Konfirmasi ke pelanggan</button>}
+                  {order.status === 'waiter_confirmed' && canConfirmWaiterOrders && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantWaiterStatus(order, 'awaiting_cashier')} type="button">Kirim ke kasir</button>}
                   {order.orderStatus === 'MENUNGGU APPROVAL KASIR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => approveRestaurantOrder(order)} type="button">Setujui &amp; kirim ke dapur</button>}
-                  {order.orderStatus === 'DIPROSES DAPUR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SIAP DIANTAR')} type="button">Dapur: tandai siap</button>}
-                  {order.orderStatus === 'SIAP DIANTAR' && <button className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SELESAI')} type="button">Waiter: tandai diantar</button>}
-                  {order.paymentStatus !== 'LUNAS' && <button className="button button-quiet" disabled={restaurantOrderBusyId === order.id} onClick={() => markRestaurantOrderPaid(order.receiptNumber)} type="button">Konfirmasi pembayaran lunas</button>}
+                  {order.orderStatus === 'SIAP DIANTAR' && (activeUser.permissions.includes('waiterAccess') || ['OWNER', 'ADMIN', 'SUPER ADMIN'].includes(activeUser.role)) && <button aria-label="Waiter: tandai diantar" className="button button-primary" disabled={restaurantOrderBusyId === order.id} onClick={() => updateRestaurantOrderStatus(order.receiptNumber, 'SELESAI')} type="button">Waiter: tandai diantar</button>}
+                  {order.paymentStatus !== 'LUNAS' && activeUser.permissions.includes('posAccess') && <button className="button button-quiet" disabled={restaurantOrderBusyId === order.id} onClick={() => markRestaurantOrderPaid(order.receiptNumber)} type="button">Konfirmasi pembayaran lunas</button>}
                 </div></div>
               </article>)}
-              {!restaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>Pesanan dari Menu Digital akan muncul di antrean ini.</p><button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">Input pesanan <span>→</span></button></section>}
+              {!visibleRestaurantOrders.length && <section className="table-card receipt-empty"><h2>Belum ada pesanan</h2><p>{isWaiterOnly ? 'Pesanan yang perlu dikonfirmasi waiter atau diantar akan muncul di sini.' : 'Pesanan dari Menu Digital akan muncul di antrean ini.'}</p>{activeUser.permissions.includes('posAccess') && <button className="button button-primary" onClick={() => openPage('Input Pesanan')} type="button">Input pesanan <span>→</span></button>}</section>}
             </div>
           </section>
         ) : activePage === 'Status Cucian' && businessType === 'laundry' ? (
@@ -7211,6 +7741,7 @@ function App() {
                   <label className="field"><span>Jenis menu</span><select aria-label="Jenis menu" onChange={(event) => setPriceDraft((current) => ({ ...current, category: event.target.value }))} value={priceDraft.category}>
                     {restaurantMenuCategories.map((category) => <option key={category} value={category}>{category}</option>)}
                   </select></label>
+                  <label className="field"><span>Keterangan masakan</span><textarea aria-label="Keterangan masakan" maxLength="500" onChange={(event) => setPriceDraft((current) => ({ ...current, description: event.target.value }))} placeholder="Contoh: Gurame segar dibakar dengan bumbu khas." rows="3" value={priceDraft.description} /></label>
                   <div className="restaurant-menu-tag-field">
                     <span>Penanda menu</span>
                     <label><input checked={priceDraft.isFavorite} onChange={(event) => setPriceDraft((current) => ({ ...current, isFavorite: event.target.checked }))} type="checkbox" />Menu favorit</label>
@@ -7224,7 +7755,7 @@ function App() {
             </form>
             <section className="table-card full-table">
               <div className="table-heading"><div><h2>Produk &amp; jasa aktif</h2><p>{priceItems.length} item dalam katalog</p></div></div>
-              <div className="table-scroll"><table><thead><tr>{businessType === 'restaurant' && <><th>GAMBAR</th><th>JENIS MENU</th><th>LABEL MENU</th></>}<th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
+              <div className="table-scroll"><table><thead><tr>{businessType === 'restaurant' && <><th>GAMBAR</th><th>JENIS MENU</th><th>LABEL MENU</th><th>KETERANGAN</th></>}<th>NAMA</th><th>SATUAN</th><th>HARGA JUAL</th><th>STOK MASUK</th><th>STOK KELUAR</th><th>STOK AKHIR</th></tr></thead><tbody>
                 {priceItems.map((item) => <tr key={item.id}>
                   {businessType === 'restaurant' && <td><img className="price-item-thumbnail" alt={item.imageUrl ? `Gambar ${item.name}` : ''} src={getRestaurantMenuImage(item)} /></td>}
                   {businessType === 'restaurant' && <td>{['OWNER', 'SUPER ADMIN'].includes(activeUser.role) ? (
@@ -7253,6 +7784,22 @@ function App() {
                       </>
                     )}
                   </div></td>}
+                  {businessType === 'restaurant' && <td>
+                    {['OWNER', 'SUPER ADMIN'].includes(activeUser.role) ? (
+                      <div className="restaurant-menu-description-editor">
+                        <textarea
+                          aria-label={`Keterangan menu ${item.name}`}
+                          maxLength="500"
+                          onChange={(event) => setPriceDescriptionDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
+                          rows="2"
+                          value={priceDescriptionDrafts[item.id] ?? item.description ?? ''}
+                        />
+                        <button className="button button-secondary" disabled={Boolean(priceDescriptionSavingId)} onClick={() => updateRestaurantProductDescription(item)} type="button">
+                          {priceDescriptionSavingId === item.id ? 'Menyimpan…' : 'Simpan'}
+                        </button>
+                      </div>
+                    ) : item.description || '—'}
+                  </td>}
                   <td><strong>{item.name}</strong></td>
                   <td>{item.unit}</td>
                   <td className="amount">{rupiah(item.price)}</td>
@@ -7260,7 +7807,7 @@ function App() {
                   <td>{item.stockTracked ? Number(item.stockOut || 0).toLocaleString('id-ID') : '—'}</td>
                   <td><strong>{item.stockTracked ? Number(item.stock || 0).toLocaleString('id-ID') : 'Tidak dilacak'}</strong></td>
                 </tr>)}
-                {!priceItems.length && <tr><td colSpan={businessType === 'restaurant' ? '9' : '6'}>Belum ada produk atau jasa.</td></tr>}
+                {!priceItems.length && <tr><td colSpan={businessType === 'restaurant' ? '10' : '6'}>Belum ada produk atau jasa.</td></tr>}
               </tbody></table></div>
             </section>
             <p className="pos-demo-note">{isAuthenticated ? 'Produk dan stok dilacak serta tersimpan di database workspace.' : 'Katalog demo ini disimpan sementara di browser dan belum tersinkron ke database.'}</p>
